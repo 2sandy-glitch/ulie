@@ -56,3 +56,89 @@ replaced decision stays here, marked as superseded, so the reasoning isn't lost.
   against the libraries.
 - **Why:** a competitive GEMM is a project of its own; the serving-specific kernels are where
   this engine's learning and differences are.
+
+---
+
+## Decisions from phase 0 research (24 Nov 2026)
+**Status of D8–D21:** Accepted, **pending owner review**. The owner asked for the whole chain
+(decisions → ADRs → architecture → NFRs → PRD → plan → risks → spikes) to be done in one pass and
+reviewed at the end. Each decision follows the research proposal in
+[research/README.md](research/README.md) and [research/recommended-stack.md](research/recommended-stack.md).
+Where the research left a choice to the owner, the owner's brief or an existing repo rule was
+followed, and that is said below. Any of these can be overturned at review; the ADRs in
+[adr/](adr/README.md) hold the full reasoning.
+
+## D8. Name: ULIE (settles R12)
+- **Decision:** the project is **ULIE (Universal LLM Inference Engine)**; the binary is `ulie`.
+- **Why:** the owner's brief defines it that way; "TinyServe" also collides with an existing LLM-serving paper.
+- **Not changed yet:** the GitHub repo name (`tinyserve`); renaming it is the owner's action.
+
+## D9. Language: C++ core and C++ server in one binary (settles R1; amends D6)
+- **Decision:** C++20 core with a small C API; C++ HTTP server in the same binary; Python only in
+  `tools/`, tests and (later, optional) bindings. Never needed at run time.
+- **Why:** packaging, Windows and one-binary deployment favour native; Python front-end overhead
+  matters, but the bigger reason is one artefact. D6's claim that TensorRT-LLM is C++-core is no
+  longer true (1.3.0 removed its C++ runtime), so that argument is dropped.
+- **Confidence:** medium. If a Python server is ever added, it runs as a separate process.
+
+## D10. Kernels: split hybrid behind one ops registry (settles R2; amends D7)
+- **Decision:** vendor GEMM (cuBLAS / hipBLAS / oneDNN); own memory-bound kernels, paged decode
+  attention, KV-quant and GGUF kernels; FlashInfer as the NVIDIA fast path if spike S1 passes; own
+  FlashAttention-style prefill as a Should learning milestone; every op has a CPU reference.
+- **Why:** reuse what is compute-bound and heavily tuned; build what is memory-bound,
+  serving-specific and small. Also the learning goal, stated openly.
+
+## D11. Tokenizer: reuse Hugging Face tokenizers (settles R3)
+- **Decision:** HF `tokenizers` (pinned) through a small C shim behind our `Tokenizer` interface;
+  `tokenizers-cpp` as fallback; own GPT-2 BPE only as an optional learning milestone.
+- **Why:** Unicode normalisation and regex pre-tokenizers are large and a wrong id is silent.
+- **Cost:** a Rust toolchain in the build and CI.
+
+## D12. GPU backends: CUDA first, HIP-portable from day one (settles R4)
+- **Decision:** NVIDIA first (T4 sm75 and up); kernels written so HIP compiles them; compile-only
+  ROCm CI early; AMD MI300X runs at milestones.
+
+## D13. Platform scope: tiers (settles R5)
+- **Tier 1:** Linux x86-64 CPU; Linux + NVIDIA sm75+.
+- **Tier 2:** Linux arm64, Windows and macOS CPU (free CI runners); Windows + CUDA built, not
+  GPU-tested; AMD ROCm once validated.
+- **Designed for, not built in v1:** Intel GPU (SYCL), Apple Metal, Vulkan, NPUs.
+  OpenVINO / QNN / TensorRT not in v1. Pre-Turing NVIDIA never.
+
+## D14. Model scope: registry now, Llama-layout first (settles R6)
+- **Decision:** architecture registry and per-layer cache spec from the start; Llama-layout dense
+  models first (Qwen3-0.6B as first target; Qwen2.5, Llama 3, Mistral); reasoning output parsing;
+  sliding window and MoE as v1 Should; hybrid linear attention first after v1; T5 and pure Mamba Won't.
+
+## D15. Formats: safetensors first, GGUF as v1 Should (settles R7)
+- **Decision:** safetensors from v0.1; GGUF reader with F32/F16/BF16/Q8_0/Q4_K/Q5_K/Q6_K (CPU first);
+  both parsers strict and fuzzed; pickle refused.
+
+## D16. API transports: HTTP + JSON + SSE (settles R8)
+- **Decision:** OpenAI-compatible HTTP/1.1 + SSE only; the official `openai` SDK is the SDK; gRPC
+  later only as an internal protocol; no WebSocket.
+
+## D17. Process model: staged (settles R9)
+- **Decision:** v0.x: one process, message-passing `EngineChannel`, fail fast on sticky GPU errors,
+  external restart. v1.0 Should: front-end + engine-worker processes with a supervisor, default on.
+
+## D18. Configuration: flags + env + YAML file (settles R10)
+- **Decision:** same keys everywhere; precedence CLI > env > file > defaults; unknown keys are
+  errors; `version:` key from day one; secrets only from env or files.
+- **Format:** **YAML**, following the owner's brief (the research found no evidence either way
+  between TOML and YAML).
+
+## D19. Deployment: Docker first, Kubernetes example later (settles R11)
+- **Decision:** CPU and CUDA Docker images as a Must at the first serving milestone; ROCm image when
+  AMD lands; a tested K8s example manifest (kind, CPU image) later; no Helm or operator in v1.
+
+## D20. Benchmarks against (settles R13)
+- **Decision:** vLLM and llama.cpp Must; SGLang Should (from the prefix-cache milestone);
+  TensorRT-LLM Could, as a one-off "NVIDIA ceiling" on a rented L4.
+
+## D21. Choices the research left open
+| Item | Choice | Reason |
+|---|---|---|
+| Dependency manager | CMake FetchContent, pinned by hash | Existing repo rule; SBOM from a hand-kept list + Syft. vcpkg stays an option if SBOM upkeep hurts |
+| OpenTelemetry | Deferred to an optional build flag; v1 logs per-request timestamps | opentelemetry-cpp pulls protobuf + gRPC/curl. **Differs from the brief's "Prometheus + OpenTelemetry"**: owner to confirm |
+| Python bindings | Not in v1 | No user need yet |

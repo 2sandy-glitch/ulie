@@ -1,4 +1,6 @@
-# tinyserve
+# ULIE (Universal LLM Inference Engine)
+
+> Working repo name: `tinyserve`. Renamed to ULIE on 24 Nov 2026 (see docs/decisions.md, D8).
 
 A small, optimised **LLM inference engine in C++**, built from scratch:
 - continuous batching
