@@ -1,0 +1,41 @@
+# Benchmark protocol
+
+Every published number follows this. If a run breaks a rule, it is thrown away, not adjusted.
+
+## Rules
+1. **Same GPU, same model, same precision, same prompts** for tinyserve and vLLM. vLLM settings are written down (version, `max_num_seqs`, `gpu_memory_utilization`, whether prefix caching and CUDA graphs are on).
+2. **Warm-up** (kernel compilation, graph capture, autotuning) is excluded and reported on its own.
+3. **3 runs**; report the **median and min–max**.
+4. Save `environment.json` with every result:
+   - GPU name, memory and driver
+   - CUDA or ROCm version
+   - PyTorch and Triton versions
+   - OS
+   - engine git commit
+   - date
+   - all settings
+5. Nothing else runs on the GPU during a benchmark; record `nvidia-smi` / `rocm-smi` before and after.
+6. Raw output (CSV/JSON) goes into `results/<version>/`. Charts are made from those files only.
+
+## What is measured
+| Kind | Metrics |
+|---|---|
+| Online (server under load) | TTFT, ITL, end-to-end latency (p50 / p95 / p99), output tokens/s, requests/s, at 1, 2, 4, 8, 16, 32, 64 concurrent users |
+| Offline (batch) | Total output tokens/s for N prompts |
+| Kernels | Time per call over a shape grid, against the reference and against PyTorch SDPA / FlashAttention where available |
+| Memory | Weights, KV pool, KV used, waste % |
+| Quality | Logit difference against Hugging Face; WikiText-2 perplexity; % identical greedy tokens |
+
+## Workloads
+- **Fixed lengths:** input 128 / 512 / 2,048 tokens, output 128 / 512.
+- **Shared prefix:** 8 system prompts of about 1,000 tokens, each followed by a short unique question.
+- **Mixed:** a public chat dataset sample (for example ShareGPT-style prompts), with lengths kept as they are.
+
+## Roofline
+For decode, the limit is memory bandwidth: every token reads all weights plus the KV. The
+calculation:
+- Bytes per step = weights + KV read.
+- Best possible tokens/s = bandwidth ÷ bytes per step.
+
+The result is shown against the measured speed. The GPU's bandwidth comes from its spec sheet and
+a measured copy benchmark.
