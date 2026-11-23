@@ -1,0 +1,365 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1100" width="1600" height="1100" role="img" aria-labelledby="t d">
+  <title id="t">ULIE architecture v1.0</title>
+  <desc id="d">Six bands from clients to hardware: clients, API and serving, runtime, ops registry, backends, hardware, plus a cross-cutting bar for observability, security, reliability, config and model management. Each component is marked build, reuse or abstract.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#495057"/></marker>
+    <marker id="req" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1971c2"/></marker>
+    <marker id="tok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f9e44"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #212529; }
+      .h1 { font-size: 30px; font-weight: 700; }
+      .h2 { font-size: 15px; fill: #495057; }
+      .lt { font-size: 17px; font-weight: 700; }
+      .ld { font-size: 13px; fill: #495057; }
+      .bt { font-size: 14px; font-weight: 700; }
+      .bs { font-size: 13px; fill: #495057; }
+      .tag { font-size: 13px; font-weight: 700; fill: #ffffff; }
+      .lane { font-size: 13px; font-weight: 700; }
+      .lg { font-size: 13px; fill: #343a40; }
+      .foot { font-size: 13px; fill: #868e96; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1600" height="1100" fill="#ffffff"/>
+  <text x="30" y="46" class="h1">ULIE architecture v1.0</text>
+  <text x="30" y="74" class="h2">Universal LLM Inference Engine (binary: ulie). A request flows down the layers; generated tokens stream back up. Every part is marked Build, Reuse or Abstract.</text>
+  <rect x="30" y="100" width="1260" height="84" rx="14" fill="#f1f3f5" stroke="#868e96" stroke-width="2"/>
+  <text x="48" y="140.0" class="lt" fill="#495057">1. Clients</text>
+  <text x="48" y="160.0" class="ld">who calls ULIE</text>
+  <rect x="30" y="204" width="1260" height="128" rx="14" fill="#e3fafc" stroke="#15aabf" stroke-width="2"/>
+  <text x="48" y="266.0" class="lt" fill="#0b7285">2. API &amp; Serving</text>
+  <text x="48" y="286.0" class="ld">HTTP in, tokens out</text>
+  <rect x="30" y="352" width="1260" height="236" rx="14" fill="#fff9db" stroke="#f59f00" stroke-width="2"/>
+  <text x="48" y="468.0" class="lt" fill="#a35d00">3. Runtime</text>
+  <text x="48" y="488.0" class="ld">what runs each step</text>
+  <rect x="30" y="608" width="1260" height="112" rx="14" fill="#fff0f6" stroke="#e64980" stroke-width="2"/>
+  <text x="48" y="662.0" class="lt" fill="#a61e4d">4. Ops registry</text>
+  <text x="48" y="682.0" class="ld">which kernel runs</text>
+  <rect x="30" y="740" width="1260" height="156" rx="14" fill="#edf2ff" stroke="#4c6ef5" stroke-width="2"/>
+  <text x="48" y="816.0" class="lt" fill="#364fc7">5. Backends</text>
+  <text x="48" y="836.0" class="ld">where it runs</text>
+  <rect x="30" y="916" width="1260" height="82" rx="14" fill="#f8f9fa" stroke="#495057" stroke-width="2"/>
+  <text x="48" y="955.0" class="lt" fill="#212529">6. Hardware</text>
+  <text x="48" y="975.0" class="ld">the real chips</text>
+  <g>
+    <rect x="262.0" y="114" width="330.6666666666667" height="56" rx="8" fill="#ffffff" stroke="#868e96" stroke-width="1.6"/>
+    <text x="274.0" y="138.0" class="bt">OpenAI SDK apps</text>
+    <text x="274.0" y="156.0" class="bs">Python / JS openai client, base_url</text>
+  </g>
+  <g>
+    <rect x="604.6666666666667" y="114" width="330.6666666666667" height="56" rx="8" fill="#ffffff" stroke="#868e96" stroke-width="1.6"/>
+    <text x="616.6666666666667" y="138.0" class="bt">curl and plain HTTP</text>
+    <text x="616.6666666666667" y="156.0" class="bs">JSON request, SSE stream back</text>
+  </g>
+  <g>
+    <rect x="947.3333333333334" y="114" width="330.6666666666667" height="56" rx="8" fill="#ffffff" stroke="#868e96" stroke-width="1.6"/>
+    <text x="959.3333333333334" y="138.0" class="bt">Benchmark and eval tools</text>
+    <text x="959.3333333333334" y="156.0" class="bs">vllm bench serve, lm-eval</text>
+  </g>
+  <g>
+    <rect x="262.0" y="220" width="157.66666666666666" height="96" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="1.6"/>
+    <path d="M270.0,220 H284.0 V316 H270.0 A8,8 0 0 1 262.0,308 V228 A8,8 0 0 1 270.0,220 Z" fill="#0c8599"/>
+    <text x="273.0" y="273.0" class="tag" text-anchor="middle">R</text>
+    <text x="294.0" y="255.0" class="bt">HTTP/SSE server</text>
+    <text x="294.0" y="273.0" class="bs">cpp-httplib</text>
+    <text x="294.0" y="291.0" class="bs">JSON: nlohmann</text>
+  </g>
+  <line x1="420.66666666666663" y1="268" x2="432.66666666666663" y2="268" stroke="#1971c2" stroke-width="1.8" marker-end="url(#req)"/>
+  <g>
+    <rect x="433.66666666666663" y="220" width="157.66666666666666" height="96" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="1.6"/>
+    <path d="M441.66666666666663,220 H455.66666666666663 V316 H441.66666666666663 A8,8 0 0 1 433.66666666666663,308 V228 A8,8 0 0 1 441.66666666666663,220 Z" fill="#e8590c"/>
+    <text x="444.66666666666663" y="273.0" class="tag" text-anchor="middle">B</text>
+    <text x="465.66666666666663" y="255.0" class="bt">Auth &amp; limits</text>
+    <text x="465.66666666666663" y="273.0" class="bs">Bearer API keys</text>
+    <text x="465.66666666666663" y="291.0" class="bs">input caps, 429</text>
+  </g>
+  <line x1="592.3333333333333" y1="268" x2="604.3333333333333" y2="268" stroke="#1971c2" stroke-width="1.8" marker-end="url(#req)"/>
+  <g>
+    <rect x="605.3333333333333" y="220" width="157.66666666666666" height="96" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="1.6"/>
+    <path d="M613.3333333333333,220 H627.3333333333333 V316 H613.3333333333333 A8,8 0 0 1 605.3333333333333,308 V228 A8,8 0 0 1 613.3333333333333,220 Z" fill="#e8590c"/>
+    <text x="616.3333333333333" y="273.0" class="tag" text-anchor="middle">B</text>
+    <text x="637.3333333333333" y="255.0" class="bt">OpenAI endpoints</text>
+    <text x="637.3333333333333" y="273.0" class="bs">chat/completions</text>
+    <text x="637.3333333333333" y="291.0" class="bs">completions, models</text>
+  </g>
+  <line x1="763.9999999999999" y1="268" x2="775.9999999999999" y2="268" stroke="#1971c2" stroke-width="1.8" marker-end="url(#req)"/>
+  <g>
+    <rect x="777.0" y="220" width="157.66666666666666" height="96" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="1.6"/>
+    <path d="M785.0,220 H799.0 V316 H785.0 A8,8 0 0 1 777.0,308 V228 A8,8 0 0 1 785.0,220 Z" fill="#e8590c"/>
+    <text x="788.0" y="273.0" class="tag" text-anchor="middle">B</text>
+    <text x="809.0" y="255.0" class="bt">Admission queue</text>
+    <text x="809.0" y="273.0" class="bs">bounded queue</text>
+    <text x="809.0" y="291.0" class="bs">503 + Retry-After</text>
+  </g>
+  <g>
+    <rect x="948.6666666666666" y="220" width="157.66666666666666" height="96" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="1.6"/>
+    <path d="M956.6666666666666,220 H970.6666666666666 V316 H956.6666666666666 A8,8 0 0 1 948.6666666666666,308 V228 A8,8 0 0 1 956.6666666666666,220 Z" fill="#e8590c"/>
+    <text x="959.6666666666666" y="273.0" class="tag" text-anchor="middle">B</text>
+    <text x="980.6666666666666" y="255.0" class="bt">Detokenizer</text>
+    <text x="980.6666666666666" y="273.0" class="bs">stop strings</text>
+    <text x="980.6666666666666" y="291.0" class="bs">SSE chunks out</text>
+  </g>
+  <g>
+    <rect x="1120.3333333333333" y="220" width="157.66666666666666" height="96" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="1.6"/>
+    <path d="M1128.3333333333333,220 H1142.3333333333333 V316 H1128.3333333333333 A8,8 0 0 1 1120.3333333333333,308 V228 A8,8 0 0 1 1128.3333333333333,220 Z" fill="#e8590c"/>
+    <text x="1131.3333333333333" y="273.0" class="tag" text-anchor="middle">B</text>
+    <text x="1152.3333333333333" y="255.0" class="bt">Metrics endpoint</text>
+    <text x="1152.3333333333333" y="273.0" class="bs">/metrics</text>
+    <text x="1152.3333333333333" y="291.0" class="bs">/health, /ready</text>
+  </g>
+  <g>
+    <rect x="262" y="366" width="190" height="92" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="1.6"/>
+    <path d="M270,366 H284 V458 H270 A8,8 0 0 1 262,450 V374 A8,8 0 0 1 270,366 Z" fill="#6741d9"/>
+    <text x="273" y="417.0" class="tag" text-anchor="middle">A</text>
+    <text x="294" y="399.0" class="bt">EngineChannel</text>
+    <text x="294" y="417.0" class="bs">submit, stream, cancel</text>
+    <text x="294" y="435.0" class="bs">in-process queue</text>
+  </g>
+  <g>
+    <rect x="474" y="366" width="330" height="92" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="1.6"/>
+    <path d="M482,366 H496 V458 H482 A8,8 0 0 1 474,450 V374 A8,8 0 0 1 482,366 Z" fill="#e8590c"/>
+    <text x="485" y="417.0" class="tag" text-anchor="middle">B</text>
+    <text x="506" y="390.0" class="bt">Scheduler (token budget per step)</text>
+    <text x="506" y="408.0" class="bs">continuous batching</text>
+    <text x="506" y="426.0" class="bs">chunked prefill</text>
+    <text x="506" y="444.0" class="bs">preemption by recompute</text>
+  </g>
+  <g>
+    <rect x="826" y="366" width="230" height="92" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="1.6"/>
+    <path d="M834,366 H848 V458 H834 A8,8 0 0 1 826,450 V374 A8,8 0 0 1 834,366 Z" fill="#e8590c"/>
+    <text x="837" y="417.0" class="tag" text-anchor="middle">B</text>
+    <text x="858" y="399.0" class="bt">Model runner</text>
+    <text x="858" y="417.0" class="bs">persistent batch</text>
+    <text x="858" y="435.0" class="bs">layers call the ops</text>
+  </g>
+  <g>
+    <rect x="1078" y="366" width="200" height="92" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="1.6"/>
+    <path d="M1086,366 H1100 V458 H1086 A8,8 0 0 1 1078,450 V374 A8,8 0 0 1 1086,366 Z" fill="#e8590c"/>
+    <text x="1089" y="417.0" class="tag" text-anchor="middle">B</text>
+    <text x="1110" y="399.0" class="bt">Sampler</text>
+    <text x="1110" y="417.0" class="bs">greedy, top-k/p</text>
+    <text x="1110" y="435.0" class="bs">min-p, penalties</text>
+  </g>
+  <line x1="454" y1="406" x2="472" y2="406" stroke="#1971c2" stroke-width="1.8" marker-end="url(#req)"/>
+  <line x1="806" y1="406" x2="824" y2="406" stroke="#1971c2" stroke-width="1.8" marker-end="url(#req)"/>
+  <line x1="1058" y1="406" x2="1076" y2="406" stroke="#1971c2" stroke-width="1.8" marker-end="url(#req)"/>
+  <g>
+    <rect x="262" y="490" width="190" height="86" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="1.6"/>
+    <path d="M270,490 H284 V576 H270 A8,8 0 0 1 262,568 V498 A8,8 0 0 1 270,490 Z" fill="#0c8599"/>
+    <text x="273" y="538.0" class="tag" text-anchor="middle">R</text>
+    <text x="294" y="520.0" class="bt">Tokenizer</text>
+    <text x="294" y="538.0" class="bs">Hugging Face</text>
+    <text x="294" y="556.0" class="bs">tokenizers (Rust shim)</text>
+  </g>
+  <g>
+    <rect x="474" y="490" width="330" height="86" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="1.6"/>
+    <path d="M482,490 H496 V576 H482 A8,8 0 0 1 474,568 V498 A8,8 0 0 1 482,490 Z" fill="#e8590c"/>
+    <text x="485" y="538.0" class="tag" text-anchor="middle">B</text>
+    <text x="506" y="520.0" class="bt">KV block manager + prefix cache</text>
+    <text x="506" y="538.0" class="bs">paged blocks, ref counts</text>
+    <text x="506" y="556.0" class="bs">hash-chain prefix index</text>
+  </g>
+  <g>
+    <rect x="826" y="490" width="230" height="86" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="1.6"/>
+    <path d="M834,490 H848 V576 H834 A8,8 0 0 1 826,568 V498 A8,8 0 0 1 834,490 Z" fill="#e8590c"/>
+    <text x="837" y="538.0" class="tag" text-anchor="middle">B</text>
+    <text x="858" y="520.0" class="bt">Model registry</text>
+    <text x="858" y="538.0" class="bs">architecture to builder</text>
+    <text x="858" y="556.0" class="bs">Llama, Qwen, Mistral ...</text>
+  </g>
+  <g>
+    <rect x="1078" y="490" width="200" height="86" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="1.6"/>
+    <path d="M1086,490 H1100 V576 H1086 A8,8 0 0 1 1078,568 V498 A8,8 0 0 1 1086,490 Z" fill="#6741d9"/>
+    <text x="1089" y="538.0" class="tag" text-anchor="middle">A</text>
+    <text x="1110" y="520.0" class="bt">Weight sources</text>
+    <text x="1110" y="538.0" class="bs">safetensors, GGUF</text>
+    <text x="1110" y="556.0" class="bs">strict, fuzzed readers</text>
+  </g>
+  <line x1="639.0" y1="460" x2="639.0" y2="488" stroke="#495057" stroke-width="1.8" marker-end="url(#ah)"/>
+  <line x1="941.0" y1="488" x2="941.0" y2="460" stroke="#495057" stroke-width="1.8" marker-end="url(#ah)"/>
+  <line x1="1076" y1="533.0" x2="1058" y2="533.0" stroke="#495057" stroke-width="1.8" marker-end="url(#ah)"/>
+  <line x1="357.0" y1="488" x2="357.0" y2="460" stroke="#495057" stroke-width="1.8" marker-end="url(#ah)"/>
+  <g>
+    <rect x="262" y="624" width="300" height="80" rx="8" fill="#ffffff" stroke="#e64980" stroke-width="1.6"/>
+    <path d="M270,624 H284 V704 H270 A8,8 0 0 1 262,696 V632 A8,8 0 0 1 270,624 Z" fill="#6741d9"/>
+    <text x="273" y="669.0" class="tag" text-anchor="middle">A</text>
+    <text x="294" y="651.0" class="bt">Ops registry</text>
+    <text x="294" y="669.0" class="bs">op x dtype x capability</text>
+    <text x="294" y="687.0" class="bs">picks one kernel</text>
+  </g>
+  <g>
+    <rect x="602.0" y="624" width="217.33333333333334" height="80" rx="8" fill="#ffffff" stroke="#e64980" stroke-width="1.6"/>
+    <path d="M610.0,624 H624.0 V704 H610.0 A8,8 0 0 1 602.0,696 V632 A8,8 0 0 1 610.0,624 Z" fill="#e8590c"/>
+    <text x="613.0" y="669.0" class="tag" text-anchor="middle">B</text>
+    <text x="634.0" y="651.0" class="bt">CPU reference kernels</text>
+    <text x="634.0" y="669.0" class="bs">own C++, AVX2 / NEON</text>
+    <text x="634.0" y="687.0" class="bs">GEMM via oneDNN</text>
+  </g>
+  <g>
+    <rect x="831.3333333333334" y="624" width="217.33333333333334" height="80" rx="8" fill="#ffffff" stroke="#e64980" stroke-width="1.6"/>
+    <path d="M839.3333333333334,624 H853.3333333333334 V704 H839.3333333333334 A8,8 0 0 1 831.3333333333334,696 V632 A8,8 0 0 1 839.3333333333334,624 Z" fill="#e8590c"/>
+    <text x="842.3333333333334" y="669.0" class="tag" text-anchor="middle">B</text>
+    <text x="863.3333333333334" y="651.0" class="bt">Own GPU kernels</text>
+    <text x="863.3333333333334" y="669.0" class="bs">norms, RoPE, attention</text>
+    <text x="863.3333333333334" y="687.0" class="bs">sampling, KV int8</text>
+  </g>
+  <g>
+    <rect x="1060.6666666666667" y="624" width="217.33333333333334" height="80" rx="8" fill="#ffffff" stroke="#e64980" stroke-width="1.6"/>
+    <path d="M1068.6666666666667,624 H1082.6666666666667 V704 H1068.6666666666667 A8,8 0 0 1 1060.6666666666667,696 V632 A8,8 0 0 1 1068.6666666666667,624 Z" fill="#0c8599"/>
+    <text x="1071.6666666666667" y="669.0" class="tag" text-anchor="middle">R</text>
+    <text x="1092.6666666666667" y="651.0" class="bt">Vendor libraries</text>
+    <text x="1092.6666666666667" y="669.0" class="bs">cuBLAS, hipBLAS</text>
+    <text x="1092.6666666666667" y="687.0" class="bs">oneDNN, FlashInfer</text>
+  </g>
+  <line x1="564" y1="664" x2="600" y2="664" stroke="#495057" stroke-width="1.8" marker-end="url(#ah)"/>
+  <g>
+    <rect x="262" y="752" width="1016" height="40" rx="8" fill="#ffffff" stroke="#4c6ef5" stroke-width="1.6"/>
+    <path d="M270,752 H284 V792 H270 A8,8 0 0 1 262,784 V760 A8,8 0 0 1 270,752 Z" fill="#6741d9"/>
+    <text x="273" y="777.0" class="tag" text-anchor="middle">A</text>
+    <text x="294" y="777.0" class="bt">Backend interface: Device, Buffer, Stream, Event, supports(op, dtype), memory_stats()</text>
+  </g>
+  <g>
+    <rect x="262" y="806" width="170" height="76" rx="8" fill="#ffffff" stroke="#4c6ef5" stroke-width="1.6"/>
+    <path d="M270,806 H284 V882 H270 A8,8 0 0 1 262,874 V814 A8,8 0 0 1 270,806 Z" fill="#e8590c"/>
+    <text x="273" y="849.0" class="tag" text-anchor="middle">B</text>
+    <text x="294" y="831.0" class="bt">CPU</text>
+    <text x="294" y="849.0" class="bs">AVX2, AVX-512</text>
+    <text x="294" y="867.0" class="bs">ARM NEON</text>
+  </g>
+  <g>
+    <rect x="444" y="806" width="170" height="76" rx="8" fill="#ffffff" stroke="#4c6ef5" stroke-width="1.6"/>
+    <path d="M452,806 H466 V882 H452 A8,8 0 0 1 444,874 V814 A8,8 0 0 1 452,806 Z" fill="#e8590c"/>
+    <text x="455" y="849.0" class="tag" text-anchor="middle">B</text>
+    <text x="476" y="831.0" class="bt">CUDA</text>
+    <text x="476" y="849.0" class="bs">NVIDIA, sm_75+</text>
+    <text x="476" y="867.0" class="bs">CUDA 12 and 13</text>
+  </g>
+  <g>
+    <rect x="626" y="806" width="170" height="76" rx="8" fill="#ffffff" stroke="#4c6ef5" stroke-width="1.6"/>
+    <path d="M634,806 H648 V882 H634 A8,8 0 0 1 626,874 V814 A8,8 0 0 1 634,806 Z" fill="#6741d9"/>
+    <text x="637" y="849.0" class="tag" text-anchor="middle">A</text>
+    <text x="658" y="831.0" class="bt">HIP</text>
+    <text x="658" y="849.0" class="bs">AMD, same sources</text>
+    <text x="658" y="867.0" class="bs">as CUDA via HIP</text>
+  </g>
+  <g>
+    <rect x="808.0" y="806" width="108.5" height="76" rx="8" fill="#fbfbfc" stroke="#4c6ef5" stroke-width="1.6" stroke-dasharray="7 5"/>
+    <text x="863.25" y="831.0" class="bt" text-anchor="middle">SYCL</text>
+    <text x="863.25" y="849.0" class="bs" text-anchor="middle">Intel GPU</text>
+    <text x="863.25" y="867.0" class="bs" text-anchor="middle">later</text>
+  </g>
+  <g>
+    <rect x="928.5" y="806" width="108.5" height="76" rx="8" fill="#fbfbfc" stroke="#4c6ef5" stroke-width="1.6" stroke-dasharray="7 5"/>
+    <text x="983.75" y="831.0" class="bt" text-anchor="middle">Metal</text>
+    <text x="983.75" y="849.0" class="bs" text-anchor="middle">Apple GPU</text>
+    <text x="983.75" y="867.0" class="bs" text-anchor="middle">later</text>
+  </g>
+  <g>
+    <rect x="1049.0" y="806" width="108.5" height="76" rx="8" fill="#fbfbfc" stroke="#4c6ef5" stroke-width="1.6" stroke-dasharray="7 5"/>
+    <text x="1104.25" y="831.0" class="bt" text-anchor="middle">Vulkan</text>
+    <text x="1104.25" y="849.0" class="bs" text-anchor="middle">any GPU</text>
+    <text x="1104.25" y="867.0" class="bs" text-anchor="middle">later</text>
+  </g>
+  <g>
+    <rect x="1169.5" y="806" width="108.5" height="76" rx="8" fill="#fbfbfc" stroke="#4c6ef5" stroke-width="1.6" stroke-dasharray="7 5"/>
+    <text x="1224.75" y="831.0" class="bt" text-anchor="middle">NPU</text>
+    <text x="1224.75" y="849.0" class="bs" text-anchor="middle">AI PCs, phones</text>
+    <text x="1224.75" y="867.0" class="bs" text-anchor="middle">later</text>
+  </g>
+  <g>
+    <rect x="262" y="928" width="170" height="58" rx="8" fill="#ffffff" stroke="#495057" stroke-width="1.6"/>
+    <text x="274" y="953.0" class="bt">x86 and ARM CPUs</text>
+    <text x="274" y="971.0" class="bs">Intel, AMD, Graviton</text>
+  </g>
+  <line x1="347.0" y1="884" x2="347.0" y2="926" stroke="#495057" stroke-width="1.8" marker-end="url(#ah)"/>
+  <g>
+    <rect x="444" y="928" width="170" height="58" rx="8" fill="#ffffff" stroke="#495057" stroke-width="1.6"/>
+    <text x="456" y="953.0" class="bt">NVIDIA GPUs</text>
+    <text x="456" y="971.0" class="bs">T4, L4, RTX 3090/4090</text>
+  </g>
+  <line x1="529.0" y1="884" x2="529.0" y2="926" stroke="#495057" stroke-width="1.8" marker-end="url(#ah)"/>
+  <g>
+    <rect x="626" y="928" width="170" height="58" rx="8" fill="#ffffff" stroke="#495057" stroke-width="1.6"/>
+    <text x="638" y="953.0" class="bt">AMD GPUs</text>
+    <text x="638" y="971.0" class="bs">Instinct MI300X</text>
+  </g>
+  <line x1="711.0" y1="884" x2="711.0" y2="926" stroke="#495057" stroke-width="1.8" marker-end="url(#ah)"/>
+  <g>
+    <rect x="808" y="928" width="470" height="58" rx="8" fill="#fbfbfc" stroke="#495057" stroke-width="1.6" stroke-dasharray="7 5"/>
+    <text x="1044.0" y="953.0" class="bt" text-anchor="middle">Intel GPUs, Apple silicon, other GPUs, NPUs</text>
+    <text x="1044.0" y="971.0" class="bs" text-anchor="middle">designed for, not built in v1</text>
+  </g>
+  <line x1="204" y1="150" x2="204" y2="868" stroke="#1971c2" stroke-width="4" marker-end="url(#req)"/>
+  <line x1="234" y1="868" x2="234" y2="150" stroke="#2f9e44" stroke-width="4" marker-end="url(#tok)"/>
+  <rect x="194" y="391.8" width="20" height="156.4" rx="4" fill="#ffffff" stroke="#1971c2" stroke-width="1"/>
+  <text x="209" y="470" class="lane" fill="#1971c2" text-anchor="middle" transform="rotate(-90 209 470)">request path (down)</text>
+  <rect x="224" y="399.4" width="20" height="141.2" rx="4" fill="#ffffff" stroke="#2f9e44" stroke-width="1"/>
+  <text x="239" y="470" class="lane" fill="#2f9e44" text-anchor="middle" transform="rotate(-90 239 470)">token stream (up)</text>
+  <rect x="1306" y="100" width="264" height="898" rx="14" fill="#f8f0fc" stroke="#ae3ec9" stroke-width="2"/>
+  <text x="1438.0" y="130" class="lt" fill="#862e9c" text-anchor="middle">Cross-cutting</text>
+  <text x="1438.0" y="150" class="ld" text-anchor="middle">used by every layer</text>
+  <g>
+    <rect x="1322" y="168.0" width="232" height="151.6" rx="8" fill="#ffffff" stroke="#ae3ec9" stroke-width="1.6"/>
+    <path d="M1330,168.0 H1344 V319.6 H1330 A8,8 0 0 1 1322,311.6 V176.0 A8,8 0 0 1 1330,168.0 Z" fill="#e8590c"/>
+    <text x="1333" y="248.8" class="tag" text-anchor="middle">B</text>
+    <text x="1354" y="221.8" class="bt">Observability</text>
+    <text x="1354" y="239.8" class="bs">Prometheus metrics</text>
+    <text x="1354" y="257.8" class="bs">NVTX / ROCTx markers</text>
+    <text x="1354" y="275.8" class="bs">step trace, logs</text>
+  </g>
+  <g>
+    <rect x="1322" y="333.6" width="232" height="151.6" rx="8" fill="#ffffff" stroke="#ae3ec9" stroke-width="1.6"/>
+    <path d="M1330,333.6 H1344 V485.20000000000005 H1330 A8,8 0 0 1 1322,477.20000000000005 V341.6 A8,8 0 0 1 1330,333.6 Z" fill="#e8590c"/>
+    <text x="1333" y="414.40000000000003" class="tag" text-anchor="middle">B</text>
+    <text x="1354" y="387.40000000000003" class="bt">Security</text>
+    <text x="1354" y="405.40000000000003" class="bs">Bearer auth, input caps</text>
+    <text x="1354" y="423.40000000000003" class="bs">fuzzed model parsers</text>
+    <text x="1354" y="441.40000000000003" class="bs">no pickle, no remote code</text>
+  </g>
+  <g>
+    <rect x="1322" y="499.2" width="232" height="151.6" rx="8" fill="#ffffff" stroke="#ae3ec9" stroke-width="1.6"/>
+    <path d="M1330,499.2 H1344 V650.8 H1330 A8,8 0 0 1 1322,642.8 V507.2 A8,8 0 0 1 1330,499.2 Z" fill="#e8590c"/>
+    <text x="1333" y="580.0" class="tag" text-anchor="middle">B</text>
+    <text x="1354" y="553.0" class="bt">Reliability</text>
+    <text x="1354" y="571.0" class="bs">/health and /ready</text>
+    <text x="1354" y="589.0" class="bs">fail fast, clear errors</text>
+    <text x="1354" y="607.0" class="bs">supervisor restarts</text>
+  </g>
+  <g>
+    <rect x="1322" y="664.8" width="232" height="151.6" rx="8" fill="#ffffff" stroke="#ae3ec9" stroke-width="1.6"/>
+    <path d="M1330,664.8 H1344 V816.4 H1330 A8,8 0 0 1 1322,808.4 V672.8 A8,8 0 0 1 1330,664.8 Z" fill="#e8590c"/>
+    <text x="1333" y="745.5999999999999" class="tag" text-anchor="middle">B</text>
+    <text x="1354" y="718.5999999999999" class="bt">Config</text>
+    <text x="1354" y="736.5999999999999" class="bs">CLI flags &gt; env &gt; YAML</text>
+    <text x="1354" y="754.5999999999999" class="bs">one schema (CLI11)</text>
+    <text x="1354" y="772.5999999999999" class="bs">unknown keys = error</text>
+  </g>
+  <g>
+    <rect x="1322" y="830.4" width="232" height="151.6" rx="8" fill="#ffffff" stroke="#ae3ec9" stroke-width="1.6"/>
+    <path d="M1330,830.4 H1344 V982.0 H1330 A8,8 0 0 1 1322,974.0 V838.4 A8,8 0 0 1 1330,830.4 Z" fill="#e8590c"/>
+    <text x="1333" y="911.1999999999999" class="tag" text-anchor="middle">B</text>
+    <text x="1354" y="884.1999999999999" class="bt">Model management</text>
+    <text x="1354" y="902.1999999999999" class="bs">HF cache, repo@commit</text>
+    <text x="1354" y="920.1999999999999" class="bs">SHA-256 check on load</text>
+    <text x="1354" y="938.1999999999999" class="bs">hf download (reused)</text>
+  </g>
+  <rect x="30" y="1016" width="1540" height="52" rx="10" fill="#ffffff" stroke="#ced4da" stroke-width="1.2"/>
+  <text x="48" y="1047" class="bt">Legend</text>
+  <rect x="120" y="1031" width="22" height="22" rx="5" fill="#e8590c"/>
+  <text x="131" y="1047" class="tag" text-anchor="middle">B</text>
+  <text x="150" y="1047" class="lg">Build: we write it</text>
+  <rect x="306.0" y="1031" width="22" height="22" rx="5" fill="#0c8599"/>
+  <text x="317.0" y="1047" class="tag" text-anchor="middle">R</text>
+  <text x="336.0" y="1047" class="lg">Reuse: proven library or tool</text>
+  <rect x="569.0" y="1031" width="22" height="22" rx="5" fill="#6741d9"/>
+  <text x="580.0" y="1047" class="tag" text-anchor="middle">A</text>
+  <text x="599.0" y="1047" class="lg">Abstract: our interface, swappable</text>
+  <rect x="867.0" y="1031" width="34" height="22" rx="5" fill="#fbfbfc" stroke="#4c6ef5" stroke-width="1.6" stroke-dasharray="7 5"/>
+  <text x="909.0" y="1047" class="lg">dashed: designed for, later</text>
+  <line x1="1128.0" y1="1042" x2="1162.0" y2="1042" stroke="#1971c2" stroke-width="4" marker-end="url(#req)"/>
+  <text x="1172.0" y="1047" class="lg">request</text>
+  <line x1="1247.0" y1="1042" x2="1281.0" y2="1042" stroke="#2f9e44" stroke-width="4" marker-end="url(#tok)"/>
+  <text x="1291.0" y="1047" class="lg">tokens</text>
+  <line x1="1359.0" y1="1042" x2="1393.0" y2="1042" stroke="#495057" stroke-width="1.8" marker-end="url(#ah)"/>
+  <text x="1403.0" y="1047" class="lg">uses / calls</text>
+  <text x="1570" y="1090" class="foot" text-anchor="end">Source: docs/research/recommended-stack.md, docs/decisions.md (D1-D21), docs/adr/. Drawn 2026-11-24.</text>
+</svg>

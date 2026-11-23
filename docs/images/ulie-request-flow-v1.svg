@@ -1,0 +1,204 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1190" viewBox="0 0 1400 1190" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>ULIE: life of a streaming chat request</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/>
+    </marker>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b4473b"/>
+    </marker>
+    <style>
+      .t  { font-size: 15px; font-weight: 700; fill: #1f2937; }
+      .d  { font-size: 13px; fill: #374151; }
+      .m  { font-size: 13px; fill: #374151; font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      .n  { font-size: 14px; font-weight: 700; fill: #ffffff; }
+      .lh { font-size: 16px; font-weight: 700; fill: #ffffff; }
+      .ls { font-size: 13px; fill: #ffffff; }
+      .flow { stroke: #4b5563; stroke-width: 2; fill: none; }
+      .loop { stroke: #3d8b5a; stroke-width: 2; stroke-dasharray: 7 5; fill: none; }
+      .bad  { stroke: #b4473b; stroke-width: 2; stroke-dasharray: 6 4; fill: none; }
+    </style>
+  </defs>
+
+  <rect width="1400" height="1190" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="20" y="38" font-size="24" font-weight="700" fill="#111827">Life of a request in ULIE (v1)</text>
+  <text x="20" y="64" class="d">One streaming chat request, start to finish. Numbers show the order. Steps 7 to 11 repeat once per generated token.</text>
+
+  <!-- Lanes -->
+  <rect x="20"   y="84" width="270" height="926" rx="10" fill="#f4f5f7"/>
+  <rect x="300"  y="84" width="360" height="926" rx="10" fill="#eef4fb"/>
+  <rect x="670"  y="84" width="360" height="926" rx="10" fill="#eef7f1"/>
+  <rect x="1040" y="84" width="340" height="926" rx="10" fill="#fdf4ea"/>
+
+  <rect x="20"   y="84" width="270" height="56" rx="10" fill="#6b7280"/>
+  <rect x="300"  y="84" width="360" height="56" rx="10" fill="#3b6ea8"/>
+  <rect x="670"  y="84" width="360" height="56" rx="10" fill="#3d8b5a"/>
+  <rect x="1040" y="84" width="340" height="56" rx="10" fill="#c7772b"/>
+
+  <text x="155"  y="108" class="lh" text-anchor="middle">Client</text>
+  <text x="155"  y="128" class="ls" text-anchor="middle">app, SDK or curl</text>
+  <text x="480"  y="108" class="lh" text-anchor="middle">Server threads (Serving)</text>
+  <text x="480"  y="128" class="ls" text-anchor="middle">HTTP, one thread per connection</text>
+  <text x="850"  y="108" class="lh" text-anchor="middle">Engine thread (Runtime)</text>
+  <text x="850"  y="128" class="ls" text-anchor="middle">owns scheduler + KV state, no locks</text>
+  <text x="1210" y="108" class="lh" text-anchor="middle">GPU / CPU backend</text>
+  <text x="1210" y="128" class="ls" text-anchor="middle">kernels behind the Backend interface</text>
+
+  <!-- ===== Step 1 (client) ===== -->
+  <rect x="36" y="160" width="238" height="100" rx="8" fill="#fff" stroke="#6b7280" stroke-width="1.5"/>
+  <circle cx="58" cy="182" r="14" fill="#6b7280"/><text x="58" y="187" class="n" text-anchor="middle">1</text>
+  <text x="80" y="188" class="t">Send request</text>
+  <text x="52" y="212" class="m">POST /v1/chat/completions</text>
+  <text x="52" y="230" class="d">"stream": true</text>
+  <text x="52" y="248" class="d">API key in Authorization header</text>
+
+  <!-- ===== Step 2 (server) ===== -->
+  <rect x="316" y="160" width="328" height="100" rx="8" fill="#fff" stroke="#3b6ea8" stroke-width="1.5"/>
+  <circle cx="338" cy="182" r="14" fill="#3b6ea8"/><text x="338" y="187" class="n" text-anchor="middle">2</text>
+  <text x="360" y="188" class="t">Validate, auth, limits</text>
+  <text x="332" y="212" class="d">Check API key and JSON schema</text>
+  <text x="332" y="230" class="d">Caps: prompt tokens, n, stop strings</text>
+  <text x="332" y="248" class="d">Bad input gets 4xx, never a crash</text>
+
+  <!-- ===== Step 3 (server) ===== -->
+  <rect x="316" y="280" width="328" height="100" rx="8" fill="#fff" stroke="#3b6ea8" stroke-width="1.5"/>
+  <circle cx="338" cy="302" r="14" fill="#3b6ea8"/><text x="338" y="307" class="n" text-anchor="middle">3</text>
+  <text x="360" y="308" class="t">Chat template + tokenize</text>
+  <text x="332" y="332" class="d">Model's chat template turns the</text>
+  <text x="332" y="350" class="d">messages into one prompt string</text>
+  <text x="332" y="368" class="d">HF tokenizers (C shim) gives token ids</text>
+
+  <!-- ===== Step 4 (server) ===== -->
+  <rect x="316" y="400" width="328" height="100" rx="8" fill="#fff" stroke="#3b6ea8" stroke-width="1.5"/>
+  <circle cx="338" cy="422" r="14" fill="#3b6ea8"/><text x="338" y="427" class="n" text-anchor="middle">4</text>
+  <text x="360" y="428" class="t">Admission queue</text>
+  <text x="332" y="452" class="m">EngineChannel.submit()</text>
+  <text x="332" y="470" class="d">Puts the request in a bounded queue</text>
+  <text x="332" y="488" class="d">Queue full: reply 503 right away</text>
+
+  <!-- 503 return -->
+  <path d="M316,476 L276,476" class="bad" marker-end="url(#arrRed)"/>
+  <text x="262" y="472" font-size="13" font-weight="700" fill="#b4473b" text-anchor="end">503 if queue full</text>
+  <text x="262" y="490" font-size="13" fill="#b4473b" text-anchor="end">(client may retry later)</text>
+
+  <!-- ===== Step 5 (engine) ===== -->
+  <rect x="686" y="400" width="328" height="118" rx="8" fill="#fff" stroke="#3d8b5a" stroke-width="1.5"/>
+  <circle cx="708" cy="422" r="14" fill="#3d8b5a"/><text x="708" y="427" class="n" text-anchor="middle">5</text>
+  <text x="730" y="428" class="t">Scheduler step</text>
+  <text x="702" y="452" class="d">Pick requests that fit the token budget</text>
+  <text x="702" y="470" class="d">Prefix-cache lookup: reuse shared blocks</text>
+  <text x="702" y="488" class="d">Allocate KV blocks for the new tokens</text>
+  <text x="702" y="506" class="d">No room: request waits in the queue</text>
+
+  <!-- ===== Step 6 (backend) ===== -->
+  <rect x="1056" y="400" width="308" height="100" rx="8" fill="#fff" stroke="#c7772b" stroke-width="1.5"/>
+  <circle cx="1078" cy="422" r="14" fill="#c7772b"/><text x="1078" y="427" class="n" text-anchor="middle">6</text>
+  <text x="1100" y="428" class="t">Prefill (chunked)</text>
+  <text x="1072" y="452" class="d">Runs the prompt in budget-sized</text>
+  <text x="1072" y="470" class="d">chunks, mixed with other requests</text>
+  <text x="1072" y="488" class="d">Writes K and V into the KV blocks</text>
+
+  <!-- ===== Step 7 (backend) ===== -->
+  <rect x="1056" y="560" width="308" height="100" rx="8" fill="#fff" stroke="#c7772b" stroke-width="1.5"/>
+  <circle cx="1078" cy="582" r="14" fill="#c7772b"/><text x="1078" y="587" class="n" text-anchor="middle">7</text>
+  <text x="1100" y="588" class="t">Decode step</text>
+  <text x="1072" y="612" class="d">Model forward pass, each op looked</text>
+  <text x="1072" y="630" class="d">up in the ops registry</text>
+  <text x="1072" y="648" class="d">Paged attention reads the KV blocks</text>
+
+  <!-- ===== Step 8 (backend) ===== -->
+  <rect x="1056" y="720" width="308" height="118" rx="8" fill="#fff" stroke="#c7772b" stroke-width="1.5"/>
+  <circle cx="1078" cy="742" r="14" fill="#c7772b"/><text x="1078" y="747" class="n" text-anchor="middle">8</text>
+  <text x="1100" y="748" class="t">Sample token</text>
+  <text x="1072" y="772" class="d">Logits become one token id per</text>
+  <text x="1072" y="790" class="d">request in the batch</text>
+  <text x="1072" y="808" class="d">greedy, temperature, top-k, top-p</text>
+
+  <!-- ===== Step 9 (engine) ===== -->
+  <rect x="686" y="720" width="328" height="118" rx="8" fill="#fff" stroke="#3d8b5a" stroke-width="1.5"/>
+  <circle cx="708" cy="742" r="14" fill="#3d8b5a"/><text x="708" y="747" class="n" text-anchor="middle">9</text>
+  <text x="730" y="748" class="t">Push token ids to stream</text>
+  <text x="702" y="772" class="d">Each request has its own stream</text>
+  <text x="702" y="790" class="d">in EngineChannel (message passing,</text>
+  <text x="702" y="808" class="d">no shared state with server threads)</text>
+
+  <!-- ===== Step 10 (server) ===== -->
+  <rect x="316" y="720" width="328" height="118" rx="8" fill="#fff" stroke="#3b6ea8" stroke-width="1.5"/>
+  <circle cx="338" cy="742" r="14" fill="#3b6ea8"/><text x="338" y="747" class="n" text-anchor="middle">10</text>
+  <text x="360" y="748" class="t">Detokenize + stop check</text>
+  <text x="332" y="772" class="d">Streaming detokenizer turns ids into text</text>
+  <text x="332" y="790" class="d">Hold-back buffer catches stop strings</text>
+  <text x="332" y="808" class="d">that span two tokens</text>
+  <text x="332" y="826" class="d">Stop string found: tell engine to finish</text>
+
+  <!-- ===== Step 11 (client) ===== -->
+  <rect x="36" y="720" width="238" height="118" rx="8" fill="#fff" stroke="#6b7280" stroke-width="1.5"/>
+  <circle cx="58" cy="742" r="14" fill="#6b7280"/><text x="58" y="747" class="n" text-anchor="middle">11</text>
+  <text x="80" y="748" class="t">Receive SSE chunk</text>
+  <text x="52" y="772" class="m">data: {"delta": ...}</text>
+  <text x="52" y="790" class="d">Text appears as it is made</text>
+  <text x="52" y="808" class="d">Last chunk: finish_reason</text>
+  <text x="52" y="826" class="d">and usage, then</text>
+  <text x="166" y="826" class="m">[DONE]</text>
+
+  <!-- ===== Step 12 (engine) ===== -->
+  <rect x="686" y="890" width="328" height="100" rx="8" fill="#fff" stroke="#3d8b5a" stroke-width="1.5"/>
+  <circle cx="708" cy="912" r="14" fill="#3d8b5a"/><text x="708" y="917" class="n" text-anchor="middle">12</text>
+  <text x="730" y="918" class="t">Finish request</text>
+  <text x="702" y="942" class="d">Free its KV blocks, or keep them in</text>
+  <text x="702" y="960" class="d">the prefix cache for the next prompt</text>
+  <text x="702" y="978" class="d">Record metrics: TTFT, TPOT, tokens</text>
+
+  <!-- ===== Flow arrows ===== -->
+  <path d="M274,210 L314,210" class="flow" marker-end="url(#arr)"/>
+  <path d="M480,260 L480,278" class="flow" marker-end="url(#arr)"/>
+  <path d="M480,380 L480,398" class="flow" marker-end="url(#arr)"/>
+  <path d="M644,440 L684,440" class="flow" marker-end="url(#arr)"/>
+  <path d="M1014,440 L1054,440" class="flow" marker-end="url(#arr)"/>
+  <path d="M1210,500 L1210,558" class="flow" marker-end="url(#arr)"/>
+  <text x="1220" y="534" class="d">then one token at a time</text>
+  <path d="M1210,660 L1210,718" class="flow" marker-end="url(#arr)"/>
+  <path d="M1056,780 L1016,780" class="flow" marker-end="url(#arr)"/>
+  <path d="M686,780 L646,780" class="flow" marker-end="url(#arr)"/>
+  <path d="M316,780 L276,780" class="flow" marker-end="url(#arr)"/>
+
+  <!-- Loop 9 -> 7 -->
+  <path d="M850,720 L850,610 L1054,610" class="loop" marker-end="url(#arr)"/>
+  <rect x="700" y="550" width="300" height="44" rx="6" fill="#ffffff" stroke="#3d8b5a" stroke-width="1"/>
+  <text x="850" y="568" font-size="13" font-weight="700" fill="#2f6f47" text-anchor="middle">Loop: repeat 7 → 11 for the next token</text>
+  <text x="850" y="586" font-size="13" fill="#2f6f47" text-anchor="middle">until EOS, max tokens or stop string</text>
+
+  <!-- 9 -> 12 when finished -->
+  <path d="M850,838 L850,888" class="flow" marker-end="url(#arr)"/>
+  <text x="860" y="868" class="d">request is done</text>
+
+  <!-- ===== Side notes ===== -->
+  <rect x="20" y="1030" width="450" height="140" rx="10" fill="#fbf1ef" stroke="#b4473b" stroke-width="1.5"/>
+  <text x="38" y="1056" class="t">Cancellation</text>
+  <text x="38" y="1080" class="d">1. Client disconnects (or a stop string is found).</text>
+  <text x="38" y="1100" class="d">2. Server thread sends cancel through EngineChannel.</text>
+  <text x="38" y="1120" class="d">3. Engine drops the request at the next step boundary.</text>
+  <text x="38" y="1140" class="d">4. Its KV blocks are freed, even in the middle of prefill.</text>
+  <text x="38" y="1160" class="d">Other requests in the batch keep running.</text>
+
+  <rect x="490" y="1030" width="450" height="140" rx="10" fill="#fbf1ef" stroke="#b4473b" stroke-width="1.5"/>
+  <text x="508" y="1056" class="t">Overload and errors</text>
+  <text x="508" y="1080" class="d">Admission queue is bounded: when full, step 4 says 503.</text>
+  <text x="508" y="1100" class="d">Input caps at step 2 stop one huge request hogging all.</text>
+  <text x="508" y="1120" class="d">GPU out of memory on one request: that request fails,</text>
+  <text x="508" y="1140" class="d">the server keeps serving the rest.</text>
+  <text x="508" y="1160" class="d">Fatal GPU error: process exits, Docker/systemd restarts.</text>
+
+  <rect x="960" y="1030" width="420" height="140" rx="10" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+  <text x="978" y="1056" class="t">Key</text>
+  <rect x="978" y="1070" width="16" height="16" rx="3" fill="#3b6ea8"/><text x="1002" y="1083" class="d">Serving layer</text>
+  <rect x="1160" y="1070" width="16" height="16" rx="3" fill="#3d8b5a"/><text x="1184" y="1083" class="d">Runtime / scheduler</text>
+  <rect x="978" y="1096" width="16" height="16" rx="3" fill="#c7772b"/><text x="1002" y="1109" class="d">Backend (hardware)</text>
+  <rect x="1160" y="1096" width="16" height="16" rx="3" fill="#6b7280"/><text x="1184" y="1109" class="d">Client</text>
+  <path d="M978,1132 L1016,1132" class="flow" marker-end="url(#arr)"/><text x="1024" y="1137" class="d">data flow</text>
+  <path d="M1160,1132 L1198,1132" class="loop" marker-end="url(#arr)"/><text x="1206" y="1137" class="d">per-token loop</text>
+  <path d="M978,1156 L1016,1156" class="bad" marker-end="url(#arrRed)"/><text x="1024" y="1161" class="d">error reply</text>
+  <text x="1160" y="1161" class="d">See ADR-0011/12/16/17</text>
+</svg>
