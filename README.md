@@ -13,7 +13,8 @@ It ships as one binary with no Python at run time.
 Every feature is tested against Hugging Face for correctness and measured against vLLM and
 llama.cpp on the same GPU.
 
-> **Status:** v0.0, requirements and design. No engine code yet.
+> **Status:** phase 0, research and feasibility. The owner's research brief covers 15 domains and 5
+> engine teardowns, and ends in an end-to-end PRD. No engine code until the PRD is agreed.
 
 ## Why
 To learn how LLM serving really works, from the HTTP socket down to the GPU kernels, by building
@@ -25,6 +26,8 @@ it, and to show it with honest numbers:
 ## Read
 | Document | What's in it |
 |---|---|
+| [docs/research/](docs/research/README.md) | **Phase 0:** the research brief, 15 domain notes, 5 engine teardowns, decisions to re-examine |
+| [docs/prd/](docs/prd/README.md) | The end-to-end PRD (skeleton; written from the research) |
 | [docs/requirements.md](docs/requirements.md) | What the engine must do, with IDs and priorities; toolchain and dependencies |
 | [docs/platform-support.md](docs/platform-support.md) | OS × CPU × GPU matrix, tiers, how one source covers NVIDIA and AMD |
 | [docs/architecture.md](docs/architecture.md) | Planned parts, threads, and how a request flows |

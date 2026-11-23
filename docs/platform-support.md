@@ -1,5 +1,9 @@
 # Platform support
 
+> **23 Nov 2026: draft, under review.** Phase 0 research ([research/](research/README.md)) will produce the
+> end-to-end PRD ([prd/](prd/README.md)); this file is rewritten from it. Open conflicts with the
+> owner's research brief are listed in research/README.md ("Decisions to re-examine").
+
 "Support everything" is the goal, but one person cannot test everything to the same depth. So
 platforms are in **tiers**, and the README is honest about which tier each one is in. C++ makes
 this much easier than a Python engine: the same code compiles natively everywhere, with CUDA on

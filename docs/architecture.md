@@ -1,5 +1,9 @@
 # Architecture (planned)
 
+> **23 Nov 2026: draft, under review.** Phase 0 research ([research/](research/README.md)) will produce the
+> end-to-end PRD ([prd/](prd/README.md)); this file is rewritten from it. Open conflicts with the
+> owner's research brief are listed in research/README.md ("Decisions to re-examine").
+
 High-level design for v1.0, in C++. It will change as the build teaches us things; changes are
 recorded in [decisions.md](decisions.md).
 

@@ -1,5 +1,9 @@
 # Requirements: tinyserve
 
+> **23 Nov 2026: draft, under review.** Phase 0 research ([research/](research/README.md)) will produce the
+> end-to-end PRD ([prd/](prd/README.md)); this file is rewritten from it. Open conflicts with the
+> owner's research brief are listed in research/README.md ("Decisions to re-examine").
+
 **Status:** draft 2, 23 Nov 2026. Language changed to C++ (see [decisions.md](decisions.md), D6).
 Requirements phase; no code yet.
 

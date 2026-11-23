@@ -14,6 +14,16 @@ Read [README.md](README.md), then [docs/requirements.md](docs/requirements.md),
 [docs/roadmap.md](docs/roadmap.md) and [docs/decisions.md](docs/decisions.md). Work one roadmap
 version at a time.
 
+## Current phase: research, then PRD (from 23 Nov 2026)
+- The owner gave a research brief ([docs/research/brief.md](docs/research/brief.md)) with:
+  - 15 domains
+  - 5 engine teardowns (vLLM, SGLang, TensorRT-LLM, llama.cpp, ONNX Runtime)
+  - a proposed architecture and phases
+- **Work now:** fill the research notes ([docs/research/README.md](docs/research/README.md) has the tracker, the template and the suggested order). Then write the end-to-end PRD ([docs/prd/](docs/prd/README.md)).
+- **No engine code** until the PRD is agreed.
+- The brief disagrees with earlier decisions in places (language, own kernels, own tokenizer, CUDA-first, scope). These are listed as R1–R13 in research/README.md. Settle each one with evidence and record it in docs/decisions.md. Don't silently pick either side.
+- The older drafts (requirements, platform-support, architecture, roadmap) are marked as drafts and get rewritten from the PRD.
+
 ## How he works
 - He wants to **learn**: explain each concept simply first (with a short quiz), then tests, then
   code. C++ experience unknown: teach modern C++ (RAII, move semantics, light templates) as it

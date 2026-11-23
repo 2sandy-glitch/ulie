@@ -1,5 +1,9 @@
 # Roadmap
 
+> **23 Nov 2026: draft, under review.** Phase 0 research ([research/](research/README.md)) will produce the
+> end-to-end PRD ([prd/](prd/README.md)); this file is rewritten from it. Open conflicts with the
+> owner's research brief are listed in research/README.md ("Decisions to re-examine").
+
 One version at a time. Every version follows the same steps:
 1. Learn the concept first (short notes, quiz).
 2. Write the tests.
