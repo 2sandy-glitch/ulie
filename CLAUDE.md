@@ -1,25 +1,32 @@
 # Context for Claude sessions
 
 ## What this is
-Santhosh's from-scratch **LLM inference engine for GPUs** (NVIDIA + AMD, own Triton kernels),
-started 23 Nov 2026. It's a learning and portfolio project towards a GenAI / AI engineer job
-(inference engineering). Planning context and history live in his private ideas repo
-(`~/ideas`, project file `projects/tinyserve.md`).
+Santhosh's from-scratch **LLM inference engine in C++**, started 23 Nov 2026:
+- own GPU kernels in CUDA C++, compiled for AMD with HIP
+- a CPU path everywhere
+- one binary, no Python at run time
 
-Read [README.md](README.md), then [docs/requirements.md](docs/requirements.md) and
-[docs/roadmap.md](docs/roadmap.md). Work one roadmap version at a time.
+It's a learning and portfolio project towards a GenAI / AI engineer job (inference engineering).
+Planning context and history live in his private ideas repo (`~/ideas`, project file
+`projects/tinyserve.md`).
+
+Read [README.md](README.md), then [docs/requirements.md](docs/requirements.md),
+[docs/roadmap.md](docs/roadmap.md) and [docs/decisions.md](docs/decisions.md). Work one roadmap
+version at a time.
 
 ## How he works
 - He wants to **learn**: explain each concept simply first (with a short quiz), then tests, then
-  code. Claude writes the code; **he reviews and approves every step**.
+  code. C++ experience unknown: teach modern C++ (RAII, move semantics, light templates) as it
+  comes up. Claude writes the code; **he reviews and approves every step**.
 - Honest measurement only ([docs/benchmarking.md](docs/benchmarking.md)). Report misses and
   failures; never tune numbers to look good.
 - Every version's write-up records **problems hit, decisions and trade-offs, what didn't work**.
 - Plain English, short sentences, tables.
 
 ## His machine
-No GPU locally (6-core CPU, ~14 GB RAM). CPU runs the reference-path tests only. GPU work runs on
-free Kaggle/Colab T4 (pick T4, not P100) or rented GPUs by the hour.
+- No GPU locally (6-core CPU, ~14 GB RAM).
+- Part 1 of the roadmap (v0.1–v0.3: loader, tokenizer, CPU forward pass) runs entirely on it.
+- GPU work runs on a rented GPU with SSH. Kaggle/Colab T4 is for quick checks (pick T4, not P100).
 
 ## Repo rules
 - Private repo `2sandy-glitch/tinyserve`. **Commit and push only when he says so.**
@@ -29,4 +36,6 @@ free Kaggle/Colab T4 (pick T4, not P100) or rented GPUs by the hour.
   token file at push time.
 - Never use or mention his employer's or past employers' code, products or data. Public models,
   public datasets, public papers only. Credit prior work.
-- No vendor-specific code outside `tinyserve/backends/` (NFR-X5).
+- No CUDA/HIP headers outside `src/backends/` and `src/kernels/` (NFR-X6).
+- Proven small libraries for plumbing (cpp-httplib, nlohmann/json, GoogleTest, CLI11, spdlog),
+  pinned with FetchContent. Hand-written only where it's the learning goal.

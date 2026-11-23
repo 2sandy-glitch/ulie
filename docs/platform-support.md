@@ -1,57 +1,60 @@
 # Platform support
 
 "Support everything" is the goal, but one person cannot test everything to the same depth. So
-platforms are in **tiers**, and the README is honest about which tier each one is in.
+platforms are in **tiers**, and the README is honest about which tier each one is in. C++ makes
+this much easier than a Python engine: the same code compiles natively everywhere, with CUDA on
+NVIDIA and HIP on AMD.
 
 | Tier | Meaning |
 |---|---|
-| **Tier 1** | Full engine with own kernels. Tested at every release, benchmark numbers published |
-| **Tier 2** | Full engine expected to work. Tested at some releases; results marked with the date tested |
-| **Tier 3** | Reference path only (plain PyTorch, no custom kernels). Correct, slow. Tests run in CI on CPU |
+| **Tier 1** | Full engine with own kernels. Built in CI on every push, GPU-tested at every release, benchmark numbers published |
+| **Tier 2** | Full engine. Built in CI (where possible), GPU-tested at some releases; results marked with the date tested |
+| **Tier 3** | CPU path only (plain C++). Correct, slow. Built and tested in CI |
 
 ## The matrix
-| OS | CPU | GPU | Tier | How |
+| OS | CPU | GPU | Tier | Toolchain |
 |---|---|---|---|---|
-| Linux | x86-64 | NVIDIA (CUDA 12.x) | **1** | PyTorch CUDA + Triton |
-| Linux | x86-64 | AMD (ROCm 6.2+) | **1** | PyTorch ROCm + Triton (Triton compiles to AMD GPUs) |
-| Windows 10/11 | x86-64 | NVIDIA, through WSL2 | **1** | Same as Linux NVIDIA (WSL2 passes the GPU through) |
-| Linux | ARM64 | NVIDIA (Grace Hopper GH200, Jetson Orin) | 2 | PyTorch aarch64 CUDA builds + Triton; Jetson uses NVIDIA's JetPack PyTorch |
-| Windows 10/11 | x86-64 | NVIDIA, native | 2 | PyTorch CUDA for Windows + the community `triton-windows` package (official Triton is Linux only) |
-| Windows 10/11 | x86-64 | AMD, native | 3 | AMD's PyTorch-on-Windows support is new; reference path until it's checked |
-| macOS | ARM64 (Apple Silicon) | Apple GPU (MPS) | 3 | No Triton on Metal; reference path on MPS |
-| Any | x86-64 / ARM64 | none (CPU) | 3 | Reference path on CPU; this is what CI runs |
-| Linux | x86-64 | Intel GPU (XPU) | 3 | Reference path; Triton's Intel backend is a later option |
+| Linux | x86-64 | NVIDIA | **1** | GCC/Clang + CUDA 12.x (nvcc) |
+| Linux | x86-64 | AMD | **1** | ROCm 6.2+ (hipcc / amdclang) |
+| Windows 10/11 | x86-64 | NVIDIA | **1 build / 2 GPU tests** | MSVC 2022 + CUDA 12.x |
+| Windows 10/11 | x86-64 | AMD | 2 | MSVC + AMD HIP SDK for Windows (supports a subset of Radeon cards; check AMD's list) |
+| Linux | ARM64 | NVIDIA (Grace Hopper GH200, Jetson Orin) | 2 | GCC + CUDA for ARM64 (Jetson: JetPack) |
+| Linux | x86-64 / ARM64 | none | 3 | CPU path |
+| Windows | x86-64 / ARM64 | none | 3 | CPU path |
+| macOS | ARM64 (Apple Silicon) / x86-64 | none (Metal later, FR-E6) | 3 | CPU path |
+
+Windows with NVIDIA through WSL2 is the same as Linux NVIDIA (Tier 1).
 
 ## GPU features that change what runs
 | Feature | Needs | Engine behaviour without it |
 |---|---|---|
 | bf16 | NVIDIA Ampere (CC 8.0) or newer; AMD MI200/MI300, RDNA3 | Use fp16 |
+| Tensor cores / matrix cores in own kernels | NVIDIA Turing+ (WMMA), Ampere+ (`mma`); AMD MFMA (CDNA) / WMMA (RDNA3) | Plain-FMA kernel version |
 | FP8 KV cache | NVIDIA Ada/Hopper (CC 8.9 / 9.0) or newer; AMD MI300 | Use int8 KV |
-| Triton kernels | NVIDIA CC 8.0+ is officially supported by Triton; Turing (CC 7.5, e.g. the T4) works in practice for the kernels here and is tested; AMD with ROCm 6.2+ | Fall back to the reference path |
-| GPU graphs | CUDA or ROCm through `torch.cuda.graphs` | Run steps eagerly |
-| Older NVIDIA (Pascal, e.g. Kaggle's P100, CC 6.0) | not supported by Triton | Reference path only. **Pick the T4 on Kaggle, not the P100** |
+| GPU graphs | CUDA graphs; HIP graphs (ROCm) | Launch kernels one by one |
+| Very old NVIDIA (Pascal, e.g. Kaggle's P100, CC 6.0) | Would compile, but has no tensor cores or bf16 | Not a target; **pick the T4 on Kaggle** |
 
-## How the code stays portable
-- **One backend interface** (`tinyserve/backends/`) with three implementations:
-  - `cuda`: NVIDIA, Triton kernels plus CUDA-only extras.
-  - `rocm`: AMD, the same Triton kernels plus ROCm-tuned settings.
-  - `reference`: plain PyTorch, any device.
-- **Triton is the main portability tool.** One kernel source compiles for NVIDIA and AMD. Tuning settings (block sizes, warps; AMD wavefronts are 64 wide, NVIDIA warps 32) are chosen per vendor with autotuning.
-- **The rest of the engine is vendor-free:** scheduler, block manager, models, API and sampling never import vendor modules. A test enforces this (NFR-X5).
-- **Detection at start-up:**
-  - `torch.version.cuda` / `torch.version.hip` give the vendor.
-  - Compute capability or GPU arch gives the features.
-  - A Triton import check confirms kernels can run.
-  - The result is logged and shown at `/health`.
+## How one codebase covers NVIDIA and AMD
+- **One kernel source.** Kernels are written in CUDA C++. `gpu_compat.h` maps the CUDA runtime names to HIP when building for AMD (`cudaMalloc` → `hipMalloc`, streams, events, graphs). It also covers the differences:
+  - warp size: 32 on NVIDIA, 64 on most AMD (CDNA)
+  - shuffle intrinsics
+  - shared-memory limits
+
+  llama.cpp handles NVIDIA and AMD the same way.
+- **Per-vendor tuning** (tile sizes, threads per block) lives in small config tables, picked per GPU arch.
+- **Vendor libraries behind one interface:** a `Gemm` interface with cuBLAS(Lt) and hipBLAS(Lt) implementations.
+- **The rest is vendor-free:** scheduler, block manager, models, tokenizer and server never include CUDA/HIP headers. CI enforces this with a header check (NFR-X6).
+- **Build-time choice:** CMake `-DTS_CUDA=ON` or `-DTS_HIP=ON`; the CPU path is always built. Start-up picks the device, logs it, and `/health` reports it.
 
 ## Where each tier gets tested
 | Platform | Test machine |
 |---|---|
-| Linux + NVIDIA | Kaggle / Colab T4 (free) for building; rented L4, A10, RTX 4090, A100 or H100 by the hour for final numbers |
+| Linux + NVIDIA | Rented GPU with SSH (L4, A10, RTX 4090; A100/H100 for final numbers); Kaggle/Colab T4 for quick checks |
 | Linux + AMD | Rented MI300X or Radeon RX 7900 by the hour (AMD Developer Cloud or a GPU cloud; check current prices first) |
-| Windows + NVIDIA | WSL2 on any Windows NVIDIA box; native Windows on a rented Windows GPU VM when available |
-| ARM64 + NVIDIA | Rented GH200, when available, at a release; otherwise marked "not tested this release" |
-| CPU (all OS) | GitHub Actions: Linux, Windows and macOS runners, reference path |
+| Windows + NVIDIA | CI compile on every push (CUDA Toolkit on a Windows runner, no GPU); GPU run on a rented Windows GPU VM at releases |
+| Windows + AMD | CI compile with the HIP SDK when feasible; GPU run when a machine is available, otherwise marked untested |
+| ARM64 + NVIDIA | Rented GH200 at a release when available; otherwise marked "not tested this release" |
+| CPU (all) | GitHub Actions: Linux x86-64 and ARM64, Windows, macOS runners |
 
-All version numbers and platform claims here are re-checked against the current PyTorch, Triton
-and ROCm docs when the first code lands (v0.1), and updated if anything has changed.
+All version numbers and platform claims here are re-checked against the current CUDA, ROCm and
+HIP SDK docs when the first code lands (v0.1), and updated if anything has changed.

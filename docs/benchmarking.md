@@ -3,13 +3,13 @@
 Every published number follows this. If a run breaks a rule, it is thrown away, not adjusted.
 
 ## Rules
-1. **Same GPU, same model, same precision, same prompts** for tinyserve and vLLM. vLLM settings are written down (version, `max_num_seqs`, `gpu_memory_utilization`, whether prefix caching and CUDA graphs are on).
+1. **Same GPU, same model, same precision, same prompts** for tinyserve, vLLM and llama.cpp (`llama-server`, with the same model converted to GGUF at the same precision). Their settings are written down (version, `max_num_seqs`, `gpu_memory_utilization`, parallel slots, whether prefix caching and graphs are on).
 2. **Warm-up** (kernel compilation, graph capture, autotuning) is excluded and reported on its own.
 3. **3 runs**; report the **median and min–max**.
 4. Save `environment.json` with every result:
    - GPU name, memory and driver
    - CUDA or ROCm version
-   - PyTorch and Triton versions
+   - compiler and its version, CMake preset, build type
    - OS
    - engine git commit
    - date
@@ -22,7 +22,7 @@ Every published number follows this. If a run breaks a rule, it is thrown away, 
 |---|---|
 | Online (server under load) | TTFT, ITL, end-to-end latency (p50 / p95 / p99), output tokens/s, requests/s, at 1, 2, 4, 8, 16, 32, 64 concurrent users |
 | Offline (batch) | Total output tokens/s for N prompts |
-| Kernels | Time per call over a shape grid, against the reference and against PyTorch SDPA / FlashAttention where available |
+| Kernels | Time per call over a shape grid, against the CPU twin, the naive GPU version, and FlashAttention / vendor libraries where available |
 | Memory | Weights, KV pool, KV used, waste % |
 | Quality | Logit difference against Hugging Face; WikiText-2 perplexity; % identical greedy tokens |
 

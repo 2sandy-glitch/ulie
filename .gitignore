@@ -228,3 +228,23 @@ __marimo__/
 *.safetensors
 *.bin
 *.gguf
+
+# C++ build output
+/build/
+/out/
+CMakeUserPresets.json
+compile_commands.json
+.cache/
+*.o
+*.obj
+*.exe
+*.pdb
+*.so
+*.dll
+*.dylib
+*.a
+*.lib
+# Profiler output
+*.nsys-rep
+*.ncu-rep
+*.qdrep
