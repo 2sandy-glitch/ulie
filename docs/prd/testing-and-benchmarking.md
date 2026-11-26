@@ -39,7 +39,7 @@ restated:
 | 1 | **Correct first, fast second.** No speed number for a config that fails the correctness suite | MLPerf requires accuracy before performance; silent wrong output is the top technical risk | [testing F4, F6](../research/domains/testing-and-benchmarking.md), NFR-P03 |
 | 2 | **Hugging Face is the oracle.** HF `transformers` and `tokenizers` make the reference outputs, in `tools/` only | It is the reference implementation; vLLM tests itself the same way | [testing F4](../research/domains/testing-and-benchmarking.md), [D9](../decisions.md) |
 | 3 | **Exact on CPU FP32, close on GPU.** GPU float order changes with batch size, so GPU checks use log-probability closeness, not equal text | Industry pattern (vLLM `check_logprobs_close`, llama.cpp `test-backend-ops`) | [testing F4](../research/domains/testing-and-benchmarking.md) |
-| 4 | **Most tests need no GPU.** The dev machine has none, and CPU CI is free on public repos | 6-core AVX2 laptop; GPU CI is never free | [testing F7](../research/domains/testing-and-benchmarking.md) |
+| 4 | **Most tests need no GPU.** The dev machine has none, and CPU CI is free on public repos | 8-core/16-thread AVX2 (Ryzen 7 7735HS) laptop; GPU CI is never free | [testing F7](../research/domains/testing-and-benchmarking.md) |
 | 5 | **Reuse the measuring tools, build the engine-specific tests.** No own load generator | Reviewers trust standard clients; metric definitions differ between clients | [testing F2, F3, option A](../research/domains/testing-and-benchmarking.md) |
 | 6 | **One client, one stopwatch.** Every engine in one comparison is measured by the same pinned client | Numbers from two clients are not comparable | [testing F3](../research/domains/testing-and-benchmarking.md), NFR-P05 |
 | 7 | **Publish misses.** Raw files, settings and losing results are published | Honest numbers are the portfolio | [testing summary](../research/domains/testing-and-benchmarking.md), NFR-P01 |
@@ -156,7 +156,7 @@ is a map, not new requirements.
 
 | Place | What runs there | Cost (checked 2026-11-24, estimates marked) | Source |
 |---|---|---|---|
-| Dev laptop (6-core AVX2, ~14 GB RAM, no GPU) | Full CPU suite, REF-C benchmarks, per-change CPU benchmark (NFR-P30) | Free | [README constraints](README.md) |
+| Dev laptop (8-core/16-thread AVX2 (Ryzen 7 7735HS), ~14 GB RAM, no GPU) | Full CPU suite, REF-C benchmarks, per-change CPU benchmark (NFR-P30) | Free | [README constraints](README.md) |
 | GitHub standard runners | CPU suite on Linux x64/arm64, Windows, macOS; sanitizers; short fuzzing; ROCm compile-only | Free and unlimited on public repos; limited free minutes while private | [testing F7](../research/domains/testing-and-benchmarking.md), [recommended stack §12](../research/recommended-stack.md) |
 | Modal T4 | Scheduled and `gpu`-labelled GPU job | ≈ $0.59/h; $30/month free credit. Two 15-minute jobs a week ≈ $1.30/month (estimate) | [testing F7](../research/domains/testing-and-benchmarking.md) |
 | Kaggle T4 | REF-T benchmarks, `compute-sanitizer`, fault injection on real hardware; GPU fallback | Free; quota not published (≈ 30 h/week, unverified) | [testing F7](../research/domains/testing-and-benchmarking.md) |

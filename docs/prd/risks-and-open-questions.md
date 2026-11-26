@@ -18,7 +18,7 @@ links to where the risk comes from. The register in [risks.md](../risks.md) give
 
 | # | Risk | What happens if it hits | Main way we reduce it | Where checked first | Source |
 |---|---|---|---|---|---|
-| 1 | **Too much work for one developer.** Dozens of "build" components; phases 1-4 are about 30-50 person-weeks (estimate) | v1.0 slips by months | Strict Must/Should split. Each milestone ends in a usable demo. GGUF, MoE, worker mode and SGLang baselines are Should and can slip to v1.x without breaking anything | Every milestone review (M1-M5) | [feasibility §6 risk 1, §7](../research/feasibility.md) |
+| 1 | **Too much work for one developer.** Dozens of "build" components; phases 1-4 are about 30-50 person-weeks (estimate) | v1.0 slips by months | Strict Must/Should split. Each milestone ends in a usable demo. GGUF, MoE and worker mode are Should and can slip to v1.x; the SGLang comparison may slip to M5 (17.10) | Every milestone review (M1-M5) | [feasibility §6 risk 1, §7](../research/feasibility.md) |
 | 2 | **Free T4 driver too old for CUDA 13** (needs driver ≥ 580; one dated sample shows 535) | Our CUDA 13 build, and vLLM/SGLang baselines, may not run on the free GPU | Run `nvidia-smi` in the first Kaggle session. Keep a CUDA 12.x build (NFR-SC34). Fall back to a cheap rented RTX 3090 | Phase 0b, before M1 | [feasibility §6 risk 2](../research/feasibility.md), [nfr.md §6](../nfr.md#toolchain-matrix) |
 | 3 | **FlashInfer cannot be called from a C++-only build** (shipped as Python JIT/AOT, TVM-FFI) | No library fast path on NVIDIA; more weight on our own kernels | Spike S1 in Phase 0b. Our own paged decode attention is the default path anyway ([D10](../decisions.md)). Report the gap honestly | Phase 0b (S1) | [feasibility §6 risk 3](../research/feasibility.md), [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md) |
 | 4 | **Silent wrong output** (RoPE layout, GGUF layout, prefix-cache ref counts, FP16 overflow on T4) | Fluent garbage that tests miss | HF logprob-closeness tests per model; prefix cache on/off A/B; kernel vs CPU-twin grids; ggml as GGUF oracle; FP16-safe model list for T4 | M1 (CPU), then every milestone | [feasibility §6 risk 4](../research/feasibility.md), [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md) |
@@ -35,7 +35,7 @@ links to where the risk comes from. The register in [risks.md](../risks.md) give
 ## 18.2 Phase 0b checks before M1
 
 These close the gaps the research could not close from documents alone. The spike plan
-(written after the PRD) gives each one a done-check and a time box. Only S1 has a fixed name so far.
+(written after the PRD) gives each one a done-check and a time box: S0 (driver) to S3, in [spikes/README.md](../spikes/README.md).
 
 | Check | Done when | Effect on the PRD | Source |
 |---|---|---|---|
@@ -85,7 +85,7 @@ changed when the first numbers come in, and the change is recorded where the val
 | 18 | Linux compiler versions, macOS Apple Clang version, release-build base distro | Not set by research; oldest supported Ubuntu LTS proposed | M1 | [nfr.md §6](../nfr.md#toolchain-matrix) |
 | 19 | ROCm compile without an AMD GPU; `cuda-compat` on Kaggle | Believed to work; unverified | M2 | [nfr.md §6](../nfr.md#toolchain-matrix) |
 | 20 | OSV-Scanner coverage for FetchContent C/C++ projects; Hub API field for the LFS SHA-256 | Unverified; SBOM and image scans used instead | M1 | [nfr.md §2](../nfr.md#notes-for-the-owner) |
-| 21 | Dev laptop core count (brief says 6; `lscpu` shows 8C/16T) and measured memory bandwidth (~77 GB/s theoretical) | Unverified | M1 (REF-C runs) | [nfr.md §1](../nfr.md#open-points-for-owner-review) |
+| 21 | Dev laptop memory bandwidth (~77 GB/s theoretical). Core count closed: 8C/16T Ryzen 7 7735HS (`lscpu`, 2026-11-26) | Bandwidth unverified | M1 (REF-C runs) | [nfr.md §1](../nfr.md#open-points-for-owner-review) |
 | 22 | Revisit trigger for D21's FetchContent choice (settled, not reopened) | Switch to a vcpkg manifest only if keeping the hand-kept SBOM list costs too much | Each milestone close | [D21](../decisions.md), [ADR-0018](../adr/0018-build-and-dependencies.md) |
 
 ## 18.4 Assumptions

@@ -78,18 +78,18 @@ that owns the detail.
 
 | # | Check | How verified | PRD check | Key IDs |
 |---|---|---|---|---|
-| 1 | Greedy output matches Hugging Face for Qwen3-0.6B on CPU and both models in FP16 on a T4; logprobs within tolerance | Correctness suite in CI and on Kaggle | M1-4, M2-1 | NFR-P03, FR-M40, FR-E07 |
+| 1 | Greedy output matches Hugging Face for Qwen3-0.6B on CPU and both models in FP16 on a T4; logprobs within tolerance | Correctness suite in CI and on Kaggle | M1-6, M2-1 | NFR-P03, FR-M40, FR-E07 |
 | 2 | Turning batching, paging, chunked prefill, preemption and prefix cache on or off does not change greedy output | A/B tests and trace replay | M3-2, M3-4 | FR-E07, FR-S05, NFR-P18 |
 | 2b | `n` = 4 prefills once and shares prompt blocks; a write into a shared block copies it once; each choice equals a separate seeded run | Unit tests and `openai` SDK test (ULIE-322a-d) | M3-1, M3-2 | FR-K19, FR-S19, FR-A26 |
-| 3 | The official `openai` SDK test suite passes, streaming and not, against `ulie serve` on CPU and T4 | SDK suite in CI | M2-3 | FR-A02, FR-A20 |
-| 4 | 32 concurrent users on one GPU give ≥ 3x the throughput of one-at-a-time | Pinned `vllm bench serve` on REF-T and REF-L | M3-2 | NFR-P17 |
+| 3 | The official `openai` SDK test suite passes, streaming and not, against `ulie serve` on CPU and T4 | SDK suite in CI | M2-5 | FR-A02, FR-A20 |
+| 4 | 32 concurrent users on one GPU give ≥ 3x the throughput of one-at-a-time | Pinned `vllm bench serve` on REF-T and REF-L | M3-5 | NFR-P17 |
 | 5 | KV block accounting holds after every step; waste < 5%; capacity matches the formula within ±5% | Fuzzed trace replay; benchmark samples | M3-1 | NFR-M07, NFR-P22, NFR-P23 |
 | 6 | Cached TTFT ≤ 20% of uncached on the shared-prefix workload; tenant id is in the block hash | Shared-prefix benchmark; unit test | M3-4 | NFR-P18, NFR-S23 |
-| 7 | Overload gives 503 + `Retry-After` without hurting admitted requests; SIGTERM drains; a 1-hour soak shows no growth | Load and fault-injection tests | M3-5 | NFR-R08, NFR-R10, NFR-R30, NFR-R37 |
-| 8 | A fatal GPU error on the T4 ends the process; the Docker restart policy brings it back serving | Fault-injection run on Kaggle / RunPod | M2-6, M3-6 | NFR-R06, NFR-R24 |
-| 9 | CPU and CUDA images serve a request on a RunPod pod as non-root with no weights inside | Release test, results committed | M3-6 | NFR-S30, NFR-P27 |
-| 10 | Strict parsers and input limits: malformed files and bad requests give clear errors, never a crash; fuzzers run in CI | Fuzz targets; negative tests | M1-2, M2-5 | NFR-S01, NFR-S03, NFR-S12, AR-12 |
-| 11 | Report against vLLM and llama.cpp at 1, 10, 50, 100 users is published with raw files, defaults and tuned settings, misses included | `results/` folder review | M3-7 | NFR-P01, NFR-P14, NFR-P15 |
+| 7 | Overload gives 503 + `Retry-After` without hurting admitted requests; SIGTERM drains; a 1-hour soak shows no growth | Load and fault-injection tests | M3-7, M3-8 | NFR-R08, NFR-R10, NFR-R30, NFR-R37 |
+| 8 | A fatal GPU error on the T4 ends the process; the Docker restart policy brings it back serving | Fault-injection run on Kaggle / RunPod | M2-8, M3-8 | NFR-R06, NFR-R24 |
+| 9 | CPU and CUDA images serve a request on a RunPod pod as non-root with no weights inside | Release test, results committed | M3-10 | NFR-S30, NFR-P27 |
+| 10 | Strict parsers and input limits: malformed files and bad requests give clear errors, never a crash; fuzzers run in CI | Fuzz targets; negative tests | M1-3, M2-6 | NFR-S01, NFR-S03, NFR-S12, AR-12 |
+| 11 | Report against vLLM and llama.cpp at 1, 10, 50, 100 users is published with raw files, defaults and tuned settings, misses included | `results/` folder review | M3-6 | NFR-P01, NFR-P14, NFR-P15 |
 | 12 | HIP compile-only CI is green on every push | CI | M2-2 | AR-07, NFR-SC30 (compile) |
 | 13 | Write-ups for M1, M2 and M3 are committed; owner signs off | Review | M1-14, M2-11, M3-13 in [17.4-17.6](../prd/milestones.md) | G-11 |
 

@@ -120,7 +120,7 @@ Sources: [feasibility](../research/feasibility.md) §1-§3; [D13](../decisions.m
 |---|---|---|
 | One developer, learning while building | Strict Must/Should split; each milestone ends in a usable demo; concept, then tests, then code | [feasibility](../research/feasibility.md) §6 risk 1 |
 | Effort | Roughly 30-50 person-weeks for v1.0 (estimate, unverified) | [feasibility](../research/feasibility.md) §7 |
-| No local GPU (6-core AVX2 CPU, ~14 GB RAM) | CPU path, loader and tokenizer are built locally first; GPU work runs on Kaggle T4 (free) and rented GPUs | [D6](../decisions.md), [hardware-and-accelerators](../research/domains/hardware-and-accelerators.md) |
+| No local GPU (8-core/16-thread AVX2 (Ryzen 7 7735HS) CPU, ~14 GB RAM) | CPU path, loader and tokenizer are built locally first; GPU work runs on Kaggle T4 (free) and rented GPUs | [D6](../decisions.md), [hardware-and-accelerators](../research/domains/hardware-and-accelerators.md) |
 | Small budget | About $100-170 of GPU rental for v1.0 (estimate); RTX 3090/4090/L4 at milestones; MI300X ($2.39/h) for AMD runs only | [feasibility](../research/feasibility.md) §5 |
 | Public material only | Public models, datasets and papers; Apache/MIT models in CI and public benchmarks | [feasibility](../research/feasibility.md) §6 risk 10, [licensing-and-maintainability](../research/domains/licensing-and-maintainability.md) |
 

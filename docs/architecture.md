@@ -5,16 +5,17 @@
 | Field | Value |
 |---|---|
 | Version | v1.0 |
-| Date | 2026-11-24 |
+| Date | 2026-11-24; updated 2026-11-26/27 for the ADR-0016/0017 amendments (D22) |
 | Status | Accepted, pending owner review (same status as D8-D21 and ADR-0001 to ADR-0022) |
-| Built from | [research/recommended-stack.md](research/recommended-stack.md) (main input), [research/feasibility.md](research/feasibility.md), the domain and engine notes in [research/](research/README.md), the ADRs in [adr/](adr/README.md), and [decisions.md](decisions.md) D1-D21 |
+| Built from | [research/recommended-stack.md](research/recommended-stack.md) (main input), [research/feasibility.md](research/feasibility.md), the domain and engine notes in [research/](research/README.md), the ADRs in [adr/](adr/README.md), and [decisions.md](decisions.md) D1-D22 |
 | Replaces | The pre-research draft of 23 Nov 2026 (wholly rewritten). The old `requirements.md`, `platform-support.md`, `roadmap.md` and PRD drafts are not evidence for anything here |
 | Scope | The whole engine for v1.0: what each part does, what we reuse or build, how a request flows, threads and processes, source layout, support tiers |
 | How it changes | A design change needs a new ADR first (see [adr/README.md](adr/README.md)); then this file is updated to match |
 
 **Milestone labels** follow the ADRs: Phase 0b (spikes), Phase 1 (basic runtime, includes v0.1),
 Phase 2 (performance engine), Phase 3 (production serving), Phase 4 (breadth, v1.0), Phase 5
-(advanced, after v1) ([feasibility](research/feasibility.md) section 7).
+(advanced, after v1) ([feasibility](research/feasibility.md) section 7). Mapping to M1-M5:
+[PRD 4.7](prd/scope-and-phases.md#adr-and-architecture-phase-labels).
 
 **How to read this file.** Read sections 2, 3 and 5 first: they give the whole picture in a few
 minutes. Sections 4 and 6 hold the detail. Every technical word is in the glossary (section 10).
@@ -135,7 +136,7 @@ as soon as it is ready (streaming).
 **What we build ourselves.** Auth, limits, admission, cancellation, the streaming detokenizer with
 stop-string hold-back, health/ready/drain, the engine request API and the in-process
 `EngineChannel`. We reuse the HTTP parser, JSON and the Jinja engine. Watch item: cpp-httplib is
-blocking, one thread per connection (about 32 threads on a 6-core box, an estimate), so load tests
+blocking, one thread per connection (cpp-httplib v0.67.0: base max(8, cores-1), up to 4x base; 15-60 threads on the 8-core/16-thread laptop), so load tests
 at 1/10/50/100 streams decide whether we swap it ([ADR-0011](adr/0011-openai-compatible-http-api.md)).
 
 ### 4.3 Runtime and scheduler
@@ -167,7 +168,8 @@ again later (recompute preemption).
 | Fake runner + trace replay | Test the scheduler on CPU with no model | Build | GoogleTest | [0021](adr/0021-testing-and-benchmarking-approach.md) |
 | Watchdog | Step heartbeat; soft timeout dumps state, hard timeout treated as a crash | Build | Own C++ | None yet ([reliability](research/domains/reliability.md)) |
 | CUDA/HIP graphs (end of Phase 2) | Capture decode per batch-size bucket | Defer | CUDA / HIP graph APIs | None yet ([quantization-and-optimization](research/domains/quantization-and-optimization.md)) |
-| Overlap scheduling | Prepare step n+1 while step n runs | Defer (after profiling) | - | [0017](adr/0017-token-budget-step-scheduler.md) |
+| Sequence groups (`n` > 1, beam search) | The `n` sequences of one request are scheduled, preempted and cancelled together; beam search re-ranks them each step | Build | Own C++ | [0017](adr/0017-token-budget-step-scheduler.md) (FR-S19 Must M3; FR-S20 Should M4) |
+| Overlap scheduling | Prepare step n+1 while step n runs | Build at M4 (Should, FR-S21), after a host-time profile; `--no-overlap` kept | Own C++ | [0017](adr/0017-token-budget-step-scheduler.md) |
 | Speculative decoding (Phase 5) | n-gram first, EAGLE later | Defer | - | [0017](adr/0017-token-budget-step-scheduler.md) |
 | Disaggregated prefill/decode | Only a KV export/import hook | Skip in v1 | - | None ([scheduling-and-batching](research/domains/scheduling-and-batching.md)) |
 
@@ -197,10 +199,10 @@ start-up ([memory-and-kv-cache](research/domains/memory-and-kv-cache.md), [ADR-0
 
 | Part | Job | Reuse/abstract/build | Tool/library | ADR |
 |---|---|---|---|---|
-| Block pool | Paged pool: block tables, ref counts, LRU free list; one allocation at start-up | Build | Own C++ | [0016](adr/0016-paged-kv-cache-and-prefix-index.md) |
+| Block pool | Paged pool: block tables, ref counts, LRU free list; one allocation at start-up. Copy-on-write fork: a child block table shares the parent's blocks (ref count +1); a write into a shared block copies it first (FR-K19, M3) | Build | Own C++ | [0016](adr/0016-paged-kv-cache-and-prefix-index.md) |
 | Block size | Setting; start at 16; choose 16/32/64 by benchmark | Build | - | [0016](adr/0016-paged-kv-cache-and-prefix-index.md) |
 | Page-table format | CSR int32 (`indptr`, `indices`, `last_page_len`), so own kernels and FlashInfer read the same tables | Abstract | Own | [0016](adr/0016-paged-kv-cache-and-prefix-index.md) |
-| `PrefixIndex` | Hash chain per full block, tenant salt in the first block, token compare on every hit (a collision is a miss, never wrong output); radix tree only if measured | Abstract | Own C++ | [0016](adr/0016-paged-kv-cache-and-prefix-index.md) |
+| `PrefixIndex` | Hash chain per full block, tenant salt in the first block, token compare on every hit (a collision is a miss, never wrong output); RadixTreeIndex (FR-K20, Should, M4) as the second implementation; the hash chain stays the default until the radix index measures equal or better | Abstract | Own C++ | [0016](adr/0016-paged-kv-cache-and-prefix-index.md) |
 | Eviction | LRU over blocks with ref count 0 | Build | Own C++ | [0016](adr/0016-paged-kv-cache-and-prefix-index.md) |
 | Per-layer cache spec | Each layer declares PagedKV, SlidingKV, Latent (MLA) or State (linear attention / Mamba); v1 builds PagedKV and SlidingKV | Abstract | Own C++ | [0009](adr/0009-model-architecture-registry-and-scope.md), [0016](adr/0016-paged-kv-cache-and-prefix-index.md) |
 | Device memory arena | One KV allocation + workspace arena; no device malloc on the per-token path (`cudaFree` syncs the device) | Build | Own C++ over `Device` | [0016](adr/0016-paged-kv-cache-and-prefix-index.md) |
@@ -243,7 +245,7 @@ turns text into token ids and back, exactly as the model was trained
 | Safetensors reader (Must, v0.1) | Strict: 100 MB header cap, checked arithmetic, no holes or overlaps, dtype allow-list, sharded index; fuzzed | Build | Own C++ + libFuzzer | [0010](adr/0010-model-formats-safetensors-then-gguf.md) |
 | GGUF reader (Should, v1.0) | v3; F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K; ggml used as test oracle; fuzzed | Build | Own C++ | [0010](adr/0010-model-formats-safetensors-then-gguf.md) |
 | Pickle checkpoints | Refused with a clear error; offline converter in `tools/` | Skip | `tools/convert_to_safetensors.py` | [0010](adr/0010-model-formats-safetensors-then-gguf.md) |
-| `Tokenizer` | encode / decode / vocab | Reuse, behind our interface | HF `tokenizers` v0.23.x via own Rust `extern "C"` shim; `tokenizers-cpp` fallback | [0006](adr/0006-tokenizer-hf-tokenizers-via-c-shim.md) |
+| `Tokenizer` | encode / decode / vocab | Reuse, behind our interface | HF Rust crate `tokenizers = "=0.23.2"` (crates.io latest stable, 2026-09-03; 0.23.3 was Python-only) via own Rust `extern "C"` shim; `tokenizers-cpp` fallback | [0006](adr/0006-tokenizer-hf-tokenizers-via-c-shim.md) |
 | Own GPT-2 BPE | Optional learning milestone; never the default | Build (Could) | Own C++ | [0006](adr/0006-tokenizer-hf-tokenizers-via-c-shim.md) |
 | Download + cache | `hf download`; engine resolves `repo@commit` in the HF cache; SHA-256 vs Hub LFS hash | Reuse + build | `hf` CLI; own check | [0020](adr/0020-security-model.md) |
 | Correctness oracle | Reference logits from HF transformers (in `tools/` only); tiny random-weight models in CI | Reuse | transformers | [0021](adr/0021-testing-and-benchmarking-approach.md) |
@@ -419,7 +421,7 @@ The figure groups the work into 12 boxes; the table below splits it into 18 smal
 
 | Thread | Count | Owns | Talks to |
 |---|---|---|---|
-| HTTP threads (cpp-httplib pool) | One per open connection (about 32 max on 6 cores, estimate) | One request each: parse, auth, template, tokenize, detokenize, SSE | Engine thread, only through `EngineChannel` |
+| HTTP threads (cpp-httplib pool) | One per open connection (15-60 on the 8-core/16-thread laptop; set from max streams) | One request each: parse, auth, template, tokenize, detokenize, SSE | Engine thread, only through `EngineChannel` |
 | Engine thread | 1 | All scheduler state, KV block pool, prefix index, model runner, device streams | Executor and devices; channel for messages |
 | Watchdog | 1 (small) | Reads the engine's step heartbeat | Logs (soft limit) or exits the process (hard limit) |
 | Metrics | none of its own | Atomics written by any thread; `/metrics` read by an HTTP thread | - |
@@ -561,7 +563,7 @@ class EngineChannel {          // InProcessChannel (v0.x), IpcChannel (v1.0 work
 
 **`PrefixIndex`** ([ADR-0016](adr/0016-paged-kv-cache-and-prefix-index.md))
 ```cpp
-class PrefixIndex {            // HashChainIndex (v1); RadixTreeIndex later, if measured
+class PrefixIndex {            // HashChainIndex (M3, default); RadixTreeIndex (M4, FR-K20)
  public:
   // Longest run of cached full blocks for these tokens. Every hit is token-compared,
   // so a hash collision is a miss, never wrong output.
@@ -579,11 +581,15 @@ struct ScheduledSeq {
   int num_new_tokens;          // prompt chunk, 1, or draft length (k-token step)
   int num_computed;            // tokens already in KV
   std::vector<BlockId> new_blocks;
+  SeqGroupId group;            // n > 1 and beam search: sequences of one request (FR-S19)
 };
+struct BlockCopy { BlockId src, dst; };   // copy-on-write copies, one batched device copy (FR-K19)
 struct StepPlan {              // plain data: can be sent to another process later
   uint64_t step_id; int total_tokens;   // total_tokens <= token budget
   std::vector<ScheduledSeq> seqs;
   std::vector<RequestId> finished, preempted;
+  std::vector<BlockCopy> block_copies;  // run before this step's KV writes
+  uint64_t depends_on_step;             // step whose sampled ids feed this one (overlap, FR-S21)
 };
 
 class Executor {               // LocalExecutor (v1), FakeExecutor (tests), multi-GPU later
@@ -736,6 +742,7 @@ reference; T4 runs FP16 (no BF16 or FP8 compute); Ampere/Ada add BF16; L4 (sm89)
 | Backpressure | Telling clients "busy" (503) instead of accepting more work than can be done |
 | BF16 / FP16 / FP32 / FP8 | Number formats of 16, 16, 32 and 8 bits. BF16 keeps FP32's range with less precision |
 | BLAS | Standard library interface for matrix maths (cuBLAS, hipBLAS, OpenBLAS) |
+| Beam search | Keep the `n` best partial answers each step by total logprob (FR-S20, M4) |
 | Block (KV block) | Fixed-size piece of KV memory for a set number of tokens (for example 16) |
 | Block table | A request's list of block numbers, in order |
 | C ABI | A plain-C function interface that any language can call |
@@ -747,6 +754,8 @@ reference; T4 runs FP16 (no BF16 or FP8 compute); Ampere/Ada add BF16; L4 (sm89)
 | `Communicator` | Our interface over collectives (NCCL, RCCL, or a no-op for one GPU) |
 | Compute-bound | Limited by maths speed, not memory speed (for example large GEMMs, prefill attention) |
 | Continuous batching | Adding and removing requests from the running batch at every step |
+| Copy-on-write (CoW) | Sequences share KV blocks; a write into a shared block (ref count > 1) copies it first. Used for `n` > 1 and beam search (FR-K19) |
+| CPU twin | The plain C++ CPU version of a GPU kernel, used as its test reference over a shape grid |
 | cpp-httplib | Small header-only C++ HTTP library |
 | CSR | Compressed sparse row: a compact way to store many variable-length lists (here, block tables) |
 | CUDA | NVIDIA's GPU programming platform |
@@ -770,6 +779,7 @@ reference; T4 runs FP16 (no BF16 or FP8 compute); Ampere/Ada add BF16; L4 (sm89)
 | HF | Hugging Face (the model hub and its libraries) |
 | INT4 / int8 | 4-bit and 8-bit integer formats used to shrink weights or the KV cache |
 | IPC | Inter-process communication: messages between two processes |
+| ITL | Inter-token latency: time between two streamed tokens |
 | Jinja | Template language used by model chat templates |
 | Kernel | A function that runs on the GPU (or a tuned CPU routine) |
 | KV cache | Stored keys and values from attention for tokens already processed |
@@ -788,14 +798,18 @@ reference; T4 runs FP16 (no BF16 or FP8 compute); Ampere/Ada add BF16; L4 (sm89)
 | Ops registry | Table from op x dtype x device capability to an implementation, chosen at load |
 | OpenAI-compatible | Same URLs and JSON as OpenAI's API, so its clients work unchanged |
 | Paged KV / PagedAttention | Storing the KV cache in fixed blocks addressed through block tables |
+| Overlap scheduling | Plan step N+1 on the CPU while the GPU runs step N (FR-S21, M4) |
+| Parallel sampling | One prompt, `n` answers; the prompt is prefilled once and its blocks are shared |
 | Persistent batch | Keeping each request's state in a fixed row across steps, to avoid rebuilding inputs |
 | Pickle | Python's object format; loading it can run code, so ULIE refuses it |
 | Preemption | Removing a running request to free memory; here it is recomputed later |
 | Prefill | Processing the prompt tokens (all at once or in chunks) before decode |
 | Prefix cache | Reusing KV blocks for identical opening tokens across requests |
-| `PrefixIndex` | Our interface for finding cached prefix blocks (hash chain in v1) |
+| `PrefixIndex` | Our interface for finding cached prefix blocks (hash chain first; radix tree in M4) |
+| PD disaggregation | Prefill and decode on different GPUs |
 | Prometheus / Grafana | Metrics store that scrapes `/metrics` / dashboard tool on top of it |
 | Quantization | Storing numbers in fewer bits to save memory and bandwidth |
+| Radix tree / RadixAttention | SGLang's prefix index: a tree of token runs that splits where prompts diverge (FR-K20, M4) |
 | Ref count | Number of requests using a block; the block is free at zero |
 | RMSNorm | A normalisation layer used in Llama-style models |
 | ROCm | AMD's GPU software stack (includes HIP) |
@@ -805,6 +819,7 @@ reference; T4 runs FP16 (no BF16 or FP8 compute); Ampere/Ada add BF16; L4 (sm89)
 | Sampler | Picks the next token from the logits (greedy, temperature, top-k, top-p, min-p) |
 | SBOM | Software bill of materials: list of every dependency and its licence |
 | Scheduler | Decides each step which requests run and how many tokens each gets |
+| Sequence group | The `n` sequences of one request, scheduled, preempted and cancelled together (FR-S19) |
 | SiLU-mul | The gated activation in SwiGLU MLPs |
 | Sliding window | Attention that looks back only a fixed number of tokens |
 | sm_75 / sm_89 / sm_90 | NVIDIA architecture numbers: Turing (T4), Ada (L4, RTX 4090), Hopper (H100) |

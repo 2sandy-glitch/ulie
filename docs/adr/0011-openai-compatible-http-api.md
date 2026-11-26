@@ -46,8 +46,8 @@ binary as the engine (D9), so we need a C++ HTTP library and a JSON library.
 - No async framework or protobuf toolchain in the build.
 
 **Bad**
-- cpp-httplib holds one thread per connection. A pool grows to about 4x its base, so roughly 32
-  threads on a 6-core box (estimate). That is a hard ceiling on open streams.
+- cpp-httplib holds one thread per connection. The pool (v0.67.0) is max(8, cores-1) and grows to 4x
+  that, so 15-60 threads on the 8-core/16-thread laptop. That is a hard ceiling on open streams.
 - TLS, quotas and multi-replica routing are left to a reverse proxy.
 
 **Risks**

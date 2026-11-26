@@ -239,13 +239,13 @@ Independent same-hardware comparisons with vLLM/SGLang for 1.3.0: **not found** 
 | `GUARANTEED_NO_EVICT` admission | Already planned as the "no-evict" mode; make it a named policy next to a max-utilisation policy | Copy the idea | ADR-0017 |
 | Generation-first, `max_num_tokens` budget, chunk = multiple of block size | Same token-budget scheduler; adopt the block-aligned chunk rule (simplifies KV writes) | Copy the idea | ADR-0017 |
 | Three chunking policies (equal progress, FCFS, force chunk) | Start with FCFS; keep `EQUAL_PROGRESS` as a later `Policy` | Copy later | ADR-0017 |
-| Radix tree of blocks | ULIE picked a hash chain; TRT-LLM also hashes block keys, so a hash chain + optional tree is reasonable. Revisit only if measured | Do differently | ADR-0016 |
-| 256-bit cryptographic block hash + `cache_salt` | Use a cryptographic hash and verify tokens on hit, as ADR-0016 already says | Copy the idea | ADR-0016, ADR-0020 |
+| Radix tree of blocks | ULIE picked a hash chain; TRT-LLM also hashes block keys, so a hash chain + optional tree is reasonable. Now M4 Should (FR-K20, D22) | Do differently | ADR-0016 |
+| 256-bit cryptographic block hash + `cache_salt` | ADR-0016 uses a 64-bit hash plus a token compare on every hit; a cryptographic hash only if multi-tenant | Copy the idea | ADR-0016, ADR-0020 |
 | Priority LRU (0-100, default 35) + offload threshold | Plain LRU in v1; leave a priority field in the block header for Phase 5 | Copy later | ADR-0016 |
 | Host offload (`host_cache_size`) | Matches ULIE's Phase 5 pinned-host tier; copy the "minimum priority to offload" knob | Copy later | ADR-0016 |
 | `free_gpu_memory_fraction` (0.9) and `max_tokens`, smaller wins | Same two knobs, same rule | Copy the idea | ADR-0016, D18 |
 | Per-batch-size decode CUDA graphs; piecewise graphs for mixed steps | Decode graphs at end of Phase 2; piecewise only if profiling says so | Copy later | architecture 4.3 |
-| Overlap scheduler | Deferred in ULIE; a C++ loop has less CPU time to hide, so measure first | Copy later | ADR-0017 |
+| Overlap scheduler | Now M4 Should in ULIE (FR-S21, D22); a C++ loop has less CPU time to hide, so measure first | Copy later | ADR-0017 |
 | Speculative decoding: NGram / suffix automaton first, EAGLE later | Agrees with ULIE plan (n-gram first); suffix automaton is a cheap model-free extra | Copy later | ADR-0017 |
 | Disaggregated serving (NIXL, cache formatter) | Skip in v1; keep only a KV export/import hook | Skip | architecture 4.3 |
 | FlashInfer as a dependency | Reuse as the NVIDIA fast path if spike S1 passes; TRT-LLM depends on it too | Reuse | D10 |

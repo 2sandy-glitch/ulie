@@ -267,7 +267,7 @@ The same five milestones as [nfr.md](../nfr.md#milestones). Section 17 lists wha
 
 | Milestone | Meaning | Rough match to research phases ([feasibility §7](../research/feasibility.md)) | Hardware |
 |---|---|---|---|
-| M1 | Foundations on CPU: loader, model, tokenizer, CLI, CI | Phase 1, CPU steps | Dev laptop (6-core AVX2, ~14 GB RAM), free CI runners |
+| M1 | Foundations on CPU: loader, model, tokenizer, CLI, CI | Phase 1, CPU steps | Dev laptop (8-core/16-thread AVX2 (Ryzen 7 7735HS), ~14 GB RAM), free CI runners |
 | M2 | GPU and API: CUDA backend on a T4, OpenAI-compatible server | Phase 1, CUDA steps; API part of Phase 3 | Kaggle T4 (free) |
 | M3 | Serving core: paged KV, continuous batching, prefix cache, CPU and CUDA Docker images | Phase 2 core; Docker part of Phase 3 | Kaggle T4; rented L4 or RTX 3090/4090 |
 | M4 | Models and optimisation: more architectures, GGUF, quantization, graphs and fusions | Phase 2 optimisation; Phase 4 models and formats | Kaggle T4; rented GPU at the milestone |
@@ -281,7 +281,7 @@ The phase match is approximate. ADRs use phase labels; the PRD and NFRs use M1-M
 | Constraint | Effect on the PRD | Source |
 |---|---|---|
 | One developer, learning as they go | Reuse what is large and well tuned; build what is serving-specific and teaches the most. Scope is phased | [recommended stack](../research/recommended-stack.md), D10 |
-| No local GPU; dev laptop is a 6-core AVX2 CPU with ~14 GB RAM (per the brief; `lscpu` shows 8 cores / 16 threads, to confirm at M1) | M1 is CPU-only. GPU work runs on a free Kaggle T4, then rented GPUs at milestones | [feasibility §5](../research/feasibility.md) |
+| No local GPU; dev laptop is an 8-core/16-thread AVX2 (Ryzen 7 7735HS) CPU with ~14 GB RAM (`lscpu`; the brief said 6-core) | M1 is CPU-only. GPU work runs on a free Kaggle T4, then rented GPUs at milestones | [feasibility §5](../research/feasibility.md) |
 | Small budget | Paid GPU time only for milestone runs. Every run follows the benchmark protocol so it need not be repeated | [feasibility §5](../research/feasibility.md), [benchmarking.md](../benchmarking.md) |
 | Public models and data only | Test and benchmark models are public Hugging Face models pinned by commit (for example Qwen3-0.6B, Qwen2.5-1.5B-Instruct) | D14, [nfr.md](../nfr.md) NFR-S09 |
 | Portfolio project | Results are published with misses and reasons, never tuned to fit | [nfr.md](../nfr.md) NFR-P01 |
@@ -435,6 +435,7 @@ git history.
 | v0.0 | 2026-11-23 | Skeleton: section list and "done when" rule |
 | v0.1 | 2026-11-24 | Pre-research draft of all 18 sections from the brief and the older drafts. **Discarded**: written before the research, never committed, not used as evidence |
 | v1.0 | 2026-11-24 | Rewritten from the phase 0 research, D8-D21, ADR-0001 to ADR-0022, architecture v1.0 and the NFRs. NFRs moved to [nfr.md](../nfr.md); PRD ID prefixes are G, NG, UC, AR, BC, FR-*, TB and DP. Review fixes: one owner per requirement (duplicates marked Removed or turned into links), aligned priorities and milestones, retired-ID table. Accepted pending owner review |
+| v1.1 | 2026-11-26 | Parallel sampling with copy-on-write: FR-K19, FR-S19 new Must (M3); FR-D15, FR-A26 raised to Must. Beam search FR-S20, radix index FR-K20 (replaces FR-K16) and overlap scheduling FR-S21 (replaces FR-S16), all Should at M4. Matches the ADR-0016/0017 amendments and D22. Final review fixes on 2026-11-27 |
 
 ## Sign-off
 

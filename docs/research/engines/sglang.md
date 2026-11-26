@@ -1,6 +1,7 @@
 # Engine teardown: SGLang
 
 **Status:** ✅ researched 2026-11-24 (draft, awaiting owner review) · **Study:** RadixAttention, prefix caching, zero-overhead scheduler, structured generation, disaggregated prefill/decode, hardware support · **Reference for:** Efficient serving and complex workloads · **Decisions covered:** R2 (GPU kernels), R8 (API transports)
+Deeper source read: [../landscape/engines/sglang.md](../landscape/engines/sglang.md).
 
 ## Plain-English summary
 - SGLang is a large (about 300k lines of Python, per its own team), very active, Apache-2.0 serving engine. It released v0.5.23 on 2 Nov 2026. It is Linux-only in practice.

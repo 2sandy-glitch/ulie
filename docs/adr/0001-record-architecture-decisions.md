@@ -56,7 +56,9 @@
 | Rejected | Considered and turned down; file kept |
 
 - A change of mind is a **new** ADR that supersedes the old one. Old ADRs are not rewritten,
-  except to update their status line.
+  except to update their status line. A small, additive change the owner approves may instead go
+  into a dated "Amendment YYYY-MM-DD" section at the end of the ADR, with its own D-number
+  (used once, on 2026-11-26, for ADR-0016 and ADR-0017; D22).
 
 ## Consequences
 - **Good:** reasoning survives; reviewers see options and evidence; each decision has a check.

@@ -210,7 +210,7 @@ Reusable libraries (checked 2026-11-24):
 
 | Library | Version | Licence | Language / API | Notes |
 |---|---|---|---|---|
-| HF `tokenizers` | Stable **v0.23.3** (9 Oct 2026, Python); **v1.0.0-rc.5** (20 Nov 2026) [S13] | Apache-2.0 | Rust; official bindings: Python, Node, wasm only [S13] | The reference for `tokenizer.json`. 1.0 RCs trim the Rust API and fix "about a dozen" encode/decode differences, so pin a version |
+| HF `tokenizers` | Stable **v0.23.3** (9 Oct 2026, Python; Rust crate: 0.23.2); **v1.0.0-rc.5** (20 Nov 2026) [S13] | Apache-2.0 | Rust; official bindings: Python, Node, wasm only [S13] | The reference for `tokenizer.json`. 1.0 RCs trim the Rust API and fix "about a dozen" encode/decode differences, so pin a version |
 | mlc-ai `tokenizers-cpp` | No tagged releases; last commit 20 May 2026 [S14] | Apache-2.0 | C++ API over HF tokenizers (Rust, via a C shim) + sentencepiece | Needs a Rust toolchain at build time; tested on Linux, Windows, iOS, Android, web [S14]. Used by MLC-LLM |
 | sentencepiece | **v0.2.3** (5 Nov 2026) [S15] | Apache-2.0 | C++ | For older Llama/Mistral/T5 `tokenizer.model` files |
 | tiktoken | **0.14.0** (17 Aug 2026) [S15] | MIT | Python package (Rust core, per its repo; no C API found) | Mainly OpenAI models; their Hub repos usually also ship `tokenizer.json` (unverified per model) |

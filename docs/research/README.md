@@ -1,9 +1,12 @@
 # Phase 0: research and feasibility
 
-**Status:** research notes written 24 Nov 2026 (all 15 domains and 5 teardowns, drafts awaiting
-owner review). Proposed stack in [recommended-stack.md](recommended-stack.md), feasibility in
-[feasibility.md](feasibility.md). Next: phase 0b spikes (Kaggle T4 driver check, FlashInfer from
-C++, baseline runs), owner decisions on R1-R13, then the PRD.
+**Status:** phase 0 done, awaiting owner review (2026-11-26). Research notes written 24 Nov 2026
+(all 15 domains and 5 teardowns). Proposed stack in [recommended-stack.md](recommended-stack.md),
+feasibility in [feasibility.md](feasibility.md). R1-R13 are settled by D8-D20; the PRD v1.0 is
+written. Next: owner review, then phase 0b spikes (see [../spikes/README.md](../spikes/README.md)).
+
+**Deeper (2026-11-26):** [landscape/README.md](landscape/README.md): 15 engines, 15 techniques, a
+learning order (§4) and proposals (§5).
 
 **Goal:** a deep analysis of the owner's [research brief](brief.md), ending in an **end-to-end
 PRD** ([../prd/](../prd/README.md)) that development starts from. No engine code until the PRD is
@@ -61,6 +64,9 @@ Rules:
 ## Decisions to re-examine
 The brief and the earlier decisions ([../decisions.md](../decisions.md)) disagree in places. Each
 one is settled by the research and recorded as a new decision. Neither side wins by default.
+
+All settled on 2026-11-24: R1→D9, R2→D10, R3→D11, R4→D12, R5→D13, R6→D14, R7→D15, R8→D16,
+R9→D17, R10→D18, R11→D19, R12→D8, R13→D20 (pending owner review).
 
 | # | Topic | Earlier decision (23 Nov) | Brief recommends | Settled by | Proposed resolution (awaiting owner) |
 |---|---|---|---|---|---|

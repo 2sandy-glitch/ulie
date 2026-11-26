@@ -99,7 +99,7 @@ The T4 has no BF16 or FP8 compute, so **every engine runs FP16 on the T4** ([rec
 | **REF-T0** | Qwen3-0.6B | Kaggle T4 16 GB (free) | FP16 / FP16 | First GPU model; quick checks | M2 |
 | **REF-T** | Qwen2.5-1.5B-Instruct | Kaggle T4 16 GB (free) | FP16 / FP16 (watch for FP16 overflow; model ships BF16) | Main free-GPU numbers; batching and paging effects | M2 |
 | **REF-L** | Qwen2.5-1.5B-Instruct | Rented L4 24 GB ($0.44/h community) | BF16 / BF16; FP8 KV as a variant | **Headline NVIDIA numbers**; TensorRT-LLM ceiling run (Could) | M3 |
-| **REF-D** | Qwen2.5-1.5B-Instruct | Rented RTX 4090 24 GB ($0.34/h) or 3090 ($0.22/h) | BF16 / BF16 | Main rented dev box; FlashInfer fast path | M3 |
+| **REF-D** | Qwen2.5-1.5B-Instruct | Rented RTX 4090 24 GB ($0.34/h community; $0.89 Secure) or 3090 ($0.22/h community; $0.50 Secure) | BF16 / BF16 | Main rented dev box; FlashInfer fast path | M3 |
 | **REF-A** | Qwen2.5-1.5B-Instruct | Rented MI300X 192 GB ($2.39/h, RunPod Secure) | BF16 / BF16 | AMD milestone numbers | M5 |
 
 Notes:
@@ -710,7 +710,7 @@ blocks       = floor(kv_pool / (block_size × kv_per_token))
 CPU no-evict admission and GPU preemption are NFR-R03. The other input limits (`n`, `top_logprobs` ≤ 20, stop strings, token-id range, wall time) are in NFR-S19 and NFR-S20. The bounded queue and 503 + Retry-After are NFR-R10. Neither set is repeated here ([ADR-0020](adr/0020-security-model.md)).
 
 ### HTTP connection model
-cpp-httplib uses blocking I/O. Its thread pool is max(8, cores − 1) and can grow to 4×. One connection holds one thread for its whole life, including idle keep-alive and SSE streams. On the 6-core dev box that is about 32 threads, which is an estimate from the documented formula ([api-and-serving](research/domains/api-and-serving.md) F9). It warns that slow clients can use up all the threads.
+cpp-httplib uses blocking I/O. Its thread pool is max(8, cores − 1) and can grow to 4×. One connection holds one thread for its whole life, including idle keep-alive and SSE streams. On the 8-core/16-thread dev box (16 logical CPUs) that is 15 to 60 threads, from the formula in httplib.h v0.67.0 ([api-and-serving](research/domains/api-and-serving.md) F9). It warns that slow clients can use up all the threads.
 
 | ID | Requirement | Priority | How verified | First milestone |
 |---|---|---|---|---|

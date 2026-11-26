@@ -1,6 +1,6 @@
 # 17. Milestones
 
-**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [feasibility §5-§7](../research/feasibility.md), [recommended stack](../research/recommended-stack.md) (backend plan by phase), [decisions D8-D21](../decisions.md), [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md), [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md), [ADR-0012](../adr/0012-staged-process-model.md), [ADR-0014](../adr/0014-deployment-and-hosting.md), [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md), [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md), [architecture v1.0](../architecture.md), [NFRs](../nfr.md), [benchmark protocol](../benchmarking.md)
+**Status:** 🟢 v1.0 draft, 2026-11-24, updated 2026-11-26 (v1.1, D22), accepted pending owner review · **Built from:** [feasibility §5-§7](../research/feasibility.md), [recommended stack](../research/recommended-stack.md) (backend plan by phase), [decisions D8-D21](../decisions.md), [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md), [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md), [ADR-0012](../adr/0012-staged-process-model.md), [ADR-0014](../adr/0014-deployment-and-hosting.md), [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md), [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md), [architecture v1.0](../architecture.md), [NFRs](../nfr.md), [benchmark protocol](../benchmarking.md)
 
 This section says **what each milestone (M1-M5) must prove before it closes**. It owns no
 requirement IDs. It points to requirements owned by other sections and by [nfr.md](../nfr.md).
@@ -39,7 +39,7 @@ The detailed spike plan is written after this PRD.
 
 | Milestone | Goal | Research phases ([feasibility §7](../research/feasibility.md)) | Hardware | Demo at the end |
 |---|---|---|---|---|
-| **M1** | Foundations on CPU: loader, model, tokenizer, CLI, CI | Phase 1, CPU steps | Dev laptop (6-core AVX2, ~14 GB RAM); free CI runners | `ulie generate` on the laptop gives the same greedy text as Hugging Face for Qwen3-0.6B |
+| **M1** | Foundations on CPU: loader, model, tokenizer, CLI, CI | Phase 1, CPU steps | Dev laptop (8-core/16-thread AVX2 (Ryzen 7 7735HS), ~14 GB RAM); free CI runners | `ulie generate` on the laptop gives the same greedy text as Hugging Face for Qwen3-0.6B |
 | **M2** | GPU and API: CUDA backend on a T4, OpenAI-compatible server | Phase 1, CUDA steps; API part of phase 3 | Kaggle T4 (free) | The official `openai` Python SDK streams a chat answer from `ulie serve` on a Kaggle T4 |
 | **M3** | Serving core: paged KV, continuous batching, prefix cache, CPU and CUDA Docker images | Phase 2 core; Docker and benchmark parts of phase 3 | Kaggle T4; rented RTX 3090/4090 and L4 | 32 concurrent users on an L4 from the CUDA Docker image, with a published report against vLLM and llama.cpp |
 | **M4** | Models and optimisation: more architectures, GGUF, quantization, graphs and fusions | Phase 2 optimisation; phase 4 models and formats | Kaggle T4; rented RTX 4090/L4 at the milestone | Same Q4_K_M GGUF file served by ULIE and llama.cpp side by side; KV capacity before and after int8 KV |
@@ -96,7 +96,7 @@ comparisons. Models: Qwen3-0.6B (REF-T0) and Qwen2.5-1.5B-Instruct (REF-T), FP16
 **Scope:** paged KV block pool with the memory estimator and admission; token-budget scheduler
 with continuous batching, chunked prefill and recompute preemption; own paged decode attention
 behind the attention backend interface (FlashInfer path if S1 passed); hash-based prefix cache
-with tenant salt; overload, deadlines, drain and watchdog; CPU and CUDA Docker images; the first
+with tenant salt; parallel sampling (`n` > 1) with copy-on-write blocks (FR-K19, FR-S19, FR-A26); overload, deadlines, drain and watchdog; CPU and CUDA Docker images; the first
 published report against vLLM and llama.cpp. Headline numbers move to the rented L4 (REF-L) and
 RTX 3090/4090 (REF-D).
 
@@ -119,7 +119,8 @@ RTX 3090/4090 (REF-D).
 ## 17.7 M4: Models and optimisation
 
 **Scope:** the rest of the Llama-layout dense family; GGUF; quantized KV; CUDA graphs and fused
-kernels; and the Should items for sliding window, MoE, INT4 weights and own prefill attention.
+kernels; and the Should items for sliding window, MoE, INT4 weights, own prefill attention, and
+the radix-tree prefix index, overlap scheduling and beam search (FR-K20, FR-S21, FR-S20; D22).
 M4 holds few new Must NFRs. Most of its Musts are model-support rows in section 7.
 
 | # | Done-check | How verified | Requirements checked | Source |
@@ -187,6 +188,7 @@ A slip needs a written reason in the milestone write-up.
 | INT4 weight-only (GPTQ/AWQ) | M4 | v1.x | Behind the ops registry; FP16 and BF16 paths are unaffected | [quantization-and-optimization](../research/domains/quantization-and-optimization.md) |
 | Kubernetes example on kind | M5 | v1.x | Images, probes and drain already work without it | [D19](../decisions.md), [ADR-0014](../adr/0014-deployment-and-hosting.md) |
 | FP8 KV, CUDA graphs, fusions | M4 | v1.x | Measured gains, not correctness | [quantization-and-optimization](../research/domains/quantization-and-optimization.md) |
+| Radix-tree prefix index, overlap scheduling, beam search | M4 | v1.x | The hash-chain index, the plain step loop and `n` > 1 sampling stay; these slip last (E4.10) | [D22](../decisions.md) |
 | SGLang comparison | M3 | M5 | vLLM and llama.cpp comparisons are the Musts | [D20](../decisions.md) |
 | MI300X **numbers** (NFR-P21) | M5 | v1.x | The MI300X **test-suite run** (NFR-SC30) is Must and may not slip | [D12](../decisions.md) |
 

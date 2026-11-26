@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted, pending owner review |
+| Status | Accepted, pending owner review (2026-11-26 amendment approved by the owner; D22) |
 | Date | 2026-11-24 |
 | Decision record | No D-number of its own; follows [recommended-stack](../research/recommended-stack.md) section 4. Related: D10 (page tables shared with FlashInfer) and D14 (per-layer cache spec) in [../decisions.md](../decisions.md). The owner should add a D-number at review |
 | Supersedes / Amends | None. Amended 2026-11-26 (see the amendment section) |
@@ -34,7 +34,7 @@
 - **Block pool:** own C++ paged pool. Block tables, ref counts, LRU free list. One KV allocation at start-up, plus a workspace arena. No device malloc per token.
 - **Block size:** a setting. Start at 16; pick 16, 32 or 64 by benchmark.
 - **Prefix cache:** hash chain per full block (vLLM style). Key = hash(parent hash, block tokens, extra keys). Tenant salt in the first block. A fast 64-bit hash plus a token compare on every hit, so a collision is a miss, never wrong output.
-- **`PrefixIndex` interface:** the hash chain is the first implementation. A radix tree may replace it later, only if measured.
+- **`PrefixIndex` interface:** the hash chain is the first implementation. A radix tree is the second implementation (FR-K20, Should, M4; see the amendment); the hash chain stays the default until the radix index measures equal or better.
 - **Eviction:** LRU over blocks with ref count 0; a finished request's blocks go to the tail in reverse order.
 - **Per-layer cache spec:** each layer declares PagedKV, SlidingKV, Latent or State. v1 builds PagedKV and SlidingKV.
 - **Page table format:** CSR int32 (indptr, indices, last_page_len), so own kernels and FlashInfer read the same tables.
@@ -55,7 +55,7 @@
 | Block size choice | Benchmark: 16 vs 32 vs 64, results committed | Phase 2 |
 
 ## Amendment 2026-11-26: copy-on-write sharing and the radix index
-**Status:** accepted by the owner on 2026-11-26, so that ULIE covers both a mini vLLM and a mini SGLang.
+**Status:** accepted by the owner on 2026-11-26 (D22), so that ULIE covers both a mini vLLM and a mini SGLang.
 
 | Change | What it means | Requirement | Milestone |
 |---|---|---|---|

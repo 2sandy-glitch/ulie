@@ -1,6 +1,7 @@
 # Engine teardown: llama.cpp
 
 **Status:** ✅ researched 2026-11-24 (draft, awaiting owner review) · **Study:** GGUF, CPU inference, low-bit quantization, hybrid CPU-GPU execution, backend portability (CUDA/HIP from one source, Metal, Vulkan, SYCL) · **Reference for:** Portable inference
+Deeper source read: [../landscape/engines/llama-cpp.md](../landscape/engines/llama-cpp.md).
 
 This note gives evidence and a recommendation on **R1, R2, R3, R4, R5 and R7** (see the
 [README table](../README.md#decisions-to-re-examine)). Scope as given: [brief.md, section 3](../brief.md).

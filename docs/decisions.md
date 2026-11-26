@@ -16,8 +16,8 @@ replaced decision stays here, marked as superseded, so the reasoning isn't lost.
 - Replaced because official Triton is Linux-only, which conflicts with the Windows requirement,
   and because the engine moved to C++ (D6).
 
-## D3. Platform tiers instead of "everything equally"
-- **Decision:** Tier 1 / 2 / 3 as in [platform-support.md](platform-support.md).
+## D3. Platform tiers instead of "everything equally": **refined by D13**
+- **Decision:** Tier 1 / 2 / 3 as in [ADR-0008](adr/0008-platform-support-tiers.md) (the old platform-support.md is superseded).
 - **Why:** one person can't test every OS × CPU × GPU at every release. Tiers keep the claim
   honest and still let the engine run everywhere through the CPU path.
 
@@ -28,7 +28,7 @@ replaced decision stays here, marked as superseded, so the reasoning isn't lost.
 - Standard for ML infrastructure projects (vLLM, SGLang and Triton use permissive licences).
   The repo is private for now; the licence matters when it is made public.
 
-## D6. The whole engine in C++, kernels in CUDA C++ compiled for AMD with HIP (23 Nov 2026)
+## D6. The whole engine in C++, kernels in CUDA C++ compiled for AMD with HIP (23 Nov 2026) (**amended by D9, D12**)
 - **Options considered:**
 
 | Option | Result |
@@ -50,7 +50,7 @@ replaced decision stays here, marked as superseded, so the reasoning isn't lost.
   - Part 1 of the roadmap (loader, tokenizer, CPU forward pass) needs no GPU and starts first.
 - **Python remains** only in `tools/`: reference outputs from Hugging Face and charts.
 
-## D7. Vendor libraries for GEMM, own kernels for everything LLM-specific
+## D7. Vendor libraries for GEMM, own kernels for everything LLM-specific (**amended by D10**)
 - **Decision:** cuBLAS(Lt) / hipBLAS(Lt) for matrix multiplies. Attention, norms, RoPE, sampling
   and KV handling are hand-written. An own GEMM comes later (FR-G7) as a learning step, compared
   against the libraries.
@@ -60,7 +60,7 @@ replaced decision stays here, marked as superseded, so the reasoning isn't lost.
 ---
 
 ## Decisions from phase 0 research (24 Nov 2026)
-**Status of D8–D21:** Accepted, **pending owner review**. The owner asked for the whole chain
+**Status of D8–D22:** Accepted, **pending owner review** (D22 added 2026-11-26). The owner asked for the whole chain
 (decisions → ADRs → architecture → NFRs → PRD → plan → risks → spikes) to be done in one pass and
 reviewed at the end. Each decision follows the research proposal in
 [research/README.md](research/README.md) and [research/recommended-stack.md](research/recommended-stack.md).
@@ -142,3 +142,20 @@ followed, and that is said below. Any of these can be overturned at review; the 
 | Dependency manager | CMake FetchContent, pinned by hash | Existing repo rule; SBOM from a hand-kept list + Syft. vcpkg stays an option if SBOM upkeep hurts |
 | OpenTelemetry | Deferred to an optional build flag; v1 logs per-request timestamps | opentelemetry-cpp pulls protobuf + gRPC/curl. **Differs from the brief's "Prometheus + OpenTelemetry"**: owner to confirm |
 | Python bindings | Not in v1 | No user need yet |
+
+## D22. Parallel sampling with copy-on-write (Must, M3); radix index, overlap scheduling and beam search (Should, M4) (26 Nov 2026)
+**Status:** Accepted by the owner on 2026-11-26, so that ULIE covers both a mini vLLM and a mini
+SGLang. Recorded here on 2026-11-27 (the amendment first went into the PRD and ADRs without a
+D-number).
+
+| Item | Choice | Requirement | Milestone |
+|---|---|---|---|
+| Copy-on-write KV blocks | Forks share blocks; a write into a shared block copies it first | FR-K19 (Must) | M3 |
+| Parallel sampling (`n` > 1) | One sequence group, prefilled once, forked `n` ways | FR-D15, FR-S19, FR-A26 (Must) | M3 |
+| Radix-tree prefix index | Second `PrefixIndex` implementation; hash chain stays default until radix measures equal or better | FR-K20 (Should), replaces FR-K16 | M4 |
+| Overlap scheduling | Plan step N+1 while the GPU runs step N; on by default only if measured faster; `--no-overlap` kept | FR-S21 (Should), replaces FR-S16 | M4 |
+| Beam search | A sequence group re-ranked each step, built on forks | FR-S20 (Should) | M4 |
+
+Full reasoning: the dated amendment sections of [ADR-0016](adr/0016-paged-kv-cache-and-prefix-index.md)
+and [ADR-0017](adr/0017-token-budget-step-scheduler.md). Scope swap for the new M3 Musts (RK-07):
+owner to confirm at review which Should of equal size moves to v1.x, or that none is needed.

@@ -1,6 +1,7 @@
 # Engine teardown: vLLM
 
 **Status:** ✅ researched 2026-11-24 (draft, awaiting owner review) · **Study:** PagedAttention, continuous batching, KV cache, scheduling (V1 engine), model execution, distributed inference · **Reference for:** High-throughput LLM serving · **Settles (input to):** R1, R2, R4, R5
+Deeper source read: [../landscape/engines/vllm.md](../landscape/engines/vllm.md).
 
 ## Plain-English summary
 - vLLM is the reference open-source LLM server (Apache-2.0, about 97k GitHub stars). Its control logic is **Python on top of PyTorch**; the speed comes from **reused GPU kernels** (FlashAttention, FlashInfer, CUTLASS, Triton) plus its own CUDA kernels for the small pieces.

@@ -108,7 +108,7 @@ while still catching a wrong lane, wrong block or wrong head.
 
 | Hardware | Cost | Used for |
 |---|---|---|
-| Dev laptop (6-core AVX2, ~14 GB RAM, no GPU) + Docker | Free | P1–P4 |
+| Dev laptop (8-core/16-thread AVX2 (Ryzen 7 7735HS), ~14 GB RAM, no GPU) + Docker | Free | P1–P4 |
 | Kaggle T4 (sm_75) | Free | P5 |
 | RunPod MI300X (gfx942) | $2.39/h ([recommended-stack](../research/recommended-stack.md)) | P6, optional |
 

@@ -78,12 +78,12 @@ Also added at merge to close coverage gaps (M3 image and release rows DP-06 to D
 | O-2 | M1 is about 11 weeks against 4-6 | Candidates to move from M1 to M2 in the PRD: TB-07 (traceability script), DP-04 (offline build), DP-64/DP-67 (`reuse lint`), BC-25, the SmolLM2 part of TB-10 |
 | O-3 | FR-A38 (Must, M1) names `messages` input, and TB-12 (M1) tests chat templates, but chat templates (FR-M60) are M2 | Move the `messages` part of FR-A38 and the template part of TB-12 to M2 (ULIE-235) |
 | O-4 | TB-14 (M1) tests penalties, but FR-D09 is Should at M2. TB-10 wants SmolLM2 (Llama layout) in M1 CI, while FR-M03 (Llama) is M4 | ULIE-124 stubs penalties; ULIE-121b maps `LlamaForCausalLM` early. Or move those parts to M2/M4 |
-| O-5 | int8 KV is Should in PRD 17.7 but Must in FR-K11 / FR-G14 | Backlog treats it as Must (408-412) |
+| O-5 | int8 KV is Should in PRD 17.7 but Must in FR-K11 / FR-G14 | Resolved: PRD 17.7 #4 now says Must (408-412) |
 | O-6 | BC-14 row 5 (FP8 KV refused, no flag ever falls back) contradicts the general BC-14 text (rows 1-6 run with a flag) | Fix the BC-14 text; ULIE-408 follows row 5 |
 | O-7 | DP-10 (Must, M3) wants an AVX-512 variant in the CPU archive, but FR-G03 (AVX-512) is Should at M4 | ULIE-332d ships the variant layout with AVX2 only; ULIE-432a adds AVX-512. Change DP-10 to "M3 (M4)" |
 | O-8 | nfr.md says `ulie-bench`; the PRD says `ulie bench` | Backlog uses `ulie bench`; align nfr.md at its next edit |
-| O-9 | ULIE-501 creates decision D22 (IPC transport) | Owner review, like D8-D21 |
-| O-10 | [architecture.md](../architecture.md) still says "overlap scheduling: defer" and "radix tree later, if measured" | Update it at its next edit to point at the 2026-11-26 ADR amendments |
+| O-9 | ULIE-501 creates the next free decision number (IPC transport; D22 is taken) | Owner review, like D8-D21 |
+| O-10 | [architecture.md](../architecture.md) still says "overlap scheduling: defer" and "radix tree later, if measured" | Resolved 2026-11-27: architecture.md updated (D22) |
 | O-11 | Assumptions not yet checked: Modal free credit covers a weekly T4 job (207); the pinned vLLM still runs on sm_75 (256) | Check at M2 start; fallbacks are written in the tickets |
 
 ## 4. M1: Foundations on CPU (v0.1-v0.3)
@@ -93,7 +93,7 @@ Also added at merge to close coverage gaps (M3 image and release rows DP-06 to D
 **Gate:** phase 0b closed (S0, S1 and baselines recorded, owner review of the PRD).
 **Size:** 56 tickets: 53.5 days, plus 4.5 days of optional Should/Could work (134c, 135a, 135b).
 **Notes:**
-- Spike S3 needs the M1 CPU forward pass. It runs right after ULIE-123/124, as an M0 gate for M3, so it has no ticket here.
+- Spike S3 ran on 2026-11-27 with the HF Python model and passed, so it has no ticket here.
 - PRD 17.4 #12 (architecture rules) is covered by AR-01/02 (104), AR-03 (111a/b), AR-04 (110), AR-05 (127), AR-06 (114a, 115), AR-12 (105, 114a/b), AR-13 (101), AR-14 and AR-21 (109), AR-22 (138, 136), AR-23 (112, 119a).
 - ULIE-113 (AVX2) stays in M1: BC-18 and FR-G02 are Must at M1.
 
@@ -460,9 +460,9 @@ Also added at merge to close coverage gaps (M3 image and release rows DP-06 to D
 |---|---|---|---|
 | E1.5 | L | 101 | FR-M50, NFR-S25 |
 
-**Goal:** HF `tokenizers` v0.23.x is called through our own small Rust `extern "C"` shim, behind a C++ `Tokenizer` interface.
+**Goal:** HF tokenizers (the Rust crate `tokenizers = "=0.23.2"` (crates.io latest stable, 2026-09-03; 0.23.3 was Python-only)) is called through our own small Rust `extern "C"` shim, behind a C++ `Tokenizer` interface.
 **Steps:**
-- Write a `tokenizer-shim` crate with `Cargo.lock` committed and a v0.23.x pin. Expose load, encode, decode, special tokens, vocab size and free functions.
+- Write a `tokenizer-shim` crate with `Cargo.lock` committed and an exact `=0.23.2` pin (0.23.3 was Python-only). Expose load, encode, decode, special tokens, vocab size and free functions.
 - The C++ `Tokenizer` class owns the handle (RAII). Errors cross the boundary as codes. Panics are caught with `catch_unwind`.
 - Add a `decode_stream` stub API (ULIE-120 fills it in).
 
@@ -3319,6 +3319,7 @@ These three items were approved by the owner on 2026-11-26 (ADR-0016 and ADR-001
 **Steps:**
 - Capture Nsight Systems traces of decode at batch 1 and 32 on the T4, with and without CUDA graphs.
 - Report per step: CPU time in `schedule`, `prepare_inputs`, `sample` result handling and `detokenize`, and the GPU idle gap.
+- This T4 profile is a pre-check; the NFR-P28 verdict is measured on REF-L.
 - Write a go or no-go note: build the overlap loop if the idle gap is above 5% of step time at either batch size.
 
 **Done when:** `results/v0.14/host-overhead-t4/` holds both traces, a summary JSON with the idle gap %, and `environment.json`, and `tools/check_results.py` passes on it.
@@ -3497,9 +3498,9 @@ These three items were approved by the owner on 2026-11-26 (ADR-0016 and ADR-001
 - List the message types that cross `EngineChannel`: submit, token stream, cancel, stats and errors.
 - Compare libzmq with length-prefixed frames over a socketpair (Linux) or a named pipe (Windows). Look at dependencies, licence (ADR-0022), Windows support and copy cost.
 - Write a tiny throwaway spike under `spikes/ipc/` that sends 1M small frames each way and times the round trip.
-- Record the choice as decision D22 or as an ADR-0012 addendum, marked "pending owner review" like D8-D21.
+- Record the choice as the next free decision number (D23 or later) or as an ADR-0012 addendum, marked "pending owner review" like D8-D21.
 
-**Done when:** `spikes/ipc/README.md` gives the spike command and its output, and D22 (or the ADR-0012 addendum) quotes those numbers.
+**Done when:** `spikes/ipc/README.md` gives the spike command and its output, and that decision (or the ADR-0012 addendum) quotes those numbers.
 **Learn first:** why serving engines split the API process from the engine-core process, and what a framing protocol is. Quiz: (1) What happens to a half-written frame when the writer is killed? (2) Why does a stream socket need length prefixes? (3) Why is shared-memory transport overkill for token ids? Notes: `docs/research/landscape/engines/vllm.md` (engine-core process split) and `engines/triton-inference-server.md`.
 
 ### ULIE-502: Version the engine request API and share one contract test suite

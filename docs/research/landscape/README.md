@@ -152,7 +152,8 @@ written out, with commands, in section 10 of the engine note.
 
 ## 5. What this changes for ULIE (proposals only)
 
-**Nothing below is decided.** Decisions D8-D21, the ADRs and the PRD are unchanged. Each row
+**Adopted 2026-11-26 (D22):** P4 (ADR-0017 amendment, FR-S21), P5 (ADR-0016 amendment, FR-K19),
+P10 (ADR-0016 amendment, FR-K20). **The rest below is not decided.** Each row
 names the evidence and the document it would touch, for the owner's review. Most rows *confirm*
 what ADR-0016 and ADR-0017 already say; the notes found no reason to change the big choices
 (own C++ engine, paged KV with hash chain, token-budget scheduler, CUDA first, HIP-portable).
@@ -175,7 +176,7 @@ what ADR-0016 and ADR-0017 already say; the notes found no reason to change the 
 |---|---|---|---|
 | P10 | Make the **radix-tree `PrefixIndex`** a named, measured milestone item (hash chain stays the v1 default). Also: insert generated tokens on finish; `lock_ref` evictable/protected counters; pluggable `EvictionPolicy` | SGLang, TRT-LLM, LightLLM and Dynamo all use trees; vLLM v0.34.0 shows a hash chain can also do cache-aware admission ([prefix-caching](techniques/prefix-caching.md) 5) | ADR-0016; milestones (E6.6 to M4?) |
 | P11 | Router- and autoscaler-friendly gauges: waiting, running, KV use %, queued tokens, paused/preempted requests; queue-time vs compute-time split | Ray Serve, KServe/KEDA, Triton, LightLLM, Dynamo `load_metrics` | [ADR-0019](../../adr/0019-observability-metrics-and-profiling-markers.md) |
-| P12 | New **ADR-0023 "Decode GPU graphs per batch-size bucket"** when E4.3 starts: decode only, capture at start-up only (LMDeploy), patch pointers instead of re-capture (llama.cpp), one memory pool for all shapes (SGLang) | [cuda-graphs](techniques/cuda-graphs.md) 5, 9.4 | New ADR; E4.3 |
+| P12 | A new ADR (next free number) **"Decode GPU graphs per batch-size bucket"** when E4.3 starts: decode only, capture at start-up only (LMDeploy), patch pointers instead of re-capture (llama.cpp), one memory pool for all shapes (SGLang) | [cuda-graphs](techniques/cuda-graphs.md) 5, 9.4 | New ADR; E4.3 |
 | P13 | Benchmark set: add **LMDeploy** as a Could "quantized on T4" baseline; **vllm.cpp** (C++ vLLM V1 port) as a Could once out of alpha; ORT GenAI as an optional CPU single-stream point; Ollama only as a UX baseline | [lmdeploy](engines/lmdeploy.md) 9, [localai](engines/localai.md) 9, [onnxruntime-genai](engines/onnxruntime-genai.md) 9, [ollama](engines/ollama.md) 9 | [D20](../../decisions.md), ADR-0021 |
 | P14 | Post-bind **seccomp sandbox** as a v1.x Could (careful: CUDA drivers need ioctl/mmap) | llamafile ([llamafile](engines/llamafile.md) 9) | [ADR-0020](../../adr/0020-security-model.md) |
 | P15 | On worker start failure, report its **last stderr lines** | LocalAI `grpcStartupError` | [ADR-0012](../../adr/0012-staged-process-model.md) |

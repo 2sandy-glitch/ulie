@@ -1,6 +1,6 @@
 # 2. Goals and non-goals
 
-**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [owner's brief](../research/brief.md), [recommended-stack](../research/recommended-stack.md) ("How the six goals are met", "What we build ourselves and why"), [feasibility](../research/feasibility.md) §1-3 and §6, [decisions D1-D21](../decisions.md), [ADR-0001 to ADR-0022](../adr/README.md), [architecture v1.0](../architecture.md) §8, [NFRs](../nfr.md)
+**Status:** 🟢 v1.0 draft, 2026-11-24, updated 2026-11-26 (v1.1, D22), accepted pending owner review · **Built from:** [owner's brief](../research/brief.md), [recommended-stack](../research/recommended-stack.md) ("How the six goals are met", "What we build ourselves and why"), [feasibility](../research/feasibility.md) §1-3 and §6, [decisions D1-D21](../decisions.md), [ADR-0001 to ADR-0022](../adr/README.md), [architecture v1.0](../architecture.md) §8, [NFRs](../nfr.md)
 
 This section says what ULIE is trying to achieve in v1.0 and, just as important, what it is not
 trying to do. It owns the **G-** (goal) and **NG-** (non-goal) IDs. Goals point to the detailed

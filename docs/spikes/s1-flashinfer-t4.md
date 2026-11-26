@@ -112,7 +112,7 @@ still catches a wrong page, head, mask or group mapping, which give errors near 
 
 | Hardware | Cost | Used for |
 |---|---|---|
-| Dev laptop (6-core AVX2, ~14 GB RAM, no GPU) + Docker or the pip-wheel toolchain | Free | P1 |
+| Dev laptop (8-core/16-thread AVX2 (Ryzen 7 7735HS), ~14 GB RAM, no GPU) + Docker or the pip-wheel toolchain | Free | P1 |
 | Kaggle T4 (sm_75, 16 GB, 320 GB/s) | Free (about 30 GPU-h/week) | P2-P6, loop time |
 | Colab T4 | Free | P2 only |
 | RunPod or Vast RTX 3090 / L4 | About $0.22-0.40/h | Only if Kaggle gives a P100 or no nvcc |
@@ -286,7 +286,7 @@ Notes:
 | Partial | Only the passing op is wired to FlashInfer. Record the gap per op in this table |
 | Fail | Own paged decode and own simple prefill are the NVIDIA default (already Must). FR-G11 dropped from M3. FlashInfer only on sm_80+ rentals, if at all. Gap reported honestly (D10, RK-25 contingency) |
 | Driver < 580 | NFR-SC34: CUDA 12.x package is primary for the T4; CUDA 13 only on rented cards. Record in decisions.md |
-| Loop > 10 min | RK-27 contingency: budget a cheap rental (RTX 3090 about $0.22/h) for kernel-heavy weeks |
+| Loop > 10 min | RK-27 contingency: budget a cheap rental (RTX 3090 about $0.22/h community, $0.50 Secure) for kernel-heavy weeks |
 
 Also feeds the M2 GPU work (E2.1, needs the driver answer) and the Phase 0b gate in
 [plan/milestones.md](../plan/milestones.md).

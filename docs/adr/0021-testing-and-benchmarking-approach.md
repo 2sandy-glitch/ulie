@@ -17,7 +17,7 @@
 
 ## Decision drivers
 - Catch silent wrong output (feasibility risk 4) before any speed claim.
-- Most tests run on the 6-core CPU laptop and free CI.
+- Most tests run on the 8-core/16-thread CPU laptop and free CI.
 - Numbers must survive scrutiny from vLLM, SGLang and llama.cpp users.
 - Small budget: GPU runs are short and planned.
 

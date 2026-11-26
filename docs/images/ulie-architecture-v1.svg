@@ -70,7 +70,7 @@
     <text x="444.66666666666663" y="273.0" class="tag" text-anchor="middle">B</text>
     <text x="465.66666666666663" y="255.0" class="bt">Auth &amp; limits</text>
     <text x="465.66666666666663" y="273.0" class="bs">Bearer API keys</text>
-    <text x="465.66666666666663" y="291.0" class="bs">input caps, 429</text>
+    <text x="465.66666666666663" y="291.0" class="bs">input caps, 400</text>
   </g>
   <line x1="592.3333333333333" y1="268" x2="604.3333333333333" y2="268" stroke="#1971c2" stroke-width="1.8" marker-end="url(#req)"/>
   <g>
@@ -119,8 +119,8 @@
     <path d="M482,366 H496 V458 H482 A8,8 0 0 1 474,450 V374 A8,8 0 0 1 482,366 Z" fill="#e8590c"/>
     <text x="485" y="417.0" class="tag" text-anchor="middle">B</text>
     <text x="506" y="390.0" class="bt">Scheduler (token budget per step)</text>
-    <text x="506" y="408.0" class="bs">continuous batching</text>
-    <text x="506" y="426.0" class="bs">chunked prefill</text>
+    <text x="506" y="408.0" class="bs">continuous batching, chunked prefill</text>
+    <text x="506" y="426.0" class="bs">sequence groups (n &gt; 1)</text>
     <text x="506" y="444.0" class="bs">preemption by recompute</text>
   </g>
   <g>
@@ -155,8 +155,8 @@
     <path d="M482,490 H496 V576 H482 A8,8 0 0 1 474,568 V498 A8,8 0 0 1 482,490 Z" fill="#e8590c"/>
     <text x="485" y="538.0" class="tag" text-anchor="middle">B</text>
     <text x="506" y="520.0" class="bt">KV block manager + prefix cache</text>
-    <text x="506" y="538.0" class="bs">paged blocks, ref counts</text>
-    <text x="506" y="556.0" class="bs">hash-chain prefix index</text>
+    <text x="506" y="538.0" class="bs">paged blocks, ref counts, copy-on-write forks</text>
+    <text x="506" y="556.0" class="bs">hash-chain index; radix index (M4)</text>
   </g>
   <g>
     <rect x="826" y="490" width="230" height="86" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="1.6"/>

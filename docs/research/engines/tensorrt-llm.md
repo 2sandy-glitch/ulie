@@ -1,6 +1,7 @@
 # Engine teardown: TensorRT-LLM
 
 **Status:** ✅ researched 2026-11-24 (draft, awaiting owner review) · **Study:** Kernel optimization, quantization, GPU execution, KV cache, parallelism · **Reference for:** NVIDIA-specific performance engineering · **Settles (evidence for):** R1, R2, R4
+Deeper source read: [../landscape/engines/tensorrt-llm.md](../landscape/engines/tensorrt-llm.md).
 
 Scope as given: [brief.md, section 3](../brief.md). Nothing was run by hand for this note (no GPU in this session); see "Hands-on" for the plan.
 

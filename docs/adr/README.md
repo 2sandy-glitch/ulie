@@ -12,16 +12,18 @@ and how we will check that it still holds. The short list of decisions stays in
 5. Give each check a method and a first milestone.
 6. Add a Dxx entry to [../decisions.md](../decisions.md) that links back, and add a row below.
 7. To change a decision, write a **new** ADR that supersedes the old one. In the old ADR, change
-   only the status line.
+   only the status line. A small additive change approved by the owner may be a dated amendment
+   section instead ([ADR-0001](0001-record-architecture-decisions.md)).
 
 Keep it to 40-90 lines. Plain English, short sentences, tables.
 
 **Milestone labels** follow [../research/feasibility.md](../research/feasibility.md): Phase 0b
 (spikes), Phase 1 (basic runtime, includes v0.1), Phase 2 (performance engine), Phase 3
-(production serving), Phase 4 (breadth, v1.0), Phase 5 (advanced, after v1).
+(production serving), Phase 4 (breadth, v1.0), Phase 5 (advanced, after v1). Mapping to M1-M5:
+[PRD 4.7](../prd/scope-and-phases.md#adr-and-architecture-phase-labels).
 
 ## Index
-All ADRs below are dated 2026-11-24.
+All ADRs below are dated 2026-11-24; ADR-0016 and ADR-0017 were amended on 2026-11-26 (D22).
 
 | ADR | Title | Status | Decision record |
 |---|---|---|---|
@@ -40,8 +42,8 @@ All ADRs below are dated 2026-11-24.
 | [0013](0013-configuration-flags-env-yaml.md) | Configuration with flags, environment variables and a YAML file | Accepted, pending owner review | D18 (R10) |
 | [0014](0014-deployment-and-hosting.md) | Deployment artefacts and project hosting | Accepted, pending owner review | D19 (R11) |
 | [0015](0015-no-database-in-v1.md) | No database in v1 | Accepted, pending owner review | None yet (new; owner to add) |
-| [0016](0016-paged-kv-cache-and-prefix-index.md) | Own paged KV cache with a hash-chain prefix index | Accepted, pending owner review | None yet (from recommended stack; related D10, D14) |
-| [0017](0017-token-budget-step-scheduler.md) | Token-budget step scheduler on one engine thread | Accepted, pending owner review | None yet (from recommended stack; related D17) |
+| [0016](0016-paged-kv-cache-and-prefix-index.md) | Own paged KV cache with a hash-chain prefix index (amended 2026-11-26: copy-on-write, radix index in M4) | Accepted, pending owner review | D22 (amendment); base from recommended stack, related D10, D14 |
+| [0017](0017-token-budget-step-scheduler.md) | Token-budget step scheduler on one engine thread (amended 2026-11-26: sequence groups, overlap scheduling in M4) | Accepted, pending owner review | D22 (amendment); base from recommended stack, related D17 |
 | [0018](0018-build-and-dependencies.md) | Build with CMake presets, FetchContent pinned by hash, Rust only for the tokenizer shim | Accepted, pending owner review | D21, D11 |
 | [0019](0019-observability-metrics-and-profiling-markers.md) | Observability: own metrics registry, vLLM-compatible names, profiling markers | Accepted, pending owner review | D21 (OpenTelemetry row); differs from the brief |
 | [0020](0020-security-model.md) | Security model: hostile inputs, strict parsers, keys, integrity, pinned supply chain | Accepted, pending owner review | D15, D18, D21 |
@@ -49,6 +51,6 @@ All ADRs below are dated 2026-11-24.
 | [0022](0022-licence-and-dependency-licence-policy.md) | Licence Apache-2.0 and dependency licence policy | Accepted, pending owner review | D5, D21 |
 
 ## Open items for the owner's review
-- ADR-0015, 0016 and 0017 have no D-number in `decisions.md` yet.
+- ADR-0015 has no D-number in `decisions.md` yet; the base decisions of ADR-0016 and 0017 have none either (their 2026-11-26 amendments are D22).
 - ADR-0019 defers OpenTelemetry, which differs from the brief's "Prometheus + OpenTelemetry".
 - ADR-0002: "ULIE" has not been checked for name collisions; the GitHub repo is still `tinyserve`.

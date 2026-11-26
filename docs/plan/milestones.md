@@ -39,16 +39,20 @@ on all Tier 1 and 2 CPU platforms, sanitizers clean, accuracy gate, toolchain fa
 M2), regression budget (from M2), load-test gates (from M3), and an optional public post.
 
 ## 3. Phases and milestones at a glance
-| Phase | Milestone | Versions | Goal | Hardware | Effort (est.) | GPU cost (est.) |
+| Stage | Milestone | Versions | Goal | Hardware | Effort (est.) | GPU cost (est.) |
 |---|---|---|---|---|---|---|
-| 0. Research | **M0** (done) + phase 0b gate | - | Research, decisions, ADRs, architecture, NFRs, PRD; spikes S1-S3 and baselines | Laptop; Kaggle T4; 2-4 h RTX 4090 | 1-2 weeks (0b) | $0-5 |
-| 1. Foundation | **M1** | v0.1-v0.3 | Correct model on CPU, CI, supply chain | Laptop (6-core AVX2, ~14 GB); free CI runners | 4-6 weeks | $0 |
-| 2. Core features | **M2** | v0.4-v0.6 | CUDA on T4, HIP compile, OpenAI API | Kaggle T4 (free) | 6-9 weeks | $0 |
-| 3. Performance | **M3 (MVP)** | v0.7-v0.10 | Paged KV, batching, prefix cache, Docker, first report | Kaggle T4; rented RTX 3090/4090, L4 | 8-14 weeks | ~$35-60 |
-| 3. Performance (cont.) | **M4** | v0.11-v0.14 | More models, GGUF, quantization, graphs | Kaggle T4; rented RTX 4090/L4 | 6-10 weeks | ~$10-20 |
-| 4. Production | **M5 (v1.0)** | v0.15-v1.0 | AMD, worker mode, headline numbers, release | Rented MI300X ($2.39/h), RTX 4090/L4, ~5 h H100; free CI | 6-11 weeks | ~$50-85 |
-| 5. Breadth and polish | **after v1.0** | v1.x | TP, hybrid attention, speculative decoding, structured outputs | Kaggle 2x T4; optional rentals | Not estimated | $0-40 optional |
+| Research | **M0** (done) + phase 0b gate | - | Research, decisions, ADRs, architecture, NFRs, PRD; spikes S1-S3 and baselines | Laptop; Kaggle T4; 2-4 h RTX 4090 | 1-2 weeks (0b) | $0-5 |
+| Foundation | **M1** | v0.1-v0.3 | Correct model on CPU, CI, supply chain | Laptop (8-core/16-thread AVX2, Ryzen 7 7735HS, ~14 GB); free CI runners | 4-6 weeks | $0 |
+| Core features | **M2** | v0.4-v0.6 | CUDA on T4, HIP compile, OpenAI API | Kaggle T4 (free) | 6-9 weeks | $0 |
+| Performance | **M3 (MVP)** | v0.7-v0.10 | Paged KV, batching, prefix cache, Docker, first report | Kaggle T4; rented RTX 3090/4090, L4 | 8-14 weeks | ~$35-60 |
+| Performance (cont.) | **M4** | v0.11-v0.14 | More models, GGUF, quantization, graphs | Kaggle T4; rented RTX 4090/L4 | 6-10 weeks | ~$10-20 |
+| Production | **M5 (v1.0)** | v0.15-v1.0 | AMD, worker mode, headline numbers, release | Rented MI300X ($2.39/h), RTX 4090/L4, ~5 h H100; free CI | 6-11 weeks | ~$50-85 |
+| Breadth and polish | **after v1.0** | v1.x | TP, hybrid attention, speculative decoding, structured outputs | Kaggle 2x T4; optional rentals | Not estimated | $0-40 optional |
 | | **Total M1-M5** | | | | **~30-50 weeks** | **~$100-170** |
+
+The "Stage" names are plan labels only. The brief's phases and the research "Phase 1-5" labels used
+by the ADRs and architecture.md number things differently; [PRD 4.7](../prd/scope-and-phases.md#47-mapping-the-briefs-six-phases)
+maps both to M1-M5.
 
 **Ticket estimate.** The sized backlog ([backlog.md §3](backlog.md)) is larger than the table
 above: M1 ~58 days (~11.6 weeks), M2 ~75 (~15), M3 ~72 (~14.4), M4 ~68 (~13.6), M5 ~48.5 (~9.7),
@@ -71,13 +75,15 @@ and the fallback chosen**. Both outcomes close the gate.
 | **S0** (driver check, part of S1) | Can the free T4 run a CUDA 13 build? | Kaggle T4 and Colab T4, first session | `nvidia-smi` output (driver and CUDA version) and `nvcc --version` committed to the [hardware note](../research/domains/hardware-and-accelerators.md); CUDA 12 vs 13 build choice recorded. CUDA 13 needs driver **≥ 580** | Primary GPU build becomes CUDA 12.x for the T4; try `cuda-compat`; cheap rented 3090 as fallback (NFR-SC34) | M2 GPU work (E2.1) | $0 | [feasibility risk 2](../research/feasibility.md), [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md) |
 | **S1** | Can FlashInfer be called from plain C++ (CMake + nvcc, no Python, no TVM-FFI at run time) on sm_75? | Kaggle T4 | FlashInfer decode and prefill headers compile in a small CMake project, run a paged decode and a prefill call, and match a CPU reference within FP16 tolerance; build steps and pinned version written down | Own paged decode and own simple prefill become the NVIDIA default (already Must); FR-G11 dropped from M3; gap reported honestly | M1 start ([PRD 17.2](../prd/milestones.md)); FlashInfer path in E3.3 | $0 (~6 h Kaggle) | [D10](../decisions.md), [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md), [feasibility risk 3](../research/feasibility.md) |
 | **S2** | Does one kernel source build and pass for CUDA and compile for HIP? | Kaggle T4 (CUDA run); ROCm dev container with `hipcc` in a GitHub Actions job (compile only); MI300X run optional | One source of RMSNorm and a small paged decode attention kernel, using one `gpu_*` wrapper header, no inline PTX, no literal warp size: passes its CPU-twin grid on the T4 and compiles with `hipcc` for gfx942. Optional: same grid passes on a rented MI300X (≤ 1 h, ~$2.40) | Record which constructs broke HIP; fix the wrapper-header rules before E2.2; if hipcc cannot be run in CI, run it in a rented ROCm pod at M2 close | E2.2, E2.3 (M2 kernels) | $0 (optional ~$2.40) | [D12](../decisions.md), [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md), [feasibility risk 5](../research/feasibility.md) |
-| **S3** | Do a paged KV block manager and a token-budget scheduler keep outputs identical and give real throughput gains? | Laptop CPU; runs after E1.6 (needs the M1 CPU forward pass) | (a) With a tiny-random Llama-layout model (FR-M41), greedy output with paging + continuous batching + chunked prefill + recompute preemption is **token-identical** to HF `transformers` for every request in a mixed trace. (b) With a fake runner (step time = fixed + per-token cost), batching 32 requests gives ≥ 3x the throughput of one-at-a-time, and 1 request alone is no more than 5% slower. (c) Block accounting invariant holds after every step under a fuzzed trace | Redesign the scheduler-to-KV interface (FR-S11) on CPU before any GPU rental; record what was wrong | M3 start (E3.1, E3.2) | $0 | [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md), [scheduling-and-batching](../research/domains/scheduling-and-batching.md) |
+| **S3** | Do a paged KV block manager and a token-budget scheduler keep outputs identical and give real throughput gains? | Laptop CPU; ran on 2026-11-27 with the HF Python model; passed | (a) With a tiny-random Llama-layout model (FR-M41), greedy output with paging + continuous batching + chunked prefill + recompute preemption is **token-identical** to HF `transformers` for every request in a mixed trace. (b) With a fake runner (step time = fixed + per-token cost), batching 32 requests gives ≥ 3x the throughput of one-at-a-time, and 1 request alone is no more than 5% slower. (c) Block accounting invariant holds after every step under a fuzzed trace | Redesign the scheduler-to-KV interface (FR-S11) on CPU before any GPU rental; record what was wrong | M3 start (E3.1, E3.2) | $0 | [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md), [scheduling-and-batching](../research/domains/scheduling-and-batching.md) |
 
 Notes:
 - The PRD's phase 0b gate ([PRD 17.2](../prd/milestones.md)) names S0/S1 and the baselines as
   blockers for M1. S2 and S3 are added by this plan; they do not block M1, only the epics named.
 - If local Docker is not usable on the laptop, the S2 HIP compile runs in GitHub Actions (free).
 - S3's tests and fake runner are kept and grow into the trace-replay suite (FR-S13).
+- [risks.md](../risks.md#top-3-project-killing-risks-and-their-checks) adds K1 (owner pace), K2 (remote GPU loop, absorbs S0)
+  and DF (doc freeze until the first `src/` commit) as checks before M1; treat them as gates too.
 - Spike docs, status, hardware and risk IDs: [spikes/README.md](../spikes/README.md). Status on
   2026-11-27: S1 P1 (local compile) passed, T4 run not done; S2 P1-P2 passed, P3-P6 not run;
   S3 passed on CPU (it used the HF model in Python, so it did not wait for E1.6).
@@ -105,9 +111,9 @@ PRD in review; phase 0b open.
 | E0.2 | T4 driver check and S1 | `nvidia-smi` on Kaggle and Colab; FlashInfer-from-C++ spike on sm_75 |
 | E0.3 | S2 kernel portability spike | One RMSNorm + paged decode source: pass on T4, compile with hipcc; optional MI300X run |
 | E0.4 | Competitor baselines | Pinned vLLM and llama.cpp runs on Kaggle T4 and laptop CPU with the pinned `vllm bench serve` client |
-| E0.5 | S3 scheduler spike | Paged block manager + token-budget scheduler on CPU; HF-identical output; fake-runner throughput (runs after E1.6) |
+| E0.5 | S3 scheduler spike | Paged block manager + token-budget scheduler on CPU; HF-identical output; fake-runner throughput (ran on 2026-11-27 with the HF Python model; passed) |
 
-### M1: Foundations on CPU (phase: foundation)
+### M1: Foundations on CPU (stage: foundation)
 **Goal:** `ulie generate` on the laptop gives the same greedy text as Hugging Face for Qwen3-0.6B.
 **Versions:** v0.1 (build, CI, safetensors, registry), v0.2 (tokenizer), v0.3 (forward pass, sampling, CLI, measurement).
 **Hardware:** laptop CPU; free GitHub runners (Linux x86-64 and arm64, Windows x64, macOS arm64). **Cost:** $0.
@@ -134,22 +140,23 @@ NFR-P01-P04, S01-S04, S09, S10, S24-S28, LG01-LG03, LG16-LG18, LG20, M02, M14, R
 | 8 | JSON Lines logs with required fields; no secrets | Log schema and grep tests pass |
 | 9 | Memory estimate printed before load; too-big model exits cleanly | Test passes |
 | 10 | Host code clean under ASan, LSan, UBSan | Sanitizer job green |
-| 11 | Architecture rules AR-01 to AR-06 hold; metrics registry exists | Include/grep checks and unit tests |
-| 12 | First CPU decode number as % of measured STREAM bandwidth on REF-C | Result committed under `results/` |
-| 13 | Write-up committed; owner sign-off | Review |
+| 11 | Metrics registry exists; vendor headers isolated (NFR-M02, M14) | Unit tests; include/grep check |
+| 12 | Architecture rules AR-01 to AR-06, AR-12 to AR-14, AR-21 to AR-23 hold | Include/grep checks and unit tests |
+| 13 | First CPU decode number as % of measured STREAM bandwidth on REF-C | Result committed under `results/` |
+| 14 | Write-up committed; owner sign-off | Review |
 
 | Epic | Title | Scope |
 |---|---|---|
 | E1.1 | Build, CI and supply chain | CMake presets, GoogleTest, FetchContent pinned by hash, CI on 4 CPU platforms, Actions by SHA, SBOM + licence + OSV checks, sanitizer job, vendor-header and no-Python checks, fresh-clone/offline/no-Python builds, licence and repo hygiene, support matrix CPU rows (NFR-SC26, SC28, SC33, S25-S28, R35; AR-01, AR-02, AR-13, AR-22; DP-01 to DP-05, DP-07, DP-16, DP-64 to DP-68; BC-25) |
 | E1.2 | Core types, backend interface and CPU backend | Tensor view and dtypes, `Device`/`Buffer`/`Stream`, `DeviceCaps`, ops registry fixed at load, CPU reference kernels + AVX2, oneDNN/OpenBLAS GEMM, metrics registry interface (FR-G01, G02, G04; BC-01, BC-03, BC-04, BC-18, BC-19; AR-03, AR-04; NFR-M02, M14) |
 | E1.3 | Weight loading | `WeightSource`, strict mmap safetensors reader with sharded index, libFuzzer target, malformed corpus, pickle refusal, `repo@commit` + SHA-256 (FR-M30-M34; NFR-S01-S04, S09, S10; AR-06) |
-| E1.4 | Model registry and Qwen3 | Architecture registry, config normaliser, Llama-layout block (RMSNorm, RoPE, GQA, SwiGLU, QK-norm), per-layer cache spec, `generation_config.json`, golden and tiny-random tests (FR-M01, M05, M06, M20-M24, M26, M40, M41, M44; FR-K10 spec) |
-| E1.5 | Tokenizer shim | Rust `extern "C"` shim over HF `tokenizers` v0.23.x, `Tokenizer` interface, golden-id corpus, builds on all CI runners (FR-M50-M53) |
+| E1.4 | Model registry and Qwen3 | Architecture registry, config normaliser, Llama-layout block (RMSNorm, RoPE, GQA, SwiGLU, QK-norm), per-layer cache spec, `generation_config.json`, golden and tiny-random tests (FR-M01, M05, M06, M20-M22, M24, M26, M40, M41, M44; FR-K10 spec) |
+| E1.5 | Tokenizer shim | Rust `extern "C"` shim over HF tokenizers (Rust crate `tokenizers = "=0.23.2"` (crates.io latest stable, 2026-09-03; 0.23.3 was Python-only)), `Tokenizer` interface, golden-id corpus, builds on all CI runners (FR-M50-M53) |
 | E1.6 | Decoding on CPU | Prefill and decode loop, sampler (greedy, temperature, top-k, top-p, min-p) in one documented order, seeded per-request RNG, stop tokens and stop strings (FR-D01-D04, D06, D07; FR-M70) |
-| E1.7 | CLI, config and logs | `ulie generate`, `ulie info` (+ `--json`), `ulie bench`; flags > env > YAML > defaults; unknown keys fail; exit codes; JSON Lines logs; memory estimate before load (FR-A38-A40, A42, A43; BC-09, BC-10, BC-13; NFR-LG01-LG03, LG16-LG18, LG20, R01, S24) |
+| E1.7 | CLI, config and logs | `ulie generate`, `ulie info` (+ `--json`), `ulie bench`; flags > env > YAML > defaults; unknown keys fail; exit codes; JSON Lines logs; memory estimate before load (FR-A38, A40, A42; BC-09, BC-10, BC-13; NFR-LG01-LG03, LG16-LG18, LG20, R01, S24) |
 | E1.8 | Honest measurement setup | Test infrastructure and traceability, `results/` layout, accuracy gate, STREAM bandwidth probe, roofline script, first REF-C numbers (NFR-P01-P04; TB-01 to TB-03, TB-07, TB-23, TB-24, TB-28; DP-69; P20, P30 Should) |
 
-### M2: GPU and API (phase: core features)
+### M2: GPU and API (stage: core features)
 **Goal:** the official `openai` Python SDK streams a chat answer from `ulie serve` on a Kaggle T4.
 **Versions:** v0.4 (CUDA backend and kernels), v0.5 (HIP compile, precision rules, Qwen2.5), v0.6 (server, API, metrics, fail-fast, first comparisons).
 **Hardware:** Kaggle T4 (free); optional short rental. **Cost:** $0 (PRD 4.2 allows $0-10).
@@ -190,7 +197,7 @@ Should: NFR-P10, P26, LG13, LG15, M15, SC35.
 | E2.8 | Fail-fast reliability | Sticky device error → exit with clear message, NaN guard per request, OpenAI error envelope, SSE `error` event, fault-injection flags, `compute-sanitizer` job (NFR-R02, R04-R07, R09, R18-R20, R23, R36, R38) |
 | E2.9 | Benchmark harness and first comparisons | `bench/run.py` with a lock file, `ulie bench`, pinned `vllm bench serve`, `--fake-model` client check, vLLM and llama.cpp on REF-C and REF-T, single-stream roofline %, cold-start breakdown, regression baseline (NFR-P05-P07, P09, P15, P27, P29; P10, P26 Should) |
 
-### M3: Serving core, the MVP (phase: performance)
+### M3: Serving core, the MVP (stage: performance)
 **Goal:** 32 concurrent users on an L4 from the CUDA Docker image, with a published report against vLLM and llama.cpp. See [mvp.md](mvp.md).
 **Versions:** v0.7 (paged KV pool and scheduler on CPU), v0.8 (paged attention on GPU, BF16 on rented box), v0.9 (prefix cache, admission, lifecycle), v0.10 (Docker, report = **MVP**).
 **Hardware:** laptop CPU first; Kaggle T4; rented RTX 3090/4090 (REF-D, ~60-100 h) and L4 (REF-L, ~5-15 h). **Cost:** ~$35-60.
@@ -231,15 +238,13 @@ Should: NFR-P11, P13, P16, P24, P28, S31, LG05-LG07, LG24, LG25, M17, M19-M21, R
 | E3.8 | MVP benchmark report and dashboards | Load-test gates on CPU and T4, capacity at the default SLO, report vs vLLM and llama.cpp at 1/10/50/100 users, SGLang shared-prefix run (Should), Prometheus + Grafana compose (Should) (NFR-P12, P14, P15, P17, SC18-SC20, M11, M12; P16, P24, M17, M19-M21 Should) |
 | E3.9 | API extras on the serving core | `n` > 1 sharing prompt blocks and prompt arrays (FR-D15, A26 Must), chat `logprobs`, Node SDK smoke tests, `/tokenize` (FR-A03, A24 Should; FR-A11 Could) |
 
-### M4: Models and optimisation (phase: performance, continued)
+### M4: Models and optimisation (stage: performance, continued)
 **Goal:** the same Q4_K_M GGUF file served by ULIE and llama.cpp side by side; KV capacity before and after int8 KV.
 **Versions:** v0.11 (more model families, decoding extras), v0.12 (quantized KV, graphs, fusions), v0.13 (GGUF), v0.14 (sliding window, MoE, INT4, own prefill, CPU breadth).
 **Hardware:** Kaggle T4; rented RTX 4090/L4 at the milestone (~20-30 h). **Cost:** ~$10-20.
 
 **Requirement IDs:** Must: FR-M03, M05 (other RoPE types), M16 (Mistral), M74, M75 (per shipped type), FR-K11, FR-G14 (int8), FR-A25 (R1-Distill), BC-24, BC-14 (row 5), UC-20, AR-15 (re-check), TB-18 (PPL/KL); NFR-SC20, P29 (re-run).
-Should: FR-M04, M07, M08, M36, M37, M55, M73, M80-M83; FR-M84 (Must once GGUF ships); FR-K10 (SlidingKV), K12, **K20 (radix-tree prefix index)**; **FR-S20 (beam search), S21 (overlap scheduling)**; FR-G03, G12, G13, G14 (FP8), G15, G16, G18, G19; FR-E06; FR-D11, D12; FR-A23; BC-20; UC-16; NFR-P19, P25, P28, S05, LG19, SC04, SC15, SC31. Could: FR-D14, NFR-M16.
-
-Note: [PRD 17.7](../prd/milestones.md) lists int8 KV under Should, while FR-K11 and FR-G14 (int8 part) are Must at M4 in [section 8](../prd/functional-requirements.md). By the "first milestone decides" rule, int8 KV on the T4 is planned here as **Must**. Owner to confirm.
+Should: FR-M04, M07, M08, M36, M37, M55, M73, M80-M83; FR-M84 (Must once GGUF ships); FR-K10 (SlidingKV), K12, **K20 (radix-tree prefix index)**; **FR-S20 (beam search), S21 (overlap scheduling)**; FR-G03, G12, G13, G14 (FP8), G15, G16, G18, G19; FR-E06; FR-D11, D12; FR-A23; BC-20; UC-16; NFR-P19, P25, P28 (re-measure), S05, LG19, SC04, SC15, SC31. Could: FR-D14, NFR-M16.
 
 **Exit criteria** (short form of [PRD 17.7](../prd/milestones.md)):
 | # | Criterion | Measure |
@@ -269,7 +274,7 @@ Note: [PRD 17.7](../prd/milestones.md) lists int8 KV under Should, while FR-K11 
 | E4.9 | Decoding and API extras | Prompt logprobs and `echo`, per-request token-mask hook, `logit_bias` (FR-D11, D12, A23 Should; FR-D14 Could) |
 | E4.10 | Mini-SGLang items (added 2026-11-26) | Overlap (zero-overhead) scheduling after a host-time profile; RadixAttention radix-tree `PrefixIndex` with partial-block reuse through copy-on-write; beam search on shared blocks (FR-S21, K20, S20; NFR-P28; [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md) and [ADR-0017](../adr/0017-token-budget-step-scheduler.md) amendments) |
 
-### M5: Production and breadth, v1.0 (phase: production)
+### M5: Production and breadth, v1.0 (stage: production)
 **Goal:** v1.0 release: tar/zip and Docker images, published results on NVIDIA and AMD, dated compatibility matrix.
 **Versions:** v0.15 (worker mode, Windows), v0.16 (AMD MI300X, ROCm image), v0.17 (headline runs), v1.0 (release hardening, traceability review).
 **Hardware:** rented MI300X (~15-20 h at $2.39/h), RTX 4090/L4 (~10-20 h), H100 (~5 h); free CI runners. **Cost:** ~$50-85.
@@ -314,14 +319,14 @@ Pick by interest. Each item gets its own done-check and, if it changes the desig
 | E6.4 | Structured outputs and tools | XGrammar `GrammarBackend`, `response_format`, Qwen-style tool calling (FR-D13, A27, A28, M63) |
 | E6.5 | More quantization | FP8 W8A8, SmoothQuant, FP4, GGUF i-quants, 2-bit KV (FR-M76, M77, K15) |
 | E6.6 | Memory tiers and scheduler upgrades | CPU KV offload, block export/import, priorities with aging, fair scheduling (FR-K13, K14, S14, S15). The radix-tree index and overlap scheduling moved to M4 (E4.10) on 2026-11-26 |
-| E6.7 | API and platform extras | Responses API subset, OpenTelemetry build flag, loadable backends, Python bindings (FR-A13; BC-26; [D19](../decisions.md), [D21](../decisions.md)) |
+| E6.7 | API and platform extras | Responses API subset, OpenTelemetry build flag, loadable backends, Python bindings (FR-A13; BC-26; [D21](../decisions.md)) |
 | E6.8 | Learning kernels and AMD fast paths | Own GEMM vs cuBLAS, CK/aiter attention on AMD (FR-G22, G23) |
 
 ## 6. Order and dependencies
 ```
 M0 research (done) -> S0/S1 + baselines + owner review -> M1 (CPU)
                                      S2 --------------> M2 kernels (E2.2, E2.3)
-              M1 E1.6 (CPU forward) -> S3 ------------> M3 core (E3.1, E3.2)
+     S3 (passed 2026-11-27, HF Python model) --------> M3 core (E3.1, E3.2)
 M1 -> M2 -> M3 (MVP, v0.10) -> M4 -> M5 (v1.0) -> v1.x
 ```
 - Inside M2, E2.5-E2.8 (server) can run on CPU while waiting for Kaggle quota.
@@ -331,9 +336,9 @@ M1 -> M2 -> M3 (MVP, v0.10) -> M4 -> M5 (v1.0) -> v1.x
 ## 7. Open points for owner review
 | # | Point | Proposal |
 |---|---|---|
-| 1 | Effort and cost per milestone differ slightly between [PRD 4.2](../prd/scope-and-phases.md) and [PRD 17.11](../prd/milestones.md) | This plan uses 17.11; align 4.2 when the PRD is next edited |
-| 2 | int8 KV is Should in PRD 17.7 but FR-K11 / FR-G14 (int8) are Must at M4 | Plan treats it as Must; confirm or change the FR rows |
+| 1 | Effort and cost per milestone differ slightly between [PRD 4.2](../prd/scope-and-phases.md) and [PRD 17.11](../prd/milestones.md) | Resolved: PRD 4.2 now links to 17.11 and has no effort figures |
+| 2 | int8 KV is Should in PRD 17.7 but FR-K11 / FR-G14 (int8) are Must at M4 | Resolved: PRD 17.7 #4 now says Must, and 17.10 lists int8 KV as may-not-slip |
 | 3 | S2 and S3 are new spikes not named in PRD 17.2 | Gate only the epics named in section 4; add them to PRD 17.2 if accepted |
-| 4 | Version numbers (v0.1-v0.17, v1.0) are plan labels | Replace the old [roadmap.md](../roadmap.md) version table with this one |
+| 4 | Version numbers (v0.1-v0.17, v1.0) are plan labels | Resolved: [roadmap.md](../roadmap.md) is now a pointer to this plan |
 | 5 | The ticket backlog is about 64 weeks against 30-50 | See [backlog.md](backlog.md) open points O-1 to O-11 |
-| 6 | Parallel sampling with copy-on-write (Must, M3), RadixAttention, overlap scheduling and beam search (Should, M4) were added on 2026-11-26 so ULIE covers a mini vLLM and a mini SGLang | Done: PRD FR-K19, K20, S19-S21; ADR-0016 and ADR-0017 amendments |
+| 6 | Parallel sampling with copy-on-write (Must, M3), RadixAttention, overlap scheduling and beam search (Should, M4) were added on 2026-11-26 so ULIE covers a mini vLLM and a mini SGLang | Done: PRD FR-K19, K20, S19-S21; ADR-0016 and ADR-0017 amendments; recorded as D22 |

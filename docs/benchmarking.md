@@ -1,9 +1,11 @@
 # Benchmark protocol
 
+**Status:** v1 protocol, 2026-11-23; used by NFR-P05 and ADR-0021.
+
 Every published number follows this. If a run breaks a rule, it is thrown away, not adjusted.
 
 ## Rules
-1. **Same GPU, same model, same precision, same prompts** for tinyserve, vLLM and llama.cpp (`llama-server`, with the same model converted to GGUF at the same precision). Their settings are written down (version, `max_num_seqs`, `gpu_memory_utilization`, parallel slots, whether prefix caching and graphs are on).
+1. **Same GPU, same model, same precision, same prompts** for ULIE, vLLM and llama.cpp (`llama-server`, with the same model converted to GGUF at the same precision). Their settings are written down (version, `max_num_seqs`, `gpu_memory_utilization`, parallel slots, whether prefix caching and graphs are on).
 2. **Warm-up** (kernel compilation, graph capture, autotuning) is excluded and reported on its own.
 3. **3 runs**; report the **median and min–max**.
 4. Save `environment.json` with every result:
@@ -20,7 +22,7 @@ Every published number follows this. If a run breaks a rule, it is thrown away, 
 ## What is measured
 | Kind | Metrics |
 |---|---|
-| Online (server under load) | TTFT, ITL, end-to-end latency (p50 / p95 / p99), output tokens/s, requests/s, at 1, 2, 4, 8, 16, 32, 64 concurrent users |
+| Online (server under load) | TTFT, ITL, end-to-end latency (p50 / p95 / p99), output tokens/s, requests/s, at 1, 2, 4, 8, 16, 32, 64, 128 concurrent users, plus the 1/10/50/100 load-test levels (PRD 14) |
 | Offline (batch) | Total output tokens/s for N prompts |
 | Kernels | Time per call over a shape grid, against the CPU twin, the naive GPU version, and FlashAttention / vendor libraries where available |
 | Memory | Weights, KV pool, KV used, waste % |

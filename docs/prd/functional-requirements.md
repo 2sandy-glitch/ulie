@@ -1,6 +1,6 @@
 # 8. Functional requirements
 
-**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:**
+**Status:** 🟢 v1.0 draft, 2026-11-24, updated 2026-11-26 (v1.1, D22), accepted pending owner review · **Built from:**
 [recommended-stack](../research/recommended-stack.md) §3, §4, §6, §8;
 [inference-fundamentals](../research/domains/inference-fundamentals.md) F6-F8;
 [scheduling-and-batching](../research/domains/scheduling-and-batching.md);

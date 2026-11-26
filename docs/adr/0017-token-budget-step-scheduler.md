@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted, pending owner review |
+| Status | Accepted, pending owner review (2026-11-26 amendment approved by the owner; D22) |
 | Date | 2026-11-24 |
 | Decision record | No D-number of its own; follows [recommended-stack](../research/recommended-stack.md) section 3. Related: D17 (`EngineChannel`, one engine thread) in [../decisions.md](../decisions.md). The owner should add a D-number at review |
 | Supersedes / Amends | None. Amended 2026-11-26 (see the amendment section) |
@@ -54,12 +54,12 @@
 | Chunked prefill lowers inter-token latency | Benchmark: mixed short chats + 4k prompts | Phase 2 |
 
 ## Amendment 2026-11-26: overlap scheduling and sequence groups
-**Status:** accepted by the owner on 2026-11-26, so that ULIE covers both a mini vLLM and a mini SGLang.
+**Status:** accepted by the owner on 2026-11-26 (D22), so that ULIE covers both a mini vLLM and a mini SGLang.
 
 | Change | What it means | Requirement | Milestone |
 |---|---|---|---|
 | Overlap ("zero-overhead") scheduling is no longer deferred to after v1.0 | While the device runs step N, the engine thread plans and prepares step N+1 (SGLang's overlap loop). Step N's sampled ids reach step N+1 on the device through a future-token map, so the CPU never waits for them. Stop checks, streaming and cancel for step N run one step late, and a token made after a stop is dropped. Freeing a block is logical at once; physical reuse waits until the step that may read it is done. Still one engine thread: the overlap is CPU work against GPU work, not two scheduler threads | FR-S21 (Should), replaces FR-S16 | M4, after profiling |
-| It is built only after profiling | First measure host time per step on the T4 with Nsight (NFR-P28). Ship it on by default only if it measures faster; keep `--no-overlap` | NFR-P28 | M4 |
+| It is built only after profiling | First measure host time per step: a T4 Nsight profile as a pre-check, the NFR-P28 verdict on REF-L. Ship it on by default only if it measures faster; keep `--no-overlap` | NFR-P28 | M4 |
 | Sequence groups | A request with `n` > 1 is one group of `n` sequences: scheduled together, preempted together as one victim, cancelled together | FR-S19 (Must) | M3 |
 | Beam search | A group whose sequences are re-ranked each step | FR-S20 (Should) | M4 |
 

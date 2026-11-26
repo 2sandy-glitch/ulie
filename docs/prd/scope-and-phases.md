@@ -1,6 +1,6 @@
 # 4. Scope and phases
 
-**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:**
+**Status:** 🟢 v1.0 draft, 2026-11-24, updated 2026-11-26 (v1.1, D22), accepted pending owner review · **Built from:**
 [recommended-stack](../research/recommended-stack.md) (backend plan by phase, how the six goals are met),
 [feasibility](../research/feasibility.md) §1-3, §5-7, [decisions D8-D21](../decisions.md),
 [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md),
@@ -50,8 +50,8 @@ M1-M5 are defined in the [README](README.md#milestones). Effort and GPU cost per
 | **Phase 0b** | Close the research gaps | T4 driver check, FlashInfer-from-C++ spike (S1), vLLM and llama.cpp baselines, PRD agreed | Laptop, Kaggle T4, 2-4 h RTX 4090 | Baseline results committed |
 | **M1** | Foundations on CPU | Build and CI, safetensors reader, config normaliser, model registry, tokenizer shim, CPU forward pass, sampling, `ulie generate`, ops registry, benchmark plumbing | Laptop (AVX2); free GitHub runners | `ulie generate` gives the same text as Hugging Face for Qwen3-0.6B on CPU |
 | **M2** | GPU and API | CUDA backend on the T4, own kernels + cuBLAS, HIP compile-only CI, OpenAI-compatible server with SSE, API keys, limits, fail-fast, first metrics, first baselines | Kaggle T4 (free); optional short rental | The official `openai` SDK streams a chat reply from `ulie serve` on a T4 |
-| **M3 (MVP)** | Serving core | Paged KV, token-budget scheduler, continuous batching, chunked prefill, preemption, own paged decode attention, FlashInfer path, prefix cache, admission and drain, watchdog, CPU and CUDA Docker images, dashboards, benchmark report | Kaggle T4; rented RTX 3090/4090 and L4 | 32+ concurrent users on one GPU, with a published report against vLLM and llama.cpp |
-| **M4** | Models and optimisation | Llama 3.x, Mistral, SmolLM3; GGUF; sliding window; MoE; int8/FP8 KV; INT4 weights; CUDA graphs and fusions; AVX-512 variant | Kaggle T4; rented 4090/L4 | A Q4_K_M GGUF file and a MoE model served next to dense models |
+| **M3 (MVP)** | Serving core | Paged KV, token-budget scheduler, continuous batching, chunked prefill, preemption, parallel sampling (`n` > 1) with copy-on-write blocks, own paged decode attention, FlashInfer path, prefix cache, admission and drain, watchdog, CPU and CUDA Docker images, dashboards, benchmark report | Kaggle T4; rented RTX 3090/4090 and L4 | 32+ concurrent users on one GPU, with a published report against vLLM and llama.cpp |
+| **M4** | Models and optimisation | Llama 3.x, Mistral, SmolLM3; GGUF; sliding window; MoE; int8/FP8 KV; INT4 weights; CUDA graphs and fusions; AVX-512 variant; radix-tree prefix index, overlap scheduling, beam search (Should) | Kaggle T4; rented 4090/L4 | Same Q4_K_M GGUF served by ULIE and llama.cpp side by side; KV capacity before/after int8 KV |
 | **M5 (v1.0)** | Production and breadth | AMD MI300X run, worker-process mode, ROCm image, Windows CUDA build, compatibility matrix, headline numbers, release hardening | Rented MI300X ($2.39/h), RTX 4090, a few H100 hours; free CI runners | v1.0 release: same test suite green on NVIDIA and AMD, numbers and matrix published |
 | **after v1.0** | Advanced, pick by interest | Tensor parallelism, hybrid linear attention, speculative decoding, structured outputs, tool calling and more (section 4.7) | Kaggle 2x T4; optional rentals | Each item gets its own done-check when planned |
 
@@ -63,8 +63,8 @@ The MVP is the **end of M3**. At that point ULIE:
 |---|---|
 | Models | Qwen3-0.6B and Qwen2.5-1.5B-Instruct from safetensors ([D14](../decisions.md), [nfr.md reference configs](../nfr.md)) |
 | Hardware | Linux x86-64 CPU and Linux + NVIDIA sm_75 and newer (Tier 1, [D13](../decisions.md)); CPU builds green on Windows, macOS and Linux arm64 CI (Tier 2) |
-| API | `/v1/chat/completions`, `/v1/completions` with logprobs, `/v1/models`, `/health`, `/ready`, `/metrics`; SSE streaming; API keys ([D16](../decisions.md), [ADR-0011](../adr/0011-openai-compatible-http-api.md)) |
-| Engine | Paged KV cache, continuous batching with one token budget, chunked prefill, recompute preemption, hash-chain prefix cache ([ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md)) |
+| API | `/v1/chat/completions`, `/v1/completions` with logprobs and `n` > 1, `/v1/models`, `/health`, `/ready`, `/metrics`; SSE streaming; API keys ([D16](../decisions.md), [ADR-0011](../adr/0011-openai-compatible-http-api.md)) |
+| Engine | Paged KV cache, continuous batching with one token budget, chunked prefill, recompute preemption, hash-chain prefix cache, parallel sampling (`n` > 1) with copy-on-write blocks (FR-K19, FR-S19, FR-A26) ([ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md)) |
 | Reliability | Bounded queue with 503 + `Retry-After`, cancellation, deadlines, drain on SIGTERM, watchdog, fail fast on sticky GPU errors with an outside restart ([D17](../decisions.md), [nfr.md §5](../nfr.md)) |
 | Deployment | tar/zip release; CPU and CUDA Docker images, non-root, with probes ([D19](../decisions.md), [ADR-0014](../adr/0014-deployment-and-hosting.md)) |
 | Evidence | Benchmark report against vLLM and llama.cpp, with raw files, following the [benchmark protocol](../benchmarking.md) ([D20](../decisions.md)) |
@@ -82,7 +82,7 @@ The MVP is the **end of M3**. At that point ULIE:
 
 ### What the MVP leaves out on purpose
 GGUF, sliding window, MoE, quantized KV, INT4 weights, CUDA graphs, AMD runs, worker-process mode,
-the ROCm image and the Windows CUDA build. Each of these is planned for M4 or M5 and none of them
+the ROCm image, the Windows CUDA build, and the M4 Shoulds radix-tree prefix index, overlap scheduling and beam search. Each of these is planned for M4 or M5 and none of them
 changes the MVP's interfaces ([feasibility risk 1](../research/feasibility.md)).
 
 ## 4.4 Phase 0b: before M1
