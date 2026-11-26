@@ -5,7 +5,7 @@
 | Status | Accepted, pending owner review |
 | Date | 2026-11-24 |
 | Decision record | No D-number of its own; follows [recommended-stack](../research/recommended-stack.md) section 3. Related: D17 (`EngineChannel`, one engine thread) in [../decisions.md](../decisions.md). The owner should add a D-number at review |
-| Supersedes / Amends | None |
+| Supersedes / Amends | None. Amended 2026-11-26 (see the amendment section) |
 
 ## Context
 - The scheduler decides, every step, which requests run and how many tokens each gets. Batching, chunked prefill, preemption, priority and cancellation all live in it ([scheduling-and-batching](../research/domains/scheduling-and-batching.md)).
@@ -37,7 +37,7 @@
 - **`Policy` interface:** waiting-queue order + victim choice. FCFS first; priority with aging later.
 - **Cancellation:** applied at a step boundary; blocks freed; safe during chunked prefill.
 - **Seam:** the scheduler emits a serialisable `StepPlan` to an `Executor`; v1 has `LocalExecutor`.
-- **Deferred:** overlap (async) scheduling until profiling shows the need.
+- **Deferred:** overlap (async) scheduling until profiling shows the need (now an M4 item, see the 2026-11-26 amendment).
 
 ## Consequences
 - **Good:** one model for every feature; starvation-free under FCFS; full test coverage on CPU with a fake runner.
@@ -52,6 +52,32 @@
 | No starvation under FCFS | Test: max-queue-wait bound on a long trace | Phase 2 |
 | Cancel during chunked prefill frees all blocks | Test: abort mid-prompt, check block invariant | Phase 2 |
 | Chunked prefill lowers inter-token latency | Benchmark: mixed short chats + 4k prompts | Phase 2 |
+
+## Amendment 2026-11-26: overlap scheduling and sequence groups
+**Status:** accepted by the owner on 2026-11-26, so that ULIE covers both a mini vLLM and a mini SGLang.
+
+| Change | What it means | Requirement | Milestone |
+|---|---|---|---|
+| Overlap ("zero-overhead") scheduling is no longer deferred to after v1.0 | While the device runs step N, the engine thread plans and prepares step N+1 (SGLang's overlap loop). Step N's sampled ids reach step N+1 on the device through a future-token map, so the CPU never waits for them. Stop checks, streaming and cancel for step N run one step late, and a token made after a stop is dropped. Freeing a block is logical at once; physical reuse waits until the step that may read it is done. Still one engine thread: the overlap is CPU work against GPU work, not two scheduler threads | FR-S21 (Should), replaces FR-S16 | M4, after profiling |
+| It is built only after profiling | First measure host time per step on the T4 with Nsight (NFR-P28). Ship it on by default only if it measures faster; keep `--no-overlap` | NFR-P28 | M4 |
+| Sequence groups | A request with `n` > 1 is one group of `n` sequences: scheduled together, preempted together as one victim, cancelled together | FR-S19 (Must) | M3 |
+| Beam search | A group whose sequences are re-ranked each step | FR-S20 (Should) | M4 |
+
+What this changes now (M3): per-request token buffers live in fixed rows of the persistent batch,
+and the `StepPlan` already names the step it depends on, so the overlap loop can be added in M4
+without changing the plan format.
+
+Extra checks:
+| Check | Method | First milestone |
+|---|---|---|
+| A group is preempted and cancelled as a whole | Test: fake-runner trace with `n` = 4 and a tiny pool | M3 |
+| Same output with overlap on and off | Test: golden suite and the A/B matrix with overlap on | M4 |
+| Stop, cancel and preemption still correct with overlap | Test: the existing scheduler suite with overlap on | M4 |
+| Overlap hides host time | Benchmark: Nsight trace and step time at batch 1 and 32, before and after | M4 |
+
+Learn-first notes: [sglang §4.4](../research/landscape/engines/sglang.md),
+[continuous-batching §5, §8](../research/landscape/techniques/continuous-batching.md),
+[vllm §4.3](../research/landscape/engines/vllm.md) (async scheduling).
 
 ## Links
 - [scheduling-and-batching](../research/domains/scheduling-and-batching.md), [vllm](../research/engines/vllm.md), [sglang](../research/engines/sglang.md), [tensorrt-llm](../research/engines/tensorrt-llm.md)

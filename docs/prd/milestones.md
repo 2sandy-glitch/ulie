@@ -132,8 +132,9 @@ M4 holds few new Must NFRs. Most of its Musts are model-support rows in section 
 | 6 | INT4 weight-only (GPTQ/AWQ, Marlin-style) quality and speed against FP16 reported, at the priority set in section 7 | Correctness suite; benchmark run | Rows in [section 7](model-support.md) | [recommended stack](../research/recommended-stack.md), [feasibility §7 phase 4](../research/feasibility.md) |
 | 7 | Own FlashAttention-style prefill kernel passes the shared attention grid and is benchmarked against the default path; it ships as an option, not the default (Should, learning milestone) | Kernel test grid; benchmark run | Rows in [section 8](functional-requirements.md) | [D10](../decisions.md), [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md) |
 | 8 | CPU TP=2 with a thread communicator gives the same output as TP=1; the AVX-512 variant is chosen at start-up when present (Should) | CPU test; start-up log check | NFR-SC04, NFR-SC31 (Should) | [distributed-inference](../research/domains/distributed-inference.md), [deployment-and-environments](../research/domains/deployment-and-environments.md) |
-| 9 | Load-test gates and the regression budget are re-run and still pass | Load-test script; benchmark comparison with M3 | NFR-SC20, NFR-P29 | [nfr.md §6](../nfr.md#6-scalability-limits-and-portability) |
-| 10 | Milestone write-up committed; owner sign-off | Review | All rows above | Owner's working rules |
+| 9 | Radix-tree prefix index and overlap scheduling (Should): each passes the existing interface and equality tests and is measured against the M3 path (hit rate, TTFT, step time); beam search matches HF beams on CPU (Should) | Interface suite; A/B tests; benchmark run; Nsight trace | FR-K20, FR-S20, FR-S21 (Should) | [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md) amendments 2026-11-26 |
+| 10 | Load-test gates and the regression budget are re-run and still pass | Load-test script; benchmark comparison with M3 | NFR-SC20, NFR-P29 | [nfr.md §6](../nfr.md#6-scalability-limits-and-portability) |
+| 11 | Milestone write-up committed; owner sign-off | Review | All rows above | Owner's working rules |
 
 ## 17.8 M5: Production and breadth (v1.0)
 

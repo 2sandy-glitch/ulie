@@ -170,7 +170,7 @@ NFR-M01 to NFR-M04 are metrics). Read a research note's ID through this table. B
 | FR-G7 (fundamentals, quantization) | Own GEMM as a learning step | FR-G23 |
 | FR-K1 (memory) | Paged KV, block size 16 | FR-K02, FR-K03 |
 | FR-K2 (memory) | Pool sized from free memory | FR-K04 |
-| FR-K3 (sglang, memory) | Prefix cache | FR-K06, FR-K07 (radix tree FR-K16) |
+| FR-K3 (sglang, memory) | Prefix cache | FR-K06, FR-K07 (radix tree FR-K20) |
 | FR-K4 (memory) | int8 KV | FR-K11 (2-bit KIVI: FR-K15) |
 | FR-K5 (memory) | FP8 KV | FR-K12 |
 | FR-K6 (memory) | Prefix hit and eviction metrics | NFR-M03 (metric list) |

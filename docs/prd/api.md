@@ -116,7 +116,8 @@ by section 8 (FR-D).
 | `stream` | both | Must, M2 | SSE, see 9.4 |
 | `stream_options.include_usage` | both | Must, M2 | Final usage chunk, see FR-A20 |
 | `stream_options.include_obfuscation` | both | Accepted, no effect | Explicit decision: ULIE adds no padding |
-| `n` | both | Must `n=1` at M2; Should `n>1` at M3 | Until FR-A26 lands, `n>1` gets 400. After, capped by NFR-S19 (default 8) |
+| `n` | both | Must `n=1` at M2; Must `n>1` at M3 | Until FR-A26 lands, `n>1` gets 400. After, capped by NFR-S19 (`max-n`, default 8). With `use_beam_search`, `n` is the beam width under the same cap |
+| `use_beam_search`, `length_penalty` | both | Should, M4 (FR-S20) | ULIE extensions, same names vLLM uses. `n` choices are the `n` best beams. `stream: true`, `temperature` > 0 or `logprobs` with beam search get 400 naming the field. `length_penalty` default 1.0 |
 | `logprobs`, `top_logprobs` | chat | Should, M3 | `top_logprobs` 0 to 20 (NFR-S19) |
 | `logprobs` (integer) | completions | Must, M2 | Needed by lm-eval and quality checks (FR-A22) |
 | `echo` | completions | Should, M4 | Returns prompt logprobs; needed by lm-eval loglikelihood tasks (FR-A23) |
@@ -187,7 +188,7 @@ The usage chunk (with an empty `choices` array) appears only when
 | FR-A23 | `/v1/completions` with `echo: true` and `logprobs` returns the prompt tokens with their logprobs (`max_tokens: 0` allowed), so lm-eval loglikelihood tasks can run through the server. The exact lm-eval request shape is unverified and is checked when this is built | Should | lm-eval `local-completions` runs one loglikelihood task (for example a small MMLU subset) end to end | M4 | [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md) (lm-eval row) and "Impact on the PRD" |
 | FR-A24 | Chat `logprobs: true` with `top_logprobs` returns the OpenAI chat logprobs object, streaming and not | Should | API tests; SDK parses the object | M3 | [api-and-serving](../research/domains/api-and-serving.md) F1 |
 | FR-A25 | For reasoning models, text inside `<think>…</think>` goes to `message.reasoning_content` (and `delta.reasoning_content` when streaming), and the rest to `content`. A streaming splitter handles tags split across tokens. A server flag turns the split off | Must | Golden tests with Qwen3-0.6B and DeepSeek-R1-Distill-Qwen-1.5B outputs, including a tag split across two tokens | M2 (Qwen3), M4 (R1-Distill) | [model-architectures](../research/domains/model-architectures.md), [architecture §4.1](../architecture.md), [recommended-stack §1](../research/recommended-stack.md) |
-| FR-A26 | `n>1` returns `n` choices that share the prompt's KV blocks, streamed with their `index`. Capped by NFR-S19. Batched `prompt` arrays on `/v1/completions` use the same path | Should | API test: `n=4` gives 4 choices, prompt prefilled once (metric shows one prefill) | M3 | [memory-and-kv-cache](../research/domains/memory-and-kv-cache.md) (block sharing for parallel samples), [nfr.md](../nfr.md) NFR-S19 |
+| FR-A26 | `n>1` returns `n` choices that share the prompt's KV blocks (copy-on-write, FR-K19; one sequence group, FR-S19), streamed with their `index`. Capped by NFR-S19. Batched `prompt` arrays on `/v1/completions` use the same path. Raised to Must by the 2026-11-26 amendment | Must | API test: `n=4` gives 4 choices, prompt prefilled once (metric shows one prefill) | M3 | [memory-and-kv-cache](../research/domains/memory-and-kv-cache.md) (block sharing for parallel samples), [nfr.md](../nfr.md) NFR-S19 |
 | FR-A27 | Structured outputs: `response_format` `json_object` and `json_schema` through a `GrammarBackend` interface, XGrammar first, llguidance second. The token mask is computed on the CPU while the GPU runs the forward pass | Later | Schema-conformance tests; TPOT with and without a grammar is reported | after v1.0 | [api-and-serving](../research/domains/api-and-serving.md) F6 and option set D; [recommended-stack §1](../research/recommended-stack.md) |
 | FR-A28 | Tool calling for one model family first (Qwen/Hermes style `<tool_call>` JSON): `tools`, `tool_choice` (`none`, `auto`, `required`, named), streamed tool-call deltas, arguments constrained by the grammar backend. Built after FR-A27 | Later | Tests built from real model outputs; `openai` SDK tool-call test | after v1.0 | [api-and-serving](../research/domains/api-and-serving.md) F7; [recommended-stack §1](../research/recommended-stack.md) |
 | FR-A29 | Every response carries the `X-Request-Id` header, and the same id is the response `id` (NFR-LG08 owns the rule) | Must | Integration test in NFR-LG08 | M2 | [observability](../research/domains/observability.md), [nfr.md](../nfr.md) NFR-LG08 |
@@ -334,7 +335,7 @@ standard Hugging Face cache (NFR-S09).
 
 | # | Point | Proposal |
 |---|---|---|
-| 1 | `n>1` was "400 in v1" in the research, but NFR-S19 sets an `n` cap of 8 | `n=1` at M2 (Must); `n>1` as Should at M3 (FR-A26) |
+| 1 | `n>1` was "400 in v1" in the research, but NFR-S19 sets an `n` cap of 8 | Decided 2026-11-26 (owner): `n=1` at M2 (Must); `n>1` as Must at M3 (FR-A26); beam search as Should at M4 (FR-S20). The cap stays 8 |
 | 2 | Should `/tokenize` and `/detokenize` exist? | Could, M3. They are cheap and help clients count tokens |
 | 3 | Exit-code numbers (FR-A42) | As listed; change before M1 closes if they clash with a tool convention |
 | 4 | Responses API for the agent story | Stays Later, after tool calling, as the research suggests |

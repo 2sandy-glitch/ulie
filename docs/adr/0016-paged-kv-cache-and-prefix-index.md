@@ -5,7 +5,7 @@
 | Status | Accepted, pending owner review |
 | Date | 2026-11-24 |
 | Decision record | No D-number of its own; follows [recommended-stack](../research/recommended-stack.md) section 4. Related: D10 (page tables shared with FlashInfer) and D14 (per-layer cache spec) in [../decisions.md](../decisions.md). The owner should add a D-number at review |
-| Supersedes / Amends | None |
+| Supersedes / Amends | None. Amended 2026-11-26 (see the amendment section) |
 
 ## Context
 - The KV cache, not the weights, decides how many users fit on a GPU. Llama-3.1-8B in fp16 needs 128 KiB per token ([memory-and-kv-cache](../research/domains/memory-and-kv-cache.md)).
@@ -53,6 +53,33 @@
 | Collision gives a miss, not wrong output | Test: forced hash collision | Phase 2 |
 | No device allocation per token | Test: count allocator calls during decode | Phase 2 |
 | Block size choice | Benchmark: 16 vs 32 vs 64, results committed | Phase 2 |
+
+## Amendment 2026-11-26: copy-on-write sharing and the radix index
+**Status:** accepted by the owner on 2026-11-26, so that ULIE covers both a mini vLLM and a mini SGLang.
+
+| Change | What it means | Requirement | Milestone |
+|---|---|---|---|
+| Copy-on-write blocks | A sequence can be forked: the child's block table points at the parent's blocks and ref counts go up. Only the holder of a ref-count-1 block may write into it. A write into a shared block first copies it; all copies in a step run as one batched device copy before the KV write | FR-K19 (Must) | M3 |
+| Parallel sampling uses it | `n` > 1 prefills once, forks `n` ways, and shares the prompt blocks. This is the PagedAttention paper's parallel-sampling case | FR-D15, FR-S19, FR-A26 (Must) | M3 |
+| Beam search uses it | Beams fork and drop through block-table forks and ref-count releases, never by copying a whole KV cache. The paper measured the biggest memory saving here (37.6-55.2% on OPT-13B, Alpaca) | FR-S20 (Should) | M4 |
+| Radix-tree `PrefixIndex` | The radix tree (SGLang RadixAttention) becomes an explicit M4 item behind the same `PrefixIndex` interface. Nodes hold runs of whole blocks and split on divergence; a match ending inside a block reuses it through copy-on-write. The hash chain stays first (M3) and stays the default until the radix index measures equal or better | FR-K20 (Should), replaces FR-K16 | M4 |
+
+Why now: copy-on-write is a block-manager rule. Adding it after the pool, the invariant tests and
+the kernels exist would mean reworking all three. The radix index needs no new interface, only a
+second implementation, so it waits for M4.
+
+Extra checks:
+| Check | Method | First milestone |
+|---|---|---|
+| A write into a shared block copies it once and leaves the other sequence unchanged | Test: fork, write, compare both block contents | M3 |
+| Invariant holds with forks | Test: fuzzed fork/write/free traces in CPU CI | M3 |
+| `n` = 4 counts prompt blocks once | Test: block counter after prefill | M3 |
+| Hash chain and radix tree give the same outputs | Test: the FR-K07 interface suite and an A/B run on both | M4 |
+| Radix vs hash hit rate and TTFT | Benchmark: shared-prefix and multi-turn workloads | M4 |
+
+Learn-first notes: [paged-attention §3.5](../research/landscape/techniques/paged-attention.md),
+[prefix-caching §3.3](../research/landscape/techniques/prefix-caching.md),
+[sglang §4.1](../research/landscape/engines/sglang.md).
 
 ## Links
 - [memory-and-kv-cache](../research/domains/memory-and-kv-cache.md), [model-architectures](../research/domains/model-architectures.md)
