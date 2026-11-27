@@ -205,7 +205,7 @@ Caveat for A2: installing vLLM pulls PyTorch and CUDA wheels. The client can run
 | Fake engine (client sanity) | **Build** | Server flag `--fake-model` | Tiny; guards against measuring the client |
 | Cold-start and memory sampler | **Build** | Python script + NVML (`pynvml`) / `rocm-smi` | No tool covers cold start |
 | Results store and charts | **Build** | `results/<version>/` + `environment.json` + chart script | Already in protocol |
-| GPU CI | **Reuse** services | GitHub Actions (CPU, free) + Modal (GPU, scheduled) + RunPod (manual) + Kaggle (free fallback) | Cheapest workable mix |
+| GPU CI | **Reuse** services | GitHub Actions (CPU, free on public repos; private repos on GitHub Free get **$12/month of compute**, about 2,000 Linux minutes, [billing docs](https://docs.github.com/en/billing/concepts/product-billing/github-actions), correction 2026-11-27) + Modal (GPU, scheduled) + RunPod (manual) + Kaggle (free fallback) | Cheapest workable mix |
 | Cross-engine harness (nightly, many engines) | **Skip** | — | InferenceX already does this at scale; out of budget |
 | GenAI-Perf | **Skip** | — | Being phased out |
 

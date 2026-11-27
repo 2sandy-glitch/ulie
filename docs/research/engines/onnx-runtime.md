@@ -45,7 +45,7 @@ Primary (official docs and package indexes), all checked 2026-11-24:
 - [S3] Plugin EP usage guide: https://onnxruntime.ai/docs/execution-providers/plugin-ep-libraries/usage.html
 - [S4] CUDA EP: https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html
 - [S5] TensorRT EP: https://onnxruntime.ai/docs/execution-providers/TensorRT-ExecutionProvider.html
-- [S6] ROCm EP (deprecated): https://onnxruntime.ai/docs/execution-providers/ROCm-ExecutionProvider.html
+- [S6] ROCm EP (deprecated; **removed in ORT 1.23**, correction 2026-11-27): https://onnxruntime.ai/docs/execution-providers/ROCm-ExecutionProvider.html
 - [S7] MIGraphX EP: https://onnxruntime.ai/docs/execution-providers/MIGraphX-ExecutionProvider.html
 - [S8] OpenVINO EP: https://onnxruntime.ai/docs/execution-providers/OpenVINO-ExecutionProvider.html
 - [S9] DirectML EP: https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html

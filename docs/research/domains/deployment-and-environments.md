@@ -79,7 +79,7 @@ Scope as given: [brief.md, domain 10](../brief.md). This note holds the analysis
 | Radeon (Linux + Windows) | RDNA4 (gfx1200/1201), RDNA3 (gfx1100–1102), RDNA2 Pro W6000 (gfx1030). Ubuntu, RHEL and Windows 11 25H2 | S6 |
 | Ryzen APUs | gfx1103, gfx1150–1153 only. **The owner's Ryzen 7 7735HS iGPU (Radeon 680M, gfx1035) is not listed** | S6; local `/proc/cpuinfo` |
 | Windows (HIP SDK) | Math libraries, including hipBLASLt (gfx1101 from 6.4.2), are available. **RCCL, MIOpen and rocprof are Linux-only**. RDNA2 and older are not supported | S8 |
-| WSL2 | Production support since Adrenalin 26.2.2 + ROCm 7.2.1 (ROCDXG) for RX 9000 / RX 7900 / W7000 class cards. AMD says native Windows ROCm (beyond the HIP SDK) has no path yet | S9 |
+| WSL2 | Production support since Adrenalin 26.2.2 + ROCm 7.2.1 (ROCDXG) for RX 9000 / RX 7900 / W7000 class cards. AMD says native Windows ROCm (beyond the HIP SDK) has no path yet *(Correction 2026-11-27, from the cross-check: ROCm 10.2.0 lists **Windows 11 25H2 as supported for Radeon GPUs and Ryzen APUs**, not Instinct; PyTorch on Windows only for some gfx targets. [Release notes](https://rocm.docs.amd.com/en/docs-10.2.0/about/release-notes.html).)* | S9 |
 | Docker | Pass `--device /dev/kfd --device /dev/dri` (or single `renderD*` nodes). The host needs only the `amdgpu` kernel driver. The AMD Container Toolkit adds CDI injection (optional) | S10 |
 
 **What this means here:** AMD is a solid Linux target on Instinct (rentable) and RDNA3/4 (consumer). It cannot be tested for free. The owner's own hardware cannot run ROCm.
@@ -167,7 +167,7 @@ YAML trade-off: YAML is the language of Kubernetes and Helm and vLLM's choice, b
 | ARM64 CPU | Graviton VM, or QEMU locally (slow) | Low (**not checked**) |
 | NVIDIA T4 | Kaggle / Colab notebooks (no Docker, no root daemon; **not re-checked**) | Free |
 | NVIDIA L4 / 4090 / A100 in a container | RunPod pods run your own image: L4 $0.44/h, RTX 4090 $0.34/h, A100 80GB $1.19–1.39/h (community cloud) | S20 |
-| AMD MI300X | Some marketplaces, median ~$2.72/h per a secondary index ([AIMultiple](https://aimultiple.com/cloud-gpu-pricing), **secondary**). RunPod's pricing page lists no AMD GPUs | S20 |
+| AMD MI300X | Some marketplaces, median ~$2.72/h per a secondary index ([AIMultiple](https://aimultiple.com/cloud-gpu-pricing), **secondary**). RunPod's pricing page lists no AMD GPUs *(Correction 2026-11-27, from the cross-check: RunPod's MI300X page lists **$2.39/GPU-hr on Secure Cloud**. [RunPod MI300X](https://www.runpod.io/gpu-models/mi300x).)* | S20 |
 | Windows native | Owner has no Windows machine (**assumed; owner to confirm**). GitHub Actions Windows runners (CPU) | Free for CI (**not checked**) |
 | Docker locally | Docker is installed, but the owner's notes say it currently needs sudo. Rootless Docker would fix that | Free |
 
