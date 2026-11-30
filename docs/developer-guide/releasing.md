@@ -36,7 +36,7 @@ Security). At release, "Unreleased" becomes the version heading with the date.
 | `ulie-<ver>-linux-x64-cuda12.tar.gz` / `-cuda13` | Linux | CUDA | Yes, if GPU tests pass |
 | `ulie-<ver>-windows-x64-cuda12.zip` | Windows | CUDA | If tested |
 | `ulie-<ver>-linux-x64-rocm.tar.gz` | Linux | HIP | If tested on at least one AMD GPU |
-| Docker images CPU / CUDA / ROCm | Linux | all | Stretch |
+| Docker images CPU / CUDA / ROCm | Linux | all | v0.2 |
 | Source archive | all | all | Yes (GitHub creates it) |
 
 Each archive has a `.sha256` file. Each archive includes `LICENSE`, `NOTICE`, the third-party
@@ -58,7 +58,7 @@ labelled "untested" in the release notes.
 | 9 | Download each artefact on one machine and run `ulie doctor` and `ulie selftest` | Santhosh |
 | 10 | Publish the release | **Santhosh** |
 
-## 5. Go/no-go criteria for v0.1.0 (decided on 2026-12-24)
+## 5. Go/no-go criteria per version, v0.1.0 to v0.6.0 (decided on 2026-12-24)
 
 | Gate | Go if |
 |---|---|

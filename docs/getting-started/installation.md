@@ -11,7 +11,7 @@
 |---|---|---|
 | Build from source with CMake presets | Developers, anyone on an unusual machine | Planned for v0.1.0 (main path) |
 | Pre-built archive per OS and backend | Users who want one binary | Planned for v0.1.0 if the release checklist passes ([releasing](../developer-guide/releasing.md)) |
-| Docker images (CPU, CUDA, ROCm) | Servers and clusters | Stretch for v0.1.0, otherwise v0.2 |
+| Docker images (CPU, CUDA, ROCm) | Servers and clusters | v0.2 (December) |
 | Package managers (Homebrew tap, others) | Desktop users | After v1.0 |
 
 ## 2. Supported targets (planned)

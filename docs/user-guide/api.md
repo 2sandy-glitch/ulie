@@ -30,8 +30,8 @@
 | `stop` | yes | yes | Strings; matched across token boundaries |
 | `stream` | yes | yes | Server-sent events |
 | `stream_options.include_usage` | yes | yes | Final usage chunk |
-| `n` | `1` only | `1` only | `n > 1` is stretch |
-| `logprobs` | no | no | Stretch |
+| `n` | `1` only | `1` only | `n > 1` in v0.2 |
+| `logprobs` | no | no | v0.2 |
 | `tools`, `response_format` | no | no | After v0.1.0 |
 
 Unsupported fields return HTTP 400 with an OpenAI-style error body that names the field. They are

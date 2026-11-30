@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-**Owner:** Santhosh · **Status:** draft · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** draft · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 What has really been tested, per hardware target and OS. Decision: D33 / ADR-0024. Every cell
 starts as **untested**. A cell changes only with a results JSON from the test kit
@@ -32,15 +32,15 @@ Combinations that are not possible are left out: NVIDIA and AMD GPUs on macOS, a
 | NVIDIA Turing (sm_75) | consumer | GeForce RTX 20 series, GTX 16 series | Linux | untested | untested | untested |  |
 | NVIDIA Turing (sm_75) | consumer | GeForce RTX 20 series, GTX 16 series | Windows | untested | untested | untested |  |
 | NVIDIA Turing (sm_75) | consumer | GeForce RTX 20 series, GTX 16 series | WSL2 | untested | untested | untested |  |
-| NVIDIA Turing (sm_75) | datacenter | T4 (development GPU) | Linux | untested | untested | untested |  |
-| NVIDIA Turing (sm_75) | datacenter | T4 (development GPU) | Windows | untested | untested | untested |  |
-| NVIDIA Turing (sm_75) | datacenter | T4 (development GPU) | WSL2 | untested | untested | untested |  |
+| NVIDIA Turing (sm_75) | datacenter | T4 (Kaggle 2x T4, multi-GPU testing) | Linux | untested | untested | untested |  |
+| NVIDIA Turing (sm_75) | datacenter | T4 (Kaggle 2x T4, multi-GPU testing) | Windows | untested | untested | untested |  |
+| NVIDIA Turing (sm_75) | datacenter | T4 (Kaggle 2x T4, multi-GPU testing) | WSL2 | untested | untested | untested |  |
 | NVIDIA Ampere (sm_86) | consumer | GeForce RTX 30 series | Linux | untested | untested | untested |  |
 | NVIDIA Ampere (sm_86) | consumer | GeForce RTX 30 series | Windows | untested | untested | untested |  |
 | NVIDIA Ampere (sm_86) | consumer | GeForce RTX 30 series | WSL2 | untested | untested | untested |  |
-| NVIDIA Ampere (sm_80/86) | datacenter | A100 (sm_80), A10, A40, RTX A6000 (sm_86) | Linux | untested | untested | untested |  |
-| NVIDIA Ampere (sm_80/86) | datacenter | A100 (sm_80), A10, A40, RTX A6000 (sm_86) | Windows | untested | untested | untested |  |
-| NVIDIA Ampere (sm_80/86) | datacenter | A100 (sm_80), A10, A40, RTX A6000 (sm_86) | WSL2 | untested | untested | untested |  |
+| NVIDIA Ampere (sm_80/86) | datacenter | A100 (sm_80), A10, A40, RTX A4000, RTX A6000 (sm_86) | Linux | untested | untested | untested |  |
+| NVIDIA Ampere (sm_80/86) | datacenter | A100 (sm_80), A10, A40, RTX A4000, RTX A6000 (sm_86) | Windows | untested | untested | untested |  |
+| NVIDIA Ampere (sm_80/86) | datacenter | A100 (sm_80), A10, A40, RTX A4000, RTX A6000 (sm_86) | WSL2 | untested | untested | untested |  |
 | NVIDIA Ada (sm_89) | consumer | GeForce RTX 40 series | Linux | untested | untested | untested |  |
 | NVIDIA Ada (sm_89) | consumer | GeForce RTX 40 series | Windows | untested | untested | untested |  |
 | NVIDIA Ada (sm_89) | consumer | GeForce RTX 40 series | WSL2 | untested | untested | untested |  |
@@ -92,13 +92,14 @@ in results files. No host names or addresses.
 
 | Label | OS and version | CPU (SIMD) | RAM | GPU(s) and arch | Driver / runtime | Matrix rows covered | Results file |
 |---|---|---|---|---|---|---|---|
-| machine-1 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | |
-| machine-2 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | |
-| machine-3 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | |
-| machine-4 | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | (to fill) | |
-| cloud-t4 | Linux (cloud notebook) | (to fill) | (to fill) | NVIDIA T4, sm_75 | (to fill) | Turing datacenter, Linux | |
+| pc-1 | (to fill) | (to fill) | (to fill) | NVIDIA RTX A4000 16 GB, Ampere sm_86 (main development GPU) | (to fill) | Ampere sm_86 datacenter/workstation row for its OS; CPU row for its CPU and OS | untested |
+| pc-2 | (to fill) | (to fill) | (to fill) | NVIDIA RTX 3050 6 GB, Ampere sm_86 (small memory, fallback) | (to fill) | Ampere sm_86 consumer row for its OS; CPU row for its CPU and OS | untested |
+| laptop | Linux (version to fill) | 6-core (architecture and SIMD level to fill) | ~14 GB | None | n/a | CPU row for its SIMD level, Linux | untested |
+| kaggle-2xt4 | Linux (cloud notebook) | (to fill) | (to fill) | 2x NVIDIA T4, Turing sm_75 | (to fill) | Turing datacenter, Linux; multi-GPU (layer split, TP=2) | untested |
+
+No AMD GPU is owned. AMD rows stay "build-only" from CI unless a short rented run is done.
 
 ## 4. Rows that need borrowed or rented hardware
 
-Targets not covered by the machines above stay "untested" in v0.1.0 release notes. They are
+Targets not covered by the machines above stay "untested" in the release notes. They are
 candidates for short rented runs after the release.

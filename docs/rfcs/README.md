@@ -67,6 +67,6 @@ Rejected, postponed and withdrawn RFCs stay in the folder. The reasoning is wort
 | [0000](0000-template.md) | Template | - | - |
 
 ## Related
-- [../decisions.md](../decisions.md): the short decision log (D1-D35)
+- [../decisions.md](../decisions.md): the short decision log (D1-D37)
 - [../adr/README.md](../adr/README.md): architecture decision records
 - [../../CONTRIBUTING.md](../../CONTRIBUTING.md): how to contribute

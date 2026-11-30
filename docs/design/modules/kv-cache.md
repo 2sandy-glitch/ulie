@@ -65,7 +65,7 @@ class PrefixIndex {                               // hash map now; radix tree la
 
 ## Not in v0.1.0
 
-Copy-on-write for n>1 (stretch; ref counts are there from day one), int8 KV (stretch), FP8 KV,
+Copy-on-write for n>1 (v0.2; ref counts are there from day one), int8 KV (v0.2), FP8 KV,
 radix index, CPU offload tier, KV events.
 
 ## Decisions

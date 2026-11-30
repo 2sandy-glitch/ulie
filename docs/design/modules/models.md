@@ -48,7 +48,7 @@ class ModelRegistry {
 | Qwen3 (0.6B first; any size that fits) | Must, golden-tested |
 | Qwen2.5 | Must |
 | Llama 3 / 3.1 / 3.2 | Must |
-| Mistral | Stretch |
+| Mistral | v0.2 |
 
 ## Depends on
 

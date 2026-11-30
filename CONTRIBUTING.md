@@ -61,6 +61,8 @@ locally before you open a PR.
   module (`kv: add block reference counts`).
 - **Body:** what changed, why, how it was tested, and any trade-off or known gap. Wrap at 72 columns.
 - **One logical step per commit.** Squash fix-up commits before review.
+- **Templates:** feature and fix message formats are in [workflow.md](docs/developer-guide/workflow.md#3-commit-messages).
+  Add a `Task:` line for task work. Do not add `Introduced-by:` or AI attribution lines.
 - **DCO sign-off.** Every commit carries a `Signed-off-by:` line (`git commit -s`). By adding it you
   certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/): you wrote the
   change or have the right to submit it under Apache-2.0. ULIE uses DCO, not a CLA.
@@ -79,11 +81,15 @@ docs and internal refactors do not need an RFC.
 
 ## 6. Review and merge
 
-- CI must be green: CPU builds and tests on Linux, Windows and macOS; CUDA and HIP compile-only.
+- Work happens on one branch per task (`feat/T07-...`, `fix/...`); nobody pushes to `main`. Merged
+  branches are kept. Full flow: [workflow.md](docs/developer-guide/workflow.md).
+- Every commit passes the local checks (format, build, tests). CI runs only when it matters:
+  checkpoints, build/CI/backend/kernel changes (`run-ci` label), release tags, or when Santhosh
+  starts it. When CI runs, it must be green before merge.
 - Santhosh reviews every PR. Core code (block pool, scheduler, kernels, sampler, engine loop) gets a
-  line-by-line review and a written "why" in the PR. Plumbing may merge on green CI plus a skim.
+  line-by-line review and a written "why" in the PR. Plumbing may merge on passing local checks plus a skim.
 - GPU jobs never run on a PR from a fork until the maintainer approves that exact commit.
-- PRs are squash-merged. The maintainer may close a PR that ignores this guide, duplicates other work,
+- Santhosh merges every PR; PRs are squash-merged and the branch is kept. The maintainer may close a PR that ignores this guide, duplicates other work,
   or does not fit the architecture.
 
 ## 7. AI assistance

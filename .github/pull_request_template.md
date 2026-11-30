@@ -1,5 +1,7 @@
 <!-- Read CONTRIBUTING.md first. One change per PR. -->
 
+**Task:** T__ · **Branch:** `feat/T__-...`
+
 ## What
 
 <!-- What this PR changes, in a few lines. Link the issue, task (docs/plan/tasks.md) or RFC. -->
@@ -13,7 +15,8 @@
 <!-- New or changed tests, and the commands you ran. A bug fix needs a test that failed before this change. -->
 
 - [ ] Tests added or updated, and they fail without this change
-- [ ] CPU test suite passes locally
+- [ ] Local checks pass (format, build, tests); output pasted below
+- [ ] CI needed? (checkpoint, build/CI files, `src/backends/` or kernels) → Santhosh adds the `run-ci` label
 
 ## Hardware tested
 

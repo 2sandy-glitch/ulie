@@ -64,7 +64,7 @@ Every current page starts with an Owner / Status / Last updated / Applies to lin
 
 ## 6. Decisions and RFCs
 
-- [decisions.md](decisions.md): decision log D1-D35 and open items OPEN-1, OPEN-2.
+- [decisions.md](decisions.md): decision log D1-D37 and open items OPEN-1, OPEN-2.
 - [rfcs/README.md](rfcs/README.md): RFC process; [0000-template.md](rfcs/0000-template.md).
 - [adr/README.md](adr/README.md): architecture decision records ADR-0001 to ADR-0025.
 

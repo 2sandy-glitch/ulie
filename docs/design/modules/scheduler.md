@@ -66,7 +66,7 @@ so it is fully testable on any CPU.
 ## Not in v0.1.0
 
 Priority policy, cache-aware admission, depth-2 overlap, k-token steps for speculative decoding,
-n>1 sequence groups (stretch).
+n>1 sequence groups (v0.2).
 
 ## Decisions
 

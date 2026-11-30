@@ -1,190 +1,161 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="640" viewBox="0 0 1400 640" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
-  <title>ULIE v0.1.0 timeline, 2026-11-30 to 2026-12-24</title>
-  <style>
-    .h { font-size: 13px; font-weight: 700; fill: #1f2937; }
-    .d { font-size: 13px; fill: #374151; }
-    .s { font-size: 11px; fill: #4b5563; }
-    .m { font-size: 11px; fill: #374151; font-family: ui-monospace, Menlo, Consolas, monospace; }
-    .w { font-size: 15px; font-weight: 700; fill: #ffffff; }
-    .c { font-size: 12px; font-weight: 700; fill: #111827; }
-  </style>
-  <rect width="1400" height="640" fill="#ffffff"/>
-  <text x="20" y="38" font-size="24" font-weight="700" fill="#111827">ULIE v0.1.0 timeline</text>
-  <text x="20" y="62" class="d">Owner: Santhosh. Last updated 2026-11-30. 18 development days, 2 buffer days, 5 testing days, release go/no-go on 2026-12-24.</text>
-  <text x="60" y="96" class="h">Nov</text>
-  <text x="114" y="96" class="h">December 2026</text>
-  <rect x="60" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="85.0" y="125" text-anchor="middle" class="h">30</text>
-  <text x="85.0" y="142" text-anchor="middle" class="s">M</text>
-  <rect x="110" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="135.0" y="125" text-anchor="middle" class="h">1</text>
-  <text x="135.0" y="142" text-anchor="middle" class="s">T</text>
-  <rect x="160" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="185.0" y="125" text-anchor="middle" class="h">2</text>
-  <text x="185.0" y="142" text-anchor="middle" class="s">W</text>
-  <rect x="210" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="235.0" y="125" text-anchor="middle" class="h">3</text>
-  <text x="235.0" y="142" text-anchor="middle" class="s">T</text>
-  <rect x="260" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="285.0" y="125" text-anchor="middle" class="h">4</text>
-  <text x="285.0" y="142" text-anchor="middle" class="s">F</text>
-  <rect x="310" y="106" width="50" height="44" fill="#e9ebef" stroke="#d1d5db"/>
-  <text x="335.0" y="125" text-anchor="middle" class="h">5</text>
-  <text x="335.0" y="142" text-anchor="middle" class="s">S</text>
-  <rect x="360" y="106" width="50" height="44" fill="#e9ebef" stroke="#d1d5db"/>
-  <text x="385.0" y="125" text-anchor="middle" class="h">6</text>
-  <text x="385.0" y="142" text-anchor="middle" class="s">S</text>
-  <rect x="410" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="435.0" y="125" text-anchor="middle" class="h">7</text>
-  <text x="435.0" y="142" text-anchor="middle" class="s">M</text>
-  <rect x="460" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="485.0" y="125" text-anchor="middle" class="h">8</text>
-  <text x="485.0" y="142" text-anchor="middle" class="s">T</text>
-  <rect x="510" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="535.0" y="125" text-anchor="middle" class="h">9</text>
-  <text x="535.0" y="142" text-anchor="middle" class="s">W</text>
-  <rect x="560" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="585.0" y="125" text-anchor="middle" class="h">10</text>
-  <text x="585.0" y="142" text-anchor="middle" class="s">T</text>
-  <rect x="610" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="635.0" y="125" text-anchor="middle" class="h">11</text>
-  <text x="635.0" y="142" text-anchor="middle" class="s">F</text>
-  <rect x="660" y="106" width="50" height="44" fill="#e9ebef" stroke="#d1d5db"/>
-  <text x="685.0" y="125" text-anchor="middle" class="h">12</text>
-  <text x="685.0" y="142" text-anchor="middle" class="s">S</text>
-  <rect x="710" y="106" width="50" height="44" fill="#e9ebef" stroke="#d1d5db"/>
-  <text x="735.0" y="125" text-anchor="middle" class="h">13</text>
-  <text x="735.0" y="142" text-anchor="middle" class="s">S</text>
-  <rect x="760" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="785.0" y="125" text-anchor="middle" class="h">14</text>
-  <text x="785.0" y="142" text-anchor="middle" class="s">M</text>
-  <rect x="810" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="835.0" y="125" text-anchor="middle" class="h">15</text>
-  <text x="835.0" y="142" text-anchor="middle" class="s">T</text>
-  <rect x="860" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="885.0" y="125" text-anchor="middle" class="h">16</text>
-  <text x="885.0" y="142" text-anchor="middle" class="s">W</text>
-  <rect x="910" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="935.0" y="125" text-anchor="middle" class="h">17</text>
-  <text x="935.0" y="142" text-anchor="middle" class="s">T</text>
-  <rect x="960" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="985.0" y="125" text-anchor="middle" class="h">18</text>
-  <text x="985.0" y="142" text-anchor="middle" class="s">F</text>
-  <rect x="1010" y="106" width="50" height="44" fill="#e9ebef" stroke="#d1d5db"/>
-  <text x="1035.0" y="125" text-anchor="middle" class="h">19</text>
-  <text x="1035.0" y="142" text-anchor="middle" class="s">S</text>
-  <rect x="1060" y="106" width="50" height="44" fill="#e9ebef" stroke="#d1d5db"/>
-  <text x="1085.0" y="125" text-anchor="middle" class="h">20</text>
-  <text x="1085.0" y="142" text-anchor="middle" class="s">S</text>
-  <rect x="1110" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="1135.0" y="125" text-anchor="middle" class="h">21</text>
-  <text x="1135.0" y="142" text-anchor="middle" class="s">M</text>
-  <rect x="1160" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="1185.0" y="125" text-anchor="middle" class="h">22</text>
-  <text x="1185.0" y="142" text-anchor="middle" class="s">T</text>
-  <rect x="1210" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="1235.0" y="125" text-anchor="middle" class="h">23</text>
-  <text x="1235.0" y="142" text-anchor="middle" class="s">W</text>
-  <rect x="1260" y="106" width="50" height="44" fill="#f4f5f7" stroke="#d1d5db"/>
-  <text x="1285.0" y="125" text-anchor="middle" class="h">24</text>
-  <text x="1285.0" y="142" text-anchor="middle" class="s">T</text>
-  <rect x="60" y="162" width="900" height="56" rx="6" fill="#2f5d8a"/>
-  <text x="510.0" y="186" text-anchor="middle" class="w">Development</text>
-  <text x="510.0" y="206" text-anchor="middle" font-size="12" fill="#ffffff">2026-11-30 to 2026-12-17 (18 days)</text>
-  <rect x="960" y="162" width="100" height="56" rx="6" fill="#8a6d2f"/>
-  <text x="1010.0" y="186" text-anchor="middle" class="w">Buffer</text>
-  <text x="1010.0" y="206" text-anchor="middle" font-size="12" fill="#ffffff">Fixes, docs</text>
-  <rect x="1060" y="162" width="250" height="56" rx="6" fill="#3d7a52"/>
-  <text x="1185.0" y="186" text-anchor="middle" class="w">Testing</text>
-  <text x="1185.0" y="206" text-anchor="middle" font-size="12" fill="#ffffff">2026-12-20 to 2026-12-24</text>
-  <text x="20" y="246" class="s">Tasks</text>
-  <rect x="60" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="85.0" y="248" text-anchor="middle" class="m">T01-02</text>
-  <rect x="110" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="135.0" y="248" text-anchor="middle" class="m">T03-05</text>
-  <rect x="160" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="185.0" y="248" text-anchor="middle" class="m">T06-07</text>
-  <rect x="210" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="235.0" y="248" text-anchor="middle" class="m">T08-09</text>
-  <rect x="260" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="285.0" y="248" text-anchor="middle" class="m">T10-11</text>
-  <rect x="310" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="335.0" y="248" text-anchor="middle" class="m">T12-13</text>
-  <rect x="360" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="385.0" y="248" text-anchor="middle" class="m">T14-15</text>
-  <rect x="410" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="435.0" y="248" text-anchor="middle" class="m">T16-17</text>
-  <rect x="460" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="485.0" y="248" text-anchor="middle" class="m">T18-19</text>
-  <rect x="510" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="535.0" y="248" text-anchor="middle" class="m">T20-21</text>
-  <rect x="560" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="585.0" y="248" text-anchor="middle" class="m">T22-23</text>
-  <rect x="610" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="635.0" y="248" text-anchor="middle" class="m">T24-25</text>
-  <rect x="660" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="685.0" y="248" text-anchor="middle" class="m">T26-27</text>
-  <rect x="710" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="735.0" y="248" text-anchor="middle" class="m">T28-29</text>
-  <rect x="760" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="785.0" y="248" text-anchor="middle" class="m">T30-31</text>
-  <rect x="810" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="835.0" y="248" text-anchor="middle" class="m">T32-33</text>
-  <rect x="860" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="885.0" y="248" text-anchor="middle" class="m">T34-35</text>
-  <rect x="910" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="935.0" y="248" text-anchor="middle" class="m">T36</text>
-  <rect x="960" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="985.0" y="248" text-anchor="middle" class="m">B1</text>
-  <rect x="1010" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="1035.0" y="248" text-anchor="middle" class="m">B1</text>
-  <rect x="1060" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="1085.0" y="248" text-anchor="middle" class="m">X1</text>
-  <rect x="1110" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="1135.0" y="248" text-anchor="middle" class="m">X1</text>
-  <rect x="1160" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="1185.0" y="248" text-anchor="middle" class="m">X1</text>
-  <rect x="1210" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="1235.0" y="248" text-anchor="middle" class="m">X1</text>
-  <rect x="1260" y="232" width="50" height="24" fill="#ffffff" stroke="#e5e7eb"/>
-  <text x="1285.0" y="248" text-anchor="middle" class="m">X1, R1</text>
-  <line x1="60" y1="292" x2="1310" y2="292" stroke="#9ca3af" stroke-width="2"/>
-  <path d="M135.0,280 L147.0,292 L135.0,304 L123.0,292 Z" fill="#2f5d8a"/>
-  <text x="135.0" y="324" text-anchor="middle" class="c">CP0</text>
-  <path d="M285.0,280 L297.0,292 L285.0,304 L273.0,292 Z" fill="#2f5d8a"/>
-  <text x="285.0" y="324" text-anchor="middle" class="c">CP1</text>
-  <path d="M435.0,280 L447.0,292 L435.0,304 L423.0,292 Z" fill="#2f5d8a"/>
-  <text x="435.0" y="324" text-anchor="middle" class="c">CP2</text>
-  <path d="M685.0,280 L697.0,292 L685.0,304 L673.0,292 Z" fill="#2f5d8a"/>
-  <text x="685.0" y="324" text-anchor="middle" class="c">CP3</text>
-  <path d="M835.0,280 L847.0,292 L835.0,304 L823.0,292 Z" fill="#2f5d8a"/>
-  <text x="835.0" y="324" text-anchor="middle" class="c">CP4</text>
-  <path d="M935.0,280 L947.0,292 L935.0,304 L923.0,292 Z" fill="#b4473b"/>
-  <text x="935.0" y="324" text-anchor="middle" class="c">CP5</text>
-  <path d="M1285.0,280 L1297.0,292 L1285.0,304 L1273.0,292 Z" fill="#3d7a52"/>
-  <text x="1285.0" y="324" text-anchor="middle" class="c">Go/no-go</text>
-  <text x="20" y="296" class="s">Gates</text>
-  <text x="20" y="372" font-size="16" font-weight="700" fill="#111827">Checkpoints</text>
-  <text x="20" y="400" class="c">CP0</text>
-  <text x="110" y="400" class="d">Tue 1 Dec</text>
-  <text x="210" y="400" class="d">Base, CMake presets, CI on Linux, Windows, macOS; CUDA and HIP compile-only</text>
-  <text x="20" y="428" class="c">CP1</text>
-  <text x="110" y="428" class="d">Fri 4 Dec</text>
-  <text x="210" y="428" class="d">First CPU token: Qwen3-0.6B greedy output exactly matches Hugging Face</text>
-  <text x="20" y="456" class="c">CP2</text>
-  <text x="110" y="456" class="d">Mon 7 Dec</text>
-  <text x="210" y="456" class="d">Serving core on CPU: paged KV, S3 scheduler port, batching, OpenAI API with SSE</text>
-  <text x="20" y="484" class="c">CP3</text>
-  <text x="110" y="484" class="d">Sat 12 Dec</text>
-  <text x="210" y="484" class="d">CUDA and HIP backends: own kernels, vendor GEMM, fallback chain, all targets compile</text>
-  <text x="20" y="512" class="c">CP4</text>
-  <text x="110" y="512" class="d">Tue 15 Dec</text>
-  <text x="210" y="512" class="d">Test kit (doctor, selftest, bench), prefix cache, chunked prefill, hardening</text>
-  <text x="20" y="540" class="c">CP5</text>
-  <text x="110" y="540" class="d">Thu 17 Dec</text>
-  <text x="210" y="540" class="d">Feature freeze: every Must done-check green, v0.1.0-rc.1 built</text>
-  <text x="20" y="568" class="c">Go/no-go</text>
-  <text x="110" y="568" class="d">Thu 24 Dec</text>
-  <text x="210" y="568" class="d">Owner decides after the test kit has run on his machines</text>
-  <text x="20" y="612" class="s">Slip rule: cut stretch items first, then move chunked prefill and the prefix cache to v0.2. Correctness tests are never cut. Shaded columns are weekends.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="560" viewBox="0 0 1400 560" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>ULIE December 2026 timeline: four tracks, v0.1.0 to v0.6.0</title>
+  <rect width="1400" height="560" fill="#ffffff"/>
+  <text x="20.0" y="36" font-size="22" font-weight="700" fill="#111827" text-anchor="start">ULIE December 2026: v0.1.0 to v0.6.0 in four parallel tracks</text>
+  <text x="20.0" y="60" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Owner: Santhosh. Last updated 2026-11-30. 18 development days, 2 buffer days, 5 testing days, go/no-go on 2026-12-24 (D26, D37). Day targets; see docs/plan/timeline.md.</text>
+  <text x="160.0" y="88" font-size="12" font-weight="700" fill="#1f2937" text-anchor="start">Nov</text>
+  <text x="207.0" y="88" font-size="12" font-weight="700" fill="#1f2937" text-anchor="start">December 2026</text>
+  <rect x="160" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="183.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">30</text>
+  <text x="183.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">M</text>
+  <rect x="207" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="230.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">1</text>
+  <text x="230.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">T</text>
+  <rect x="254" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="277.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">2</text>
+  <text x="277.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">W</text>
+  <rect x="301" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="324.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">3</text>
+  <text x="324.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">T</text>
+  <rect x="348" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="371.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">4</text>
+  <text x="371.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">F</text>
+  <rect x="395" y="96" width="47" height="40" fill="#e9ebef" stroke="#d1d5db"/>
+  <text x="418.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">5</text>
+  <text x="418.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">S</text>
+  <rect x="442" y="96" width="47" height="40" fill="#e9ebef" stroke="#d1d5db"/>
+  <text x="465.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">6</text>
+  <text x="465.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">S</text>
+  <rect x="489" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="512.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">7</text>
+  <text x="512.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">M</text>
+  <rect x="536" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="559.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">8</text>
+  <text x="559.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">T</text>
+  <rect x="583" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="606.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">9</text>
+  <text x="606.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">W</text>
+  <rect x="630" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="653.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">10</text>
+  <text x="653.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">T</text>
+  <rect x="677" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="700.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">11</text>
+  <text x="700.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">F</text>
+  <rect x="724" y="96" width="47" height="40" fill="#e9ebef" stroke="#d1d5db"/>
+  <text x="747.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">12</text>
+  <text x="747.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">S</text>
+  <rect x="771" y="96" width="47" height="40" fill="#e9ebef" stroke="#d1d5db"/>
+  <text x="794.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">13</text>
+  <text x="794.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">S</text>
+  <rect x="818" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="841.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">14</text>
+  <text x="841.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">M</text>
+  <rect x="865" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="888.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">15</text>
+  <text x="888.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">T</text>
+  <rect x="912" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="935.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">16</text>
+  <text x="935.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">W</text>
+  <rect x="959" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="982.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">17</text>
+  <text x="982.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">T</text>
+  <rect x="1006" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="1029.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">18</text>
+  <text x="1029.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">F</text>
+  <rect x="1053" y="96" width="47" height="40" fill="#e9ebef" stroke="#d1d5db"/>
+  <text x="1076.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">19</text>
+  <text x="1076.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">S</text>
+  <rect x="1100" y="96" width="47" height="40" fill="#e9ebef" stroke="#d1d5db"/>
+  <text x="1123.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">20</text>
+  <text x="1123.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">S</text>
+  <rect x="1147" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="1170.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">21</text>
+  <text x="1170.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">M</text>
+  <rect x="1194" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="1217.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">22</text>
+  <text x="1217.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">T</text>
+  <rect x="1241" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="1264.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">23</text>
+  <text x="1264.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">W</text>
+  <rect x="1288" y="96" width="47" height="40" fill="#f4f5f7" stroke="#d1d5db"/>
+  <text x="1311.5" y="113" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">24</text>
+  <text x="1311.5" y="129" font-size="10" font-weight="400" fill="#4b5563" text-anchor="middle">T</text>
+  <text x="20.0" y="121" font-size="12" font-weight="700" fill="#1f2937" text-anchor="start">Date</text>
+  <text x="20.0" y="161" font-size="12" font-weight="700" fill="#1f2937" text-anchor="start">Phase</text>
+  <rect x="162" y="146" width="842" height="24" rx="5" fill="#2563eb"/>
+  <text x="583.0" y="162.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">Development (days 1-18)</text>
+  <rect x="1008" y="146" width="90" height="24" rx="5" fill="#d97706"/>
+  <text x="1053.0" y="162.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">Buffer</text>
+  <rect x="1102" y="146" width="231" height="24" rx="5" fill="#059669"/>
+  <text x="1217.5" y="162.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">Testing on own machines</text>
+  <rect x="160" y="184" width="1175" height="34" fill="#fafafa" stroke="#e5e7eb"/>
+  <text x="20.0" y="205" font-size="12" font-weight="700" fill="#1d4ed8" text-anchor="start">Track A: core engine</text>
+  <rect x="160" y="222" width="1175" height="34" fill="#fafafa" stroke="#e5e7eb"/>
+  <text x="20.0" y="243" font-size="12" font-weight="700" fill="#7c3aed" text-anchor="start">Track B: models, formats</text>
+  <rect x="160" y="260" width="1175" height="34" fill="#fafafa" stroke="#e5e7eb"/>
+  <text x="20.0" y="281" font-size="12" font-weight="700" fill="#0e7490" text-anchor="start">Track C: API</text>
+  <rect x="160" y="298" width="1175" height="34" fill="#fafafa" stroke="#e5e7eb"/>
+  <text x="20.0" y="319" font-size="12" font-weight="700" fill="#be123c" text-anchor="start">Track D: multi-GPU</text>
+  <rect x="162" y="188" width="372" height="26" rx="5" fill="#1d4ed8"/>
+  <text x="348.0" y="205.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.1 base, CPU path, serving core</text>
+  <rect x="538" y="188" width="231" height="26" rx="5" fill="#1d4ed8"/>
+  <text x="653.5" y="205.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.1 GPU, test kit, gate</text>
+  <rect x="773" y="188" width="90" height="26" rx="5" fill="#1d4ed8"/>
+  <text x="818.0" y="205.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.2, FP8 KV</text>
+  <rect x="867" y="188" width="90" height="26" rx="5" fill="#1d4ed8"/>
+  <text x="912.0" y="205.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.4 speed</text>
+  <rect x="303" y="226" width="184" height="26" rx="5" fill="#7c3aed"/>
+  <text x="395.0" y="243.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.3 GGUF (CPU)</text>
+  <rect x="491" y="226" width="137" height="26" rx="5" fill="#7c3aed"/>
+  <text x="559.5" y="243.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.2 Mistral</text>
+  <rect x="632" y="226" width="184" height="26" rx="5" fill="#7c3aed"/>
+  <text x="724.0" y="243.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.3 INT4 loader, kernels</text>
+  <rect x="820" y="226" width="137" height="26" rx="5" fill="#7c3aed"/>
+  <text x="888.5" y="243.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.5 MoE</text>
+  <rect x="538" y="264" width="278" height="26" rx="5" fill="#0e7490"/>
+  <text x="677.0" y="281.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.6 schema, tools, Messages, Responses</text>
+  <rect x="820" y="264" width="90" height="26" rx="5" fill="#0e7490"/>
+  <text x="865.0" y="281.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.2 Docker</text>
+  <rect x="679" y="302" width="43" height="26" rx="5" fill="#be123c"/>
+  <text x="700.5" y="319.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">RFC</text>
+  <rect x="726" y="302" width="231" height="26" rx="5" fill="#be123c"/>
+  <text x="841.5" y="319.0" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">v0.5 split, TP=2, 2x T4</text>
+  <rect x="961" y="184" width="43" height="148" rx="5" fill="#374151"/>
+  <text x="982.5" y="218" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">F</text>
+  <text x="982.5" y="235" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">R</text>
+  <text x="982.5" y="252" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">E</text>
+  <text x="982.5" y="269" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">E</text>
+  <text x="982.5" y="286" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">Z</text>
+  <text x="982.5" y="303" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">E</text>
+  <text x="20.0" y="365" font-size="12" font-weight="700" fill="#1f2937" text-anchor="start">Version tags</text>
+  <path d="M747.5,337 l7,7 l-7,7 l-7,-7 z" fill="#f59e0b" stroke="#92400e"/>
+  <text x="747.5" y="366" font-size="11" font-weight="700" fill="#92400e" text-anchor="middle">v0.1.0</text>
+  <path d="M888.5,337 l7,7 l-7,7 l-7,-7 z" fill="#f59e0b" stroke="#92400e"/>
+  <text x="888.5" y="366" font-size="11" font-weight="700" fill="#92400e" text-anchor="middle">v0.2.0</text>
+  <path d="M935.5,337 l7,7 l-7,7 l-7,-7 z" fill="#f59e0b" stroke="#92400e"/>
+  <text x="935.5" y="366" font-size="11" font-weight="700" fill="#92400e" text-anchor="middle">v0.4.0</text>
+  <path d="M982.5,337 l7,7 l-7,7 l-7,-7 z" fill="#f59e0b" stroke="#92400e"/>
+  <text x="982.5" y="366" font-size="11" font-weight="700" fill="#92400e" text-anchor="middle">v0.6.0</text>
+  <path d="M888.5,373 l7,7 l-7,7 l-7,-7 z" fill="#f59e0b" stroke="#92400e"/>
+  <text x="888.5" y="402" font-size="11" font-weight="700" fill="#92400e" text-anchor="middle">v0.3.0</text>
+  <path d="M935.5,373 l7,7 l-7,7 l-7,-7 z" fill="#f59e0b" stroke="#92400e"/>
+  <text x="935.5" y="402" font-size="11" font-weight="700" fill="#92400e" text-anchor="middle">v0.5.0</text>
+  <text x="1100.0" y="352" font-size="11" font-weight="400" fill="#374151" text-anchor="start">Fixes ship as patch tags;</text>
+  <text x="1100.0" y="368" font-size="11" font-weight="400" fill="#374151" text-anchor="start">final set at go/no-go</text>
+  <text x="20.0" y="436" font-size="12" font-weight="700" fill="#1f2937" text-anchor="start">Checkpoints</text>
+  <circle cx="230.5" cy="424" r="6" fill="#111827"/>
+  <text x="230.5" y="446" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">CP0</text>
+  <circle cx="371.5" cy="424" r="6" fill="#111827"/>
+  <text x="371.5" y="446" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">CP1</text>
+  <circle cx="512.5" cy="424" r="6" fill="#111827"/>
+  <text x="512.5" y="446" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">CP2</text>
+  <circle cx="747.5" cy="424" r="6" fill="#111827"/>
+  <text x="747.5" y="446" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">CP3/4</text>
+  <circle cx="982.5" cy="424" r="6" fill="#111827"/>
+  <text x="982.5" y="446" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">CP5</text>
+  <circle cx="1311.5" cy="424" r="6" fill="#111827"/>
+  <text x="1311.5" y="446" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">Go/no-go</text>
+  <text x="20.0" y="486" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Machines: PC-1 RTX A4000 16 GB (main dev GPU), PC-2 RTX 3050 6 GB (small memory, fallback), laptop for CPU, Kaggle 2x T4 for multi-GPU. HIP compile-only; FP8 KV experimental on Ampere.</text>
+  <text x="20.0" y="506" font-size="12" font-weight="400" fill="#374151" text-anchor="start">Tags in order as each gate passes. Cut order if behind: v0.6 extras, v0.5 TP, v0.4 speed items, v0.3 FP8. Never cut v0.1 or correctness tests.</text>
+  <text x="20.0" y="526" font-size="12" font-weight="400" fill="#374151" text-anchor="start">A feature that misses its gate by 2026-12-17 ships experimental (off by default) or moves to v0.7+.</text>
 </svg>

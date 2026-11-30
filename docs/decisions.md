@@ -27,18 +27,18 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D12 | CUDA first, HIP-portable from day one | Accepted, pending owner review; amended by D23, D31 | [0007](adr/0007-gpu-backend-order-cuda-first-hip-portable.md) |
 | D13 | Platform scope: tiers | Accepted, pending owner review; amended by D23, D33 | [0008](adr/0008-platform-support-tiers.md) |
 | D14 | Architecture registry, Llama-layout first | Accepted, pending owner review; v0.1.0 scope set by D26 | [0009](adr/0009-model-architecture-registry-and-scope.md) |
-| D15 | Safetensors first, GGUF later | Accepted, pending owner review; GGUF after December (D26) | [0010](adr/0010-model-formats-safetensors-then-gguf.md) |
+| D15 | Safetensors first, GGUF later | Accepted, pending owner review; GGUF in v0.3.0, December (D37) | [0010](adr/0010-model-formats-safetensors-then-gguf.md) |
 | D16 | HTTP + JSON + SSE, OpenAI-compatible | Accepted, pending owner review | [0011](adr/0011-openai-compatible-http-api.md) |
 | D17 | Staged process model | Accepted, pending owner review; multi-device seams in ADR-0025 | [0012](adr/0012-staged-process-model.md) |
 | D18 | Flags + env + YAML configuration | Accepted, pending owner review | [0013](adr/0013-configuration-flags-env-yaml.md) |
-| D19 | Docker first, Kubernetes example later | Accepted, pending owner review; Docker is stretch for v0.1.0 (D26) | [0014](adr/0014-deployment-and-hosting.md) |
+| D19 | Docker first, Kubernetes example later | Accepted, pending owner review; Docker in v0.2.0, December (D37) | [0014](adr/0014-deployment-and-hosting.md) |
 | D20 | Benchmark against vLLM and llama.cpp | Accepted, pending owner review | [0021](adr/0021-testing-and-benchmarking-approach.md) |
 | D21 | Choices the research left open | Accepted, pending owner review | [0018](adr/0018-build-and-dependencies.md), [0019](adr/0019-observability-metrics-and-profiling-markers.md) |
 | D22 | Copy-on-write n>1, radix index, overlap, beam search | Accepted (2026-11-26); timing moved by D26 | [0016](adr/0016-paged-kv-cache-and-prefix-index.md), [0017](adr/0017-token-budget-step-scheduler.md) |
 | D23 | Generality first | Accepted (owner direction) | [0023](adr/0023-generality-first.md) |
 | D24 | Name and positioning | Accepted (owner direction) | [0002](adr/0002-project-name-ulie.md) |
 | D25 | Phase 0 closed; doc freeze | Accepted (owner direction) | - |
-| D26 | Schedule and scope for December 2026 (v0.1.0) | Accepted (owner direction) | - |
+| D26 | Schedule and scope for December 2026 (v0.1.0) | Accepted (owner direction); scope amended by D37 | - |
 | D27 | Test oracles | Accepted (owner direction) | [0021](adr/0021-testing-and-benchmarking-approach.md) (amended) |
 | D28 | Engine loop shape | Accepted (owner direction) | [0017](adr/0017-token-budget-step-scheduler.md) (amended) |
 | D29 | Graph-safe forward | Accepted (owner direction) | - |
@@ -48,6 +48,8 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D33 | Portable test kit and compatibility matrix | Accepted (owner direction) | [0024](adr/0024-portable-test-kit-and-compatibility-matrix.md) |
 | D34 | Project basics and governance from day one | Accepted (owner direction) | - |
 | D35 | Design-change process: RFCs, then ADRs | Accepted (owner direction) | [0001](adr/0001-record-architecture-decisions.md) |
+| D36 | Workflow: task branches kept, Santhosh merges, CI only when it matters | Accepted (owner direction) | [0021](adr/0021-testing-and-benchmarking-approach.md) |
+| D37 | Scope: v0.1 to v0.6 by 2026-12-24 with parallel tracks | Accepted (owner direction); amends D26 | - |
 | OPEN-1 | AI-assistance disclosure in commits | Open; default applies | - |
 | OPEN-2 | When to make the repo public | Open; default applies | - |
 
@@ -211,7 +213,7 @@ owner to confirm at review which Should of equal size moves to v1.x, or that non
 ---
 
 ## Decisions for the build phase (30 Nov 2026)
-**Status of D23-D35:** Accepted (owner direction), owner Santhosh, 2026-11-30, unless marked open.
+**Status of D23-D37:** Accepted (owner direction), owner Santhosh, 2026-11-30, unless marked open.
 Evidence: [research/improvements.md](research/improvements.md). That note used draft numbers
 (its D23-D33); the final numbers here differ:
 
@@ -297,6 +299,8 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
   Never cut correctness tests.
 - **Roadmap:** M1-M5 becomes the long-term roadmap after December. D22's M3/M4 items keep their
   content; their timing follows this entry. Plan: [plan/README.md](plan/README.md).
+- **Amended by D37 (30 Nov 2026):** the dates stand, but the stretch list and v0.2 to v0.6 are
+  now built in December, and the slip rule is replaced by D37's cut order.
 
 ## D27. Test oracles (30 Nov 2026)
 - **Locked goldens:** golden fixtures and tolerance tables are changed only by Santhosh
@@ -379,6 +383,56 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
   as a Dxx here and, for architecture, as a new ADR or a dated ADR amendment.
 - **Why:** proven by Rust RFCs, Kubernetes KEPs and PyTorch RFCs, reduced to one maintainer.
 - **Process:** [rfcs/README.md](rfcs/README.md); template [rfcs/0000-template.md](rfcs/0000-template.md).
+
+## D36. Workflow: task branches kept, Santhosh merges, CI only when it matters (30 Nov 2026)
+- **Decision:**
+  - One branch per task from `main` (`feat/T07-...`, `fix/...`); nobody pushes to `main`.
+  - AI agents ask before every commit and push. Santhosh merges every pull request, creates
+    every tag, and merged branches are kept, never deleted.
+  - Every commit passes the local checks (format, build, tests).
+  - CI runs only at checkpoints, on pull requests labelled `run-ci` (build, CI, backends,
+    kernels), on release tags, or when Santhosh starts it. It does not run on every push.
+  - Commit messages carry `Task:` and `Verified:` lines and `Signed-off-by`. They carry no
+    `Introduced-by:` line and no AI attribution line. Where a person is named, it is Santhosh.
+- **Why:** private-repo CI minutes are limited (Windows 2x, macOS 10x). Local checks cover the
+  normal case. Kept branches record each task.
+- **Supersedes:** "CI on every push" wherever it appears in the PRD, nfr.md or ADR-0021.
+- **Process:** [developer-guide/workflow.md](developer-guide/workflow.md).
+
+## D37. Scope: v0.1 to v0.6 by 2026-12-24 with parallel tracks (30 Nov 2026)
+- **Status:** Accepted (owner direction), owner Santhosh, 2026-11-30.
+- **Decision:** everything in v0.2, v0.3, v0.4, v0.5 and v0.6 of the roadmap is pulled into the
+  December cycle. The dates do not change: development 2026-11-30 to 2026-12-17, buffer
+  2026-12-18..19, testing 2026-12-20..24 on Santhosh's machines, go/no-go 2026-12-24.
+- **Parallel tracks**, each task on its own branch ([workflow.md](developer-guide/workflow.md)):
+
+| Track | Content | Starts |
+|---|---|---|
+| A, core engine (critical path) | v0.1 core, then v0.2 serving items, then v0.4 speed | Day 1 |
+| B, models and formats | GGUF, sliding window and Mistral, INT4, MoE | ~Day 4, after the loader and registry |
+| C, API | Structured outputs, tool calls, Anthropic Messages, Responses subset, Docker | ~Day 9, after the basic server (T17) |
+| D, multi-GPU | Layer split, TP=2 communicator, Kaggle 2x T4 runs | ~Day 12, after the GPU backend |
+
+- **Tags:** Santhosh tags each version in order (v0.1.0, v0.2.0 ... v0.6.0) as soon as its gate
+  passes. Contents and gates: [plan/scope.md](plan/scope.md).
+- **Hardware:** PC-1 RTX A4000 16 GB (sm_86) is the main development GPU; PC-2 RTX 3050 6 GB
+  (sm_86) is the small-memory and fallback card; the laptop does CPU work. The two GPUs are in
+  different PCs, so multi-GPU runs on the free Kaggle 2x T4; multi-node is Won't. No AMD card:
+  HIP stays compile-only, plus an optional short rented run. Ampere has no FP8 math: FP8 KV is
+  built behind capability detection and stays experimental unless a rented Ada or Hopper run
+  validates it. Rentals only with Santhosh's approval.
+- **RFCs first** ([D35](#d35-design-change-process-rfcs-then-adrs-30-nov-2026)) for FlashInfer,
+  Marlin-style kernels, the grammar engine and the multi-GPU communicator.
+- **Cut order if behind:** v0.6 extras (Responses, Anthropic) -> v0.5 TP -> v0.4 speed items (own
+  FlashAttention-style prefill, radix, overlap) -> v0.3 FP8. Never cut correctness tests or v0.1.
+  A feature that misses its gate by 2026-12-17 ships experimental (off by default) or moves to
+  v0.7+.
+- **Honest note:** this roughly triples December's scope; the risk is very high. Parallel AI
+  agents and locked goldens ([D27](#d27-test-oracles-30-nov-2026)) make it possible. Santhosh's
+  review time and GPU time (two GPUs, two GPU runs at once) are the bottlenecks.
+- **Why:** the owner wants the roadmap through v0.6 inside the December cycle.
+- **Amends:** D26 (scope, stretch list and slip rule; the dates stand). Also moves INT4 from "after
+  December" to v0.3.0; it stays a v1.0 Must (D32). Plan: [plan/README.md](plan/README.md).
 
 ## OPEN-1. AI-assistance disclosure in commits (open; default applies)
 - **Question:** should commits say when an AI tool helped write them (for example an

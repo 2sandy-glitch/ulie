@@ -58,6 +58,12 @@
 | One client, pinned | `environment.json` records client name and version; reviewed per result | Phase 2 |
 | D20 set run | vLLM + llama.cpp results in `results/<version>/` at each perf milestone | Phase 2 |
 
+## Amendment 2026-11-30 (D36): when CI runs
+CI no longer runs on every push. Every commit passes the local checks (format, build, tests). CI
+runs at checkpoints, on pull requests labelled `run-ci`, on release tags, or when Santhosh starts it.
+Windows and macOS CPU builds run only at checkpoints and releases. Details:
+[workflow.md](../developer-guide/workflow.md).
+
 ## Amendment 2026-11-30 (D27, D33): test oracles and the portable test kit
 **Status:** Accepted (owner direction), Santhosh, 2026-11-30. Evidence:
 [improvements §3 item 4](../research/improvements.md). Context: AI coding agents write most of

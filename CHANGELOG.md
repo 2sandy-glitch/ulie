@@ -13,7 +13,7 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - Project base structure (2026-11-30): governance, contribution, security and support files; GitHub
   issue forms, PR template, CODEOWNERS, labels and Dependabot config; documentation split by audience
   (getting started, user guide, developer guide, design, RFCs, plan, testing); planned source tree.
-- Phase 0 research, PRD, NFRs, decisions D1-D35 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
+- Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
 Planned first release: [0.1.0] - target 2026-12-24 (go/no-go). See docs/plan/scope.md.

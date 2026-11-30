@@ -58,7 +58,7 @@ void launch_sample(const TensorView logits, const StateRows& rows,
 
 ## Not in v0.1.0
 
-min-p, repetition and frequency penalties, logprobs and n>1 (stretch), sort-free top-p on GPU,
+min-p, repetition and frequency penalties, logprobs and n>1 (v0.2), sort-free top-p on GPU,
 grammar masks.
 
 ## Decisions

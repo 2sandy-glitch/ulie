@@ -1,8 +1,8 @@
 # Status
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
-Where each module stands. Updated at the end of every development day (2026-11-30 to 2026-12-17), then daily during buffer and testing. Tasks: [tasks.md](tasks.md). Dates: [timeline.md](timeline.md).
+Where each module stands. Updated at the end of every development day (2026-11-30 to 2026-12-17), then daily during buffer and testing. Tasks: [tasks.md](tasks.md). Dates and tracks: [timeline.md](timeline.md). Scope and gates: [scope.md](scope.md).
 
 **Status values:** not started · in progress · done (done-check passes in CI) · blocked (reason in notes) · moved (to a later release, reason in the cut log)
 
@@ -10,24 +10,26 @@ Where each module stands. Updated at the end of every development day (2026-11-3
 
 | Module | Design | Tasks | Status | Updated | Notes |
 |---|---|---|---|---|---|
-| Build and CI | [developer-guide/building.md](../developer-guide/building.md) | T01, T02, T05, T26 | not started | 2026-11-30 | |
+| Build and CI | [developer-guide/building.md](../developer-guide/building.md) | T01, T02, T05, T26, ST5 | not started | 2026-11-30 | |
 | core | [modules/core.md](../design/modules/core.md) | T03, T04 | not started | 2026-11-30 | |
-| loader | [modules/loader.md](../design/modules/loader.md) | T07 | not started | 2026-11-30 | |
-| models | [modules/models.md](../design/modules/models.md) | T08, T11 | not started | 2026-11-30 | |
-| tokenizer | [modules/tokenizer.md](../design/modules/tokenizer.md) | T09 | not started | 2026-11-30 | |
-| ops-registry | [modules/ops-registry.md](../design/modules/ops-registry.md) | T19, T27 | not started | 2026-11-30 | |
-| backend-cpu | [modules/backend-cpu.md](../design/modules/backend-cpu.md) | T10, T14 | not started | 2026-11-30 | |
-| backend-cuda-hip | [modules/backend-cuda-hip.md](../design/modules/backend-cuda-hip.md) | T20, T21, T25 | not started | 2026-11-30 | |
-| kernels | [modules/kernels.md](../design/modules/kernels.md) | T22, T23, T24 | not started | 2026-11-30 | |
-| kv-cache | [modules/kv-cache.md](../design/modules/kv-cache.md) | T12, T31 | not started | 2026-11-30 | |
-| scheduler | [modules/scheduler.md](../design/modules/scheduler.md) | T13, T30 | not started | 2026-11-30 | |
-| engine-loop | [modules/engine-loop.md](../design/modules/engine-loop.md) | T15 | not started | 2026-11-30 | |
-| sampler | [modules/sampler.md](../design/modules/sampler.md) | T16, T24 | not started | 2026-11-30 | |
-| server-api | [modules/server-api.md](../design/modules/server-api.md) | T17, T33 | not started | 2026-11-30 | |
+| loader | [modules/loader.md](../design/modules/loader.md) | T07, T41-T44, T46 | not started | 2026-11-30 | |
+| models | [modules/models.md](../design/modules/models.md) | T08, T11, ST6, T39, T49, T61, T63 | not started | 2026-11-30 | |
+| tokenizer | [modules/tokenizer.md](../design/modules/tokenizer.md) | T09, T66 | not started | 2026-11-30 | |
+| ops-registry | [modules/ops-registry.md](../design/modules/ops-registry.md) | T19, T27, T48, T53 | not started | 2026-11-30 | |
+| backend-cpu | [modules/backend-cpu.md](../design/modules/backend-cpu.md) | T10, T14, T37, T42, T43, T47 | not started | 2026-11-30 | |
+| backend-cuda-hip | [modules/backend-cuda-hip.md](../design/modules/backend-cuda-hip.md) | T20, T21, T25, T53, T58, T59 | not started | 2026-11-30 | |
+| kernels | [modules/kernels.md](../design/modules/kernels.md) | T22, T23, T24, T38, T47, T48, T54, T60, T62 | not started | 2026-11-30 | |
+| kv-cache | [modules/kv-cache.md](../design/modules/kv-cache.md) | T12, T31, ST2, ST3, T51, T56 | not started | 2026-11-30 | |
+| scheduler | [modules/scheduler.md](../design/modules/scheduler.md) | T13, T30, T40, T55 | not started | 2026-11-30 | |
+| engine-loop | [modules/engine-loop.md](../design/modules/engine-loop.md) | T15, ST1, T55 | not started | 2026-11-30 | |
+| sampler | [modules/sampler.md](../design/modules/sampler.md) | T16, T24, ST4, T65 | not started | 2026-11-30 | |
+| server-api | [modules/server-api.md](../design/modules/server-api.md) | T17, T33, ST3, ST4, T40, T65-T68 | not started | 2026-11-30 | |
 | observability | [modules/observability.md](../design/modules/observability.md) | T18 | not started | 2026-11-30 | |
-| test-kit | [modules/test-kit.md](../design/modules/test-kit.md) | T28, T29 | not started | 2026-11-30 | |
+| test-kit | [modules/test-kit.md](../design/modules/test-kit.md) | T28, T29, T50 | not started | 2026-11-30 | |
 | Tests (golden, twin, fuzz, invariance) | [developer-guide/testing.md](../developer-guide/testing.md) | T06, T32, T33 | not started | 2026-11-30 | |
 | User docs | [docs/README.md](../README.md) | T35 | not started | 2026-11-30 | Project base docs written 2026-11-30 |
+| Multi-GPU (layer split, TP=2) | [ADR-0025](../adr/0025-multi-device-process-model.md) | T57-T60 | not started | 2026-11-30 | Runs on Kaggle 2x T4 |
+| RFCs for new third-party code | [rfcs/README.md](../rfcs/README.md) | T45, T52, T57, T64 | not started | 2026-11-30 | Marlin-style INT4, FlashInfer, communicator, grammar engine |
 
 ## 2. Checkpoints
 
@@ -37,22 +39,85 @@ Where each module stands. Updated at the end of every development day (2026-11-3
 | CP1 First CPU token | 2026-12-04 | not started | | |
 | CP2 Serving core on CPU | 2026-12-07 | not started | | |
 | CP3 CUDA and HIP backends | 2026-12-12 | not started | | |
-| CP4 Test kit and hardening | 2026-12-15 | not started | | |
+| CP4 Test kit and hardening | 2026-12-12 | not started | | Moved from 2026-12-15 by D37 |
 | CP5 Feature freeze | 2026-12-17 | not started | | |
 | Go/no-go | 2026-12-24 | not started | | |
 
-## 3. Cut log
+## 3. Versions
 
-Every scope cut under the [slip rule](timeline.md#5-slip-rule): date, item, moved to, reason.
+Gates: [scope.md §4](scope.md#4-versions). Santhosh tags each version in order once its gate passes.
+
+| Version | Theme | Tracks | Gate task | Target | Status | Tagged on | Notes |
+|---|---|---|---|---|---|---|---|
+| v0.1.0 | First release | A | T34 | 2026-12-11..12 | not started | | |
+| v0.2.0 | Serving basics | A, B, C | T69 | 2026-12-14..15 | not started | | |
+| v0.3.0 | Big models on small cards | B, A | T70 | 2026-12-14 | not started | | FP8 KV experimental on Ampere |
+| v0.4.0 | Speed | A | T71 | 2026-12-16 | not started | | |
+| v0.5.0 | More models and GPUs | B, D | T72 | 2026-12-16 | not started | | Multi-GPU on Kaggle 2x T4 |
+| v0.6.0 | API breadth | C | T73 | 2026-12-14 | not started | | |
+
+## 4. Tasks for v0.2.0 to v0.6.0
+
+T01-T36 are tracked through the module table above. Details of every task: [tasks.md](tasks.md).
+
+| Task | Title | Version | Track | Target day | Status | Notes |
+|---|---|---|---|---|---|---|
+| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | not started | |
+| ST6 | Mistral through the Llama-layout builder | v0.2 | B | 9 | not started | Was stretch |
+| T38 | Sliding window in GPU kernels | v0.2 | B | 12 | not started | |
+| T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | not started | |
+| ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | not started | Was stretch |
+| ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
+| ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | not started | Was stretch |
+| ST4 | logprobs | v0.2 | A | 14 | not started | Was stretch |
+| T40 | Admission control | v0.2 | A | 15 | not started | |
+| ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | not started | Was stretch |
+| T41 | GGUF reader | v0.3 | B | 4 | not started | |
+| T42 | GGUF dequant F32, F16, BF16, Q8_0 | v0.3 | B | 5 | not started | |
+| T43 | GGUF K-quants Q4_K, Q5_K, Q6_K | v0.3 | B | 6 | not started | |
+| T44 | GGUF model load and Q4_K_M vs llama.cpp | v0.3 | B | 7 | not started | |
+| T45 | RFC: Marlin-style INT4 GEMM | v0.3 | B | 10 | not started | |
+| T46 | INT4 loader: GPTQ and AWQ | v0.3 | B | 11 | not started | |
+| T47 | INT4 dequant GEMV | v0.3 | B | 12 | not started | |
+| T48 | Marlin-style INT4 GEMM | v0.3 | B | 14 | not started | |
+| T49 | INT4 end to end on the A4000 and the 3050 | v0.3 | B | 14 | not started | |
+| T50 | Quality report vs FP16 | v0.3 | B | 15 | not started | |
+| T51 | FP8 KV cache (experimental) | v0.3 | A | 15 | not started | |
+| T52 | RFC: FlashInfer fast path | v0.4 | A | 13 | not started | |
+| T53 | FlashInfer fast path | v0.4 | A | 15 | not started | |
+| T54 | Own FlashAttention-style prefill | v0.4 | A | 16 | not started | |
+| T55 | Overlap scheduling at depth 2 | v0.4 | A | 16 | not started | |
+| T56 | Radix prefix index | v0.4 | A | 17 | not started | |
+| T57 | RFC: multi-GPU communicator | v0.5 | D | 12 | not started | |
+| T58 | Layer split across GPUs | v0.5 | D | 14 | not started | |
+| T59 | TP=2 communicator | v0.5 | D | 14 | not started | |
+| T60 | TP=2 sharded attention and MLP | v0.5 | D | 16 | not started | |
+| T61 | MoE naive expert path | v0.5 | B | 15 | not started | |
+| T62 | MoE grouped GEMM | v0.5 | B | 16 | not started | |
+| T63 | MoE real-weight proof | v0.5 | B | 17 | not started | |
+| T64 | RFC: grammar engine | v0.6 | C | 9 | not started | |
+| T65 | Structured outputs (JSON schema) | v0.6 | C | 11 | not started | |
+| T66 | Tool calls, Qwen/Hermes style | v0.6 | C | 12 | not started | |
+| T67 | Anthropic Messages API | v0.6 | C | 13 | not started | |
+| T68 | Responses API subset | v0.6 | C | 14 | not started | |
+| T69 | v0.2.0 gate | v0.2 | A | 15-16 | not started | |
+| T70 | v0.3.0 gate | v0.3 | B | 15 | not started | |
+| T71 | v0.4.0 gate | v0.4 | A | 17 | not started | |
+| T72 | v0.5.0 gate | v0.5 | D | 17 | not started | |
+| T73 | v0.6.0 gate | v0.6 | C | 15 | not started | |
+
+## 5. Cut log
+
+Every scope cut under the [slip rule](timeline.md#7-slip-rule): date, item, moved to (experimental or v0.7+), reason.
 
 | Date | Item | Moved to | Reason |
 |---|---|---|---|
 | - | none yet | - | - |
 
-## 4. Daily log
+## 6. Daily log
 
 One line per day: what passed, what did not, what is next.
 
 | Date | Done | Not done | Next |
 |---|---|---|---|
-| 2026-11-30 | Project base docs, plan and decisions D23-D35 | Engine code not started | T01 CMake presets and CI skeleton |
+| 2026-11-30 | Project base docs, plan and decisions D23-D37 (D37: v0.1-v0.6 in December, four tracks) | Engine code not started | T01 CMake presets and CI skeleton |

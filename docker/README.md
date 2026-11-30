@@ -1,6 +1,6 @@
 # docker/
 
-**Owner:** Santhosh · **Status:** planned (stretch for v0.1.0) · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** planned (v0.2, December) · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 Container images for ULIE: one Dockerfile per variant.
 
@@ -13,4 +13,4 @@ Container images for ULIE: one Dockerfile per variant.
 Rules: multi-stage builds, non-root user, no model weights inside the image (mount them
 read-only), base images pinned by digest, health and readiness probes on `/health` and `/ready`.
 
-Plan: stretch item in [scope.md](../docs/plan/scope.md); after December if days slip.
+Plan: part of v0.2 in [scope.md](../docs/plan/scope.md) (D37).

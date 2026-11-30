@@ -2,7 +2,7 @@
 
 **One readable C++ engine for LLM serving on NVIDIA, AMD and CPU, with honest numbers.**
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 ![ULIE architecture v2](docs/images/ulie-architecture-v2.svg)
 
@@ -27,10 +27,11 @@ Python at run time.
 |---|---|---|
 | Phase 0: research, decisions, PRD | From 2026-11-23 | Done; closed 2026-11-30 ([D25](docs/decisions.md)) |
 | Project base: docs, governance, process, source tree plan | 2026-11-30 | Done |
-| Development | 2026-11-30 (Mon) to 2026-12-17 (Thu), 18 days | In progress; no engine code yet |
+| Development of v0.1.0 to v0.6.0, four parallel tracks | 2026-11-30 (Mon) to 2026-12-17 (Thu), 18 days | In progress; no engine code yet |
 | Buffer | 2026-12-18 to 2026-12-19 | Planned |
 | Testing on the owner's hardware and OS matrix | 2026-12-20 to 2026-12-24 | Planned |
-| v0.1.0 go/no-go | 2026-12-24 | Planned |
+| Version tags v0.1.0 to v0.6.0, in order as gates pass | 2026-12-11 to 2026-12-17 | Planned |
+| Go/no-go | 2026-12-24 | Planned |
 
 Daily progress: [docs/plan/status.md](docs/plan/status.md). Dated plan: [docs/plan/timeline.md](docs/plan/timeline.md).
 
@@ -44,26 +45,27 @@ Daily progress: [docs/plan/status.md](docs/plan/status.md). Dated plan: [docs/pl
 | OS | Linux, Windows, macOS |
 
 Every cell starts as "untested". The owner fills it from `ulie doctor`, `ulie selftest` and
-`ulie bench` results: [compatibility matrix](docs/testing/compatibility-matrix.md). The Kaggle T4
-is only the cheap development GPU.
+`ulie bench` results: [compatibility matrix](docs/testing/compatibility-matrix.md). Development
+GPUs are an RTX A4000 16 GB (main) and an RTX 3050 6 GB; multi-GPU tests run on Kaggle 2x T4. None
+of them is the target.
 
-## v0.1.0 in short
+## December releases in short
 
-Full list: [docs/plan/scope.md](docs/plan/scope.md).
+Full lists and gates: [docs/plan/scope.md](docs/plan/scope.md) ([D37](docs/decisions.md)).
 
-- **Must (by 2026-12-17):** CMake presets and CI on three OSes; core; safetensors loader;
-  Llama-layout models (Qwen3, Qwen2.5, Llama 3); tokenizer and chat template; CPU backend with
-  Qwen3-0.6B greedy output exactly matching Hugging Face; run-time device detection; CUDA and HIP
-  backends with own kernels and a fallback chain; paged KV, continuous batching, chunked prefill,
-  preemption and prefix cache; OpenAI API with SSE plus health, ready and metrics; the test kit;
-  golden and kernel-vs-CPU-twin tests.
-- **Stretch:** CUDA/HIP graphs for decode, int8 KV, n>1 with copy-on-write, logprobs, Docker
-  images, Mistral.
-- **After December:** INT4 weight-only (a v1.0 Must), GGUF, MoE, faster attention, FP8 KV,
-  multi-GPU and more: [docs/plan/roadmap.md](docs/plan/roadmap.md).
+| Version | Must | Gate |
+|---|---|---|
+| v0.1.0 | CMake and CI on three OSes; core; safetensors loader; Llama-layout models (Qwen3, Qwen2.5, Llama 3); tokenizer; CPU backend; run-time device detection; CUDA and HIP backends with own kernels and a fallback chain; paged KV, continuous batching, chunked prefill, preemption, prefix cache; OpenAI API with SSE; test kit | All Must done-checks on CPU and the A4000 |
+| v0.2.0 | Decode graphs, int8 KV, `n` > 1, logprobs, admission control, Mistral, Docker images | Invariance on/off; Mistral-7B matches HF |
+| v0.3.0 | INT4 weight-only, GGUF reader, FP8 KV (experimental) | Qwen3-14B INT4 on 16 GB; 4B-8B INT4 on 6 GB; quality report; GGUF matches llama.cpp |
+| v0.4.0 | FlashInfer, own FlashAttention-style prefill, overlap scheduling, radix index | Before/after A/B tables |
+| v0.5.0 | MoE, layer split, TP=2 | MoE golden; TP=2 and layer split on 2x T4 |
+| v0.6.0 | Structured outputs, tool calls, Anthropic Messages, Responses subset | Official SDK tests on CPU and GPU |
 
-18 days is aggressive. Slip rule: cut stretch first, then move chunked prefill and prefix cache to
-v0.2. Correctness tests are never cut.
+This roughly triples the earlier December scope; the risk is very high. Cut order if behind: v0.6
+extras, then v0.5 TP, then v0.4 speed items, then v0.3 FP8. v0.1.0 and correctness tests are never
+cut; a late feature ships experimental (off by default) or moves to v0.7+. After December:
+[docs/plan/roadmap.md](docs/plan/roadmap.md).
 
 ## Documentation
 
@@ -76,7 +78,7 @@ Start at the [documentation home](docs/README.md).
 | Contributors | [Developer guide](docs/developer-guide/README.md): building, coding standards, testing, test kit |
 | Design | [Architecture v2](docs/design/README.md) and one page per module |
 | Plan | [docs/plan/](docs/plan/README.md): timeline, scope, tasks, status, roadmap |
-| Decisions | [decisions.md](docs/decisions.md) (D1-D35), [ADRs](docs/adr/README.md), [RFCs](docs/rfcs/README.md) |
+| Decisions | [decisions.md](docs/decisions.md) (D1-D37), [ADRs](docs/adr/README.md), [RFCs](docs/rfcs/README.md) |
 | Reference | [PRD](docs/prd/README.md), [NFRs](docs/nfr.md), [risks](docs/risks.md), [research](docs/research/README.md), [spikes](docs/spikes/README.md), [design history](docs/design-history/README.md) |
 
 ## Contributing and project policies

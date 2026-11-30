@@ -10,7 +10,7 @@ introduction, read [getting-started/overview.md](../getting-started/overview.md)
 | Field | Value |
 |---|---|
 | Replaces | [design-history/architecture.md](../design-history/architecture.md) (v1.0, 2026-11-24, 878 lines). Kept for history; this page wins where they differ |
-| Built from | Decisions D1-D35 in [decisions.md](../decisions.md), [ADR-0001 to ADR-0025](../adr/README.md), evidence in [research/improvements.md](../research/improvements.md), spikes [S1-S3](../spikes/README.md) |
+| Built from | Decisions D1-D37 in [decisions.md](../decisions.md), [ADR-0001 to ADR-0025](../adr/README.md), evidence in [research/improvements.md](../research/improvements.md), spikes [S1-S3](../spikes/README.md) |
 | Scope | v0.1.0 in detail. Later items appear only as seams (an interface that exists now, filled later) |
 | How it changes | An interface change, a new dependency or a changed decision needs an [RFC](../rfcs/README.md) first; the outcome is recorded as an ADR, then this page is updated (D35) |
 | Release plan | [plan/scope.md](../plan/scope.md) (what ships), [plan/timeline.md](../plan/timeline.md) (dates) |
@@ -172,7 +172,7 @@ not a rewrite, December code follows these rules:
 
 ### 5.3 Graph-safe forward (D29)
 
-CUDA/HIP graphs are stretch in December, but the forward is written so they can be added without
+CUDA/HIP graphs come in v0.2 (December, D37), but the forward is written so they can be added without
 changing kernel contracts.
 
 - **Fixed-address inputs.** Token ids, positions, `idx_mapping`, page-table arrays and sizes live in
@@ -409,7 +409,7 @@ The machine-level kit: [developer-guide/test-kit.md](../developer-guide/test-kit
 
 | Item | Seam | Target |
 |---|---|---|
-| CUDA/HIP graphs, int8 KV, n>1 with copy-on-write, logprobs | graph-safe forward; ref counts in the pool | stretch |
+| CUDA/HIP graphs, int8 KV, n>1 with copy-on-write, logprobs | graph-safe forward; ref counts in the pool | v0.2 |
 | Overlap scheduling at depth 2 | depth knob, placeholders, state rows | v0.2+ |
 | INT4 weight-only, GGUF, MoE | ops registry entries; `WeightSource`; per-layer cache spec | v0.2+ (INT4 is a v1.0 Must, D32) |
 | FlashInfer fast path, own FlashAttention-style prefill | rank-1 entries in the fallback chain | v0.2+ |

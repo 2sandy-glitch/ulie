@@ -70,7 +70,7 @@ class ModelRunner {
 
 ## Not in v0.1.0
 
-Depth 2 (overlap), CUDA/HIP graphs (stretch), worker process mode, watchdog.
+Depth 2 (overlap), CUDA/HIP graphs (v0.2), worker process mode, watchdog.
 
 ## Decisions
 

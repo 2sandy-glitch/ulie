@@ -10,6 +10,7 @@ For people who build, test or change ULIE, including AI coding agents. Start wit
 
 | # | Page | Read it when |
 |---|---|---|
+| 0 | [workflow.md](workflow.md) | Before any change: branches, commits, CI, who does what |
 | 1 | [repository-layout.md](repository-layout.md) | Before touching anything: where code goes |
 | 2 | [building.md](building.md) | Setting up a machine |
 | 3 | [coding-standards.md](coding-standards.md) | Before the first change |

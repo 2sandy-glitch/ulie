@@ -1,61 +1,86 @@
 # Models
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
-> **Planned for v0.1.0.** "Supported" will mean: greedy output checked against Hugging Face
+> **Planned for v0.1.0 to v0.6.0.** "Supported" will mean: greedy output checked against Hugging Face
 > `transformers` with locked golden tests ([testing](../developer-guide/testing.md)). Until a row
-> says "verified", treat it as planned.
+> says "verified", treat it as planned. Version contents: [plan/scope.md](../plan/scope.md).
+
+## What ULIE runs
+
+Decoder-only text LLMs: text in, text out. ULIE does not run image, speech or embedding models,
+and it does not train or fine-tune models.
 
 ## 1. Model size
 
 ULIE runs any model that fits in the memory you have (D32). Before loading, it prints the memory
 it needs for weights, KV cache and workspace. If the model does not fit, it stops and suggests fixes.
-In v0.1.0 weights are FP32/FP16/BF16, so large models need large memory. INT4 weight-only models
-(for example 32B or 70B on 24/48 GB cards) are a v1.0 Must, after December.
+v0.1 and v0.2 load FP32/FP16/BF16 weights, so large models need large memory. INT4 weight-only
+models (GPTQ, AWQ, GGUF Q4_K) arrive in v0.3. Larger MoE models can keep some experts on the CPU
+(v0.5).
 
 ## 2. Format
 
-| Format | v0.1.0 | Notes |
+| Format | Version | Notes |
 |---|---|---|
-| Hugging Face safetensors (single file or sharded with index) | Must | Memory-mapped. Every tensor name, shape and dtype is checked; unknown or missing tensors are errors |
-| `config.json`, `generation_config.json` | Must | Normalised into one internal config |
-| `tokenizer.json`, chat template from `tokenizer_config.json` | Must | Through the Hugging Face tokenizers library (Rust C shim) |
-| GGUF | No | After v0.1.0 |
-| Pre-quantized checkpoints (GPTQ, AWQ) | No | After v0.1.0 (INT4 is a v1.0 Must) |
+| Hugging Face safetensors (single file or sharded with index) | v0.1 | Memory-mapped. Every tensor name, shape and dtype is checked; unknown or missing tensors are errors |
+| `config.json`, `generation_config.json` | v0.1 | Normalised into one internal config |
+| `tokenizer.json`, chat template from `tokenizer_config.json` | v0.1 | Through the Hugging Face tokenizers library (Rust C shim) |
+| Pre-quantized INT4 checkpoints (GPTQ, AWQ) | v0.3 | Weight-only INT4 |
+| GGUF | v0.3 | Tensor types F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K |
 
 ## 3. Architectures
 
-The v0.1.0 family is the Llama layout: RMSNorm, RoPE, grouped-query attention, SiLU-gated MLP.
-
-| Family | Example checkpoints | v0.1.0 | Status |
+| Family | Example checkpoints | Version | Note |
 |---|---|---|---|
-| Qwen3 (dense) | Qwen3-0.6B (reference model), larger Qwen3 dense models | Must | Planned |
-| Qwen2.5 | Qwen2.5-0.5B-Instruct and larger | Must | Planned |
-| Llama 3 / 3.1 / 3.2 | Llama-3.2-1B-Instruct and larger | Must | Planned |
-| Mistral | Mistral-7B-Instruct | Stretch | Planned |
-| MoE (Qwen3-MoE, Mixtral) | n/a | No | After v0.1.0 |
-| Others | n/a | No | Ask with the "model request" issue form |
+| Qwen3 (dense) | Qwen3-0.6B (reference model), larger Qwen3 dense models | v0.1 | Llama layout |
+| Qwen2.5 | Qwen2.5-0.5B-Instruct and larger | v0.1 | Llama layout |
+| Llama 3 / 3.1 / 3.2 | Llama-3.2-1B-Instruct and larger | v0.1 | Llama layout |
+| Mistral | Mistral-7B-Instruct | v0.2 | Sliding-window attention |
+| SmolLM | SmolLM2 checkpoints | Easy add | Same layout; added through the registry |
+| MoE: Qwen3-MoE, Mixtral, OLMoE, Qwen1.5-MoE | OLMoE-1B-7B or Qwen1.5-MoE-A2.7B (small proof) | v0.5 | Larger ones with CPU-expert offload or a rented GPU |
+| Gemma, Phi | n/a | Not planned yet | Small differences; can be added through the registry on request |
+| DeepSeek V3 (MLA + MoE) | n/a | After v1.0 | Needs MLA |
+| Qwen3.5 (hybrid linear attention) | n/a | v1.x | Needs linear attention |
+| Mamba, RWKV, T5/BART, encoder-only, image and speech models | n/a | Not planned | Outside "What ULIE runs" |
 
-Gated checkpoints (such as Llama) need you to accept the licence on Hugging Face first. ULIE never
-downloads models itself in v0.1.0.
+Other requests: use the "model request" issue form. Gated checkpoints (such as Llama) need you to
+accept the licence on Hugging Face first. ULIE never downloads models itself.
 
-## 4. Dtypes per device
+## 4. Attention and building blocks
+
+| Block | Version |
+|---|---|
+| Multi-head attention (MHA), grouped-query (GQA), multi-query (MQA) | v0.1 |
+| RoPE | v0.1 |
+| Paged attention (paged KV cache) | v0.1 |
+| RMSNorm | v0.1 |
+| SiLU / SwiGLU MLP | v0.1 |
+| Sliding-window attention | v0.2 |
+| MoE routing | v0.5 |
+| Multi-head latent attention (MLA) | After v1.0 |
+| Linear and hybrid attention | v1.x |
+
+## 5. Dtypes per device
 
 | Device feature | What ULIE does |
 |---|---|
 | BF16 model on a device without BF16 | Refuses with a clear message unless `--dtype fp16` or `auto` is set; never converts silently |
 | FP16 overflow risk on some models | Listed per model in this page once tested |
+| FP8 KV cache on a GPU without FP8 math (such as Ampere) | Experimental in v0.3 |
 | CPU | FP32 compute; FP16/BF16 weights converted on load |
 
-## 5. Verified models table
+## 6. Verified models table
 
 Filled in during the testing window (2026-12-20 to 2026-12-24).
 
-| Model | Device | Dtype | Greedy match vs HF | Date | Tested by |
-|---|---|---|---|---|---|
-| Qwen3-0.6B | CPU | FP32 | untested | | Santhosh |
-| Qwen3-0.6B | NVIDIA | FP16 | untested | | Santhosh |
-| Qwen3-0.6B | AMD | FP16 | untested | | Santhosh |
+| Model | Device | Dtype | Greedy match vs HF | Date | Tested by | Notes |
+|---|---|---|---|---|---|---|
+| Qwen3-0.6B | CPU | FP32 | untested | | Santhosh | |
+| Qwen3-0.6B | NVIDIA | FP16 | untested | | Santhosh | |
+| Qwen3-0.6B | AMD | FP16 | untested | | Santhosh | Only if a rented AMD run happens |
+| Qwen3-14B | NVIDIA RTX A4000 16 GB | INT4 | untested | | Santhosh | Proof point (v0.3) |
+| A 4B-8B model (chosen by measured fit) | NVIDIA RTX 3050 6 GB | INT4 | untested | | Santhosh | Proof point (v0.3); context limit to be stated after measuring |
 
 ## Adding a model
 

@@ -76,4 +76,4 @@ The default drain timeout is decided when the server lands.
 
 ## After v0.1.0
 
-Docker images (stretch), YAML config file, multi-GPU, worker process mode.
+Docker images (v0.2), YAML config file, multi-GPU, worker process mode.

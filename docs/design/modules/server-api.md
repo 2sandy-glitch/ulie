@@ -71,7 +71,7 @@ void write_sse_chunk(SseWriter&, const ChatChunk&);
 
 ## Not in v0.1.0
 
-Logprobs and `n` > 1 (stretch), tools, structured outputs, reasoning split, Anthropic Messages,
+Logprobs and `n` > 1 (v0.2), tools, structured outputs, reasoning split, Anthropic Messages,
 Responses API, TLS (put a reverse proxy in front).
 
 ## Decisions

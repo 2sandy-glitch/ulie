@@ -67,7 +67,7 @@ build time. Used by the [engine loop](engine-loop.md) through `Device`.
 
 ## Not in v0.1.0
 
-CUDA/HIP graphs (stretch), FlashInfer, multi-GPU, Windows HIP, NVML/amd-smi telemetry.
+CUDA/HIP graphs (v0.2), FlashInfer, multi-GPU, Windows HIP, NVML/amd-smi telemetry.
 
 ## Decisions
 

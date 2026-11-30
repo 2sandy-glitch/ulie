@@ -1,0 +1,120 @@
+# Workflow: branches, commits, CI and who does what
+
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+
+How every change reaches `main`. Santhosh is the only maintainer: he approves every commit and
+push, merges every pull request and creates every tag. AI agents prepare the work.
+
+## 1. Branches
+
+| Rule | Detail |
+|---|---|
+| `main` | Always builds and passes the local checks. Nobody pushes to it directly; changes arrive only by a merged pull request |
+| One branch per task | Created from the latest `main` |
+| Names | `feat/T07-safetensors-reader`, `fix/<what>`, `docs/<what>`, `ci/<what>`, `chore/<what>`. Task branches start with the task ID |
+| After merge | **Branches are kept, never deleted.** They are the record of each task |
+| Rewrites | No force-push to `main`. No rebase of a branch after its pull request is open, unless Santhosh asks |
+
+GitHub does not enforce branch protection on a private repo on the free plan. Until the repo is
+public or on a paid plan, "never push to `main`" is a rule everyone follows, not a setting.
+
+## 2. The flow for one task
+
+| Step | Who | What |
+|---|---|---|
+| 1 | AI | Create the task branch from `main` |
+| 2 | AI | Learn note and short quiz, then tests (failing), then code, then docs and [status.md](../plan/status.md) |
+| 3 | AI | Run the local checks (section 4) and show the real command output |
+| 4 | AI → Santhosh | Ask: "commit?" |
+| 5 | AI | Commit only after Santhosh says yes (section 3) |
+| 6 | AI → Santhosh | Ask: "push and open the pull request?" |
+| 7 | AI | Push the branch and open the pull request only after Santhosh says yes |
+| 8 | Santhosh | Decide whether CI runs for this pull request (section 5) |
+| 9 | Santhosh | Review the pull request on GitHub and press **Merge** |
+| 10 | AI | Switch to `main`, pull, and start the next task. The merged branch stays |
+
+## 3. Commit messages
+
+One commit per task. Scoped subject line, plain professional body. No AI attribution line
+(OPEN-1 default). No `Introduced-by:` line. Where a person must be named, the name is **Santhosh**.
+
+**Feature or task:**
+```
+feat(<module>): <what it does, in plain words>
+
+<2-6 lines: what changed and why, the main design choice, what is left>
+
+Task:     T07
+Verified: <command> -> <short real output>
+Signed-off-by: Santhosh <email from his git config>
+```
+
+**Fix:**
+```
+fix(<module>): <what was broken, in plain words>
+
+What broke:  <symptom and exact error>
+Reproduce:   <command or input that triggers it>
+Root cause:  <the real reason>
+Why missed:  <which test or check should have caught it>
+Fix:         <what changed and why it removes the cause>
+Prevention:  <new test or guard>
+Verified:    <command> -> <short real output>
+Signed-off-by: Santhosh <email from his git config>
+```
+
+Scopes are module names (`core`, `loader`, `kv_cache`, `scheduler`, `kernels`, ...) or `docs`, `ci`,
+`build`. `Signed-off-by` comes from `git commit -s` with Santhosh's git identity.
+
+## 4. Local checks (every commit)
+
+CI is not run on every commit. Every commit is checked locally before Santhosh is asked to commit:
+
+| Check | Command (from T01) |
+|---|---|
+| Format | `make format-check` |
+| Build | `make build PRESET=cpu` |
+| Unit and golden tests | `make test` |
+| Sanitizers, when the task touches memory, threads or parsers | `make asan` / `make tsan` |
+| GPU compile, when the task touches `src/backends/` | `make build PRESET=cuda` or `PRESET=hip` (or `IN_DOCKER=1`) |
+
+The real output goes into the commit's `Verified:` line and the pull request.
+
+## 5. CI: only when it matters
+
+CI (GitHub Actions) does **not** run on every push or every pull request. It runs only in these
+cases:
+
+| When | How it starts |
+|---|---|
+| A checkpoint is reached (CP0 ... CP5) | Santhosh starts it on the pull request that closes the checkpoint |
+| A change touches the build system, CI files, `src/backends/` or the GPU kernels | Santhosh adds the `run-ci` label to the pull request |
+| A release candidate or release tag (`v*`) | Starts by itself on the tag |
+| Santhosh asks for it | **Run workflow** button (manual dispatch) |
+
+Why: private-repo CI minutes are limited (Windows runners count 2x and macOS 10x), and the local
+checks in section 4 cover the normal case. CI jobs, when they run: format and vendor-isolation
+check, Linux CPU build and tests, sanitizers, CUDA and HIP compile-only, golden tests; Windows and
+macOS CPU builds only at checkpoints and releases.
+
+## 6. Tags and releases
+
+Santhosh creates tags and releases on the GitHub site, from `main` only. The AI prepares the
+release notes, the CHANGELOG entry and the checklist in [releasing.md](releasing.md), and gives
+him the exact steps.
+
+## 7. Who does what
+
+| AI agent | Santhosh |
+|---|---|
+| Create task branches | Approve every commit ("commit") |
+| Learn note, quiz, tests, code, docs, status | Approve every push ("push") |
+| Run the local checks and show real output | Decide when CI runs (`run-ci` label, Run workflow button) |
+| Write commit messages and pull request text | Review and **merge** pull requests on GitHub |
+| Open the pull request after "push" | Create tags and releases on the GitHub site |
+| Fix problems found by review or CI on the same branch | Change locked goldens and tolerances (only he may) |
+| Keep [status.md](../plan/status.md) current | Decide OPEN items, scope cuts and RFCs |
+| | Run the test kit on his own machines (2026-12-20..24) and decide go/no-go |
+
+**An AI agent never:** pushes to `main`, merges, deletes a branch, tags, force-pushes, commits or
+pushes without being told, starts CI on its own, or edits goldens.

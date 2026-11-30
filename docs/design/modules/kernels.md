@@ -69,7 +69,7 @@ void rms_norm_ref(TensorView x, TensorView w, TensorView y, float eps);  // CPU 
 
 ## Not in v0.1.0
 
-Fused `add_rmsnorm` and `qknorm_rope_kvwrite` (after a profile), int8 KV (stretch), INT4 GEMM,
+Fused `add_rmsnorm` and `qknorm_rope_kvwrite` (after a profile), int8 KV (v0.2), INT4 GEMM,
 own FlashAttention-style prefill, tensor-core variants.
 
 ## Decisions

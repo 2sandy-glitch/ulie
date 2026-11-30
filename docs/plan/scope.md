@@ -1,12 +1,12 @@
-# Scope of v0.1.0
+# Scope of v0.1.0 to v0.6.0 (December 2026)
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
-This page is the only list of what v0.1.0 contains. Decision [D26](../decisions.md) fixes it. Other pages link here and do not repeat the lists.
+This page is the only list of what the December releases contain. Decision [D26](../decisions.md) set the dates and v0.1.0; decision [D37](../decisions.md) pulled v0.2 to v0.6 into the same cycle. Other pages link here and do not repeat the lists.
 
-## 1. Release in one paragraph
+## 1. The cycle in one paragraph
 
-v0.1.0 is the first release of ULIE. It is one C++20 binary that loads a Llama-layout model from safetensors and serves it through an OpenAI-compatible API, on CPU, on NVIDIA GPUs (CUDA) and on AMD GPUs (the same source built with HIP). It uses a paged KV cache, a token-budget scheduler with continuous batching, and a hash prefix cache. It detects every hardware feature at run time and falls back to a slower path, with a log line, when a fast path does not support the device. It ships a portable test kit so Santhosh can validate any machine. Correctness is proven against Hugging Face; speed is reported as a % of each device's measured roofline.
+v0.1.0 is the first release of ULIE: one C++20 binary that loads a Llama-layout model from safetensors and serves it through an OpenAI-compatible API on CPU, NVIDIA (CUDA) and AMD (the same source built with HIP), with a paged KV cache, continuous batching, a hash prefix cache, run-time hardware detection with fallbacks, and a portable test kit. In the same 18 development days, v0.2 to v0.6 add serving basics, big models on small cards (INT4, GGUF), speed work, MoE and multi-GPU, and more APIs. The work runs as four parallel tracks ([timeline.md](timeline.md#4-tracks-view)). Santhosh tags each version in order as soon as its gate passes. Correctness is proven against Hugging Face (and llama.cpp for GGUF); speed is reported as a % of each device's measured roofline.
 
 ## 2. Dates
 
@@ -15,11 +15,46 @@ v0.1.0 is the first release of ULIE. It is one C++20 binary that loads a Llama-l
 | Development | 2026-11-30 (Mon) | 2026-12-17 (Thu) | 18 |
 | Buffer (fixes and docs only) | 2026-12-18 (Fri) | 2026-12-19 (Sat) | 2 |
 | Testing on Santhosh's machines | 2026-12-20 (Sun) | 2026-12-24 (Thu) | 5 |
-| Release go/no-go | 2026-12-24 (Thu) | | |
+| Go/no-go | 2026-12-24 (Thu) | | |
 
-Day by day: [timeline.md](timeline.md).
+Day by day and by track: [timeline.md](timeline.md).
 
-## 3. Must, by 2026-12-17
+## 3. Hardware
+
+| Machine | Hardware | Role |
+|---|---|---|
+| PC-1 | NVIDIA RTX A4000 16 GB (Ampere, sm_86) | Main development GPU. All single-GPU gates run here |
+| PC-2 | NVIDIA RTX 3050 6 GB (Ampere, sm_86) | Small-memory and fallback tests |
+| Laptop | No GPU, 6-core CPU, ~14 GB RAM | CPU work |
+| Kaggle 2x T4 (free) | Two NVIDIA T4 (Turing, sm_75) | Multi-GPU tests: layer split and TP=2. FP16 only (no BF16 on sm_75) |
+| CI | CPU runners on Linux, Windows, macOS | CPU tests; CUDA and HIP compile-only |
+| Optional rental (Santhosh approves first) | A 48 GB card for a few hours | 70B INT4 proof. If it is an Ada or Hopper card, the same session validates FP8 KV |
+| Optional rental (Santhosh approves first) | One AMD card | One HIP validation run before release |
+
+Rules that follow from this hardware:
+
+| Rule | Detail |
+|---|---|
+| Two GPUs, two PCs | Multi-GPU runs on Kaggle 2x T4. Multi-node across the two PCs is **Won't** |
+| No AMD card | HIP stays compile-only in CI, plus the optional rented run |
+| Ampere has BF16 and INT8, no FP8 math | FP8 KV is built behind capability detection, compile-tested, and marked experimental unless a rented Ada or Hopper run validates it |
+| GPU time is scarce | Two GPUs mean at most two GPU runs at once. CPU-twin tests run first on the laptop |
+| Nothing tied to one GPU | The A4000 is the development GPU, not the target ([D23](../decisions.md)) |
+
+Build targets (compile in CI; run on Santhosh's machines from 2026-12-20):
+
+| Family | Targets |
+|---|---|
+| NVIDIA | sm_75 to sm_120, plus PTX for newer GPUs |
+| AMD | gfx90a, gfx942, gfx1030, gfx1100, gfx1151 |
+| CPU | x86-64 with AVX2 and AVX-512, Arm64 with NEON; picked at run time, scalar fallback |
+| OS | Linux, Windows, macOS |
+
+## 4. Versions
+
+Each version has its Must list and a gate. A gate is a set of tests that must pass before Santhosh tags the version. Versions are tagged in order: v0.1.0, then v0.2.0, and so on. Tasks: [tasks.md](tasks.md).
+
+### v0.1.0 first release (Track A)
 
 | # | Area | Must have | Module |
 |---|---|---|---|
@@ -37,46 +72,98 @@ Day by day: [timeline.md](timeline.md).
 | 12 | Test kit | `ulie doctor`, `ulie selftest`, `ulie bench`, each writing a results JSON | `src/testkit` |
 | 13 | Tests | golden tests against HF; kernel-vs-CPU-twin tests | `tests/` |
 
-Build targets (compile in CI; run on Santhosh's machines from 2026-12-20):
+**Gate:** every v0.1 Must done-check passes on CPU (laptop and CI) and on the A4000. Tag target: day 12-13 (2026-12-11..12).
 
-| Family | Targets |
+### v0.2.0 serving basics (Tracks A, B, C)
+
+| Must have | Track |
 |---|---|
-| NVIDIA | sm_75 to sm_120, plus PTX for newer GPUs |
-| AMD | gfx90a, gfx942, gfx1030, gfx1100, gfx1151 |
-| CPU | x86-64 with AVX2 and AVX-512, Arm64 with NEON; picked at run time, scalar fallback |
-| OS | Linux, Windows, macOS |
+| CUDA and HIP graphs for decode | A |
+| int8 KV cache | A |
+| `n` > 1 with copy-on-write | A |
+| logprobs (chat and completions formats) | A |
+| Admission control | A |
+| Mistral, with sliding-window attention | B |
+| Docker images: CPU, CUDA, ROCm | C |
 
-The Kaggle T4 is only the cheap development GPU. Nothing is tied to it ([D23](../decisions.md)).
+**Gate:** invariance tests pass with each feature on and off; Mistral-7B greedy output matches HF on the A4000 (INT4 or FP16, as memory allows).
 
-## 4. Stretch (only if the Must list is done early)
+### v0.3.0 big models on small cards (Tracks B, A)
 
-| Item | Note |
+| Must have | Track |
 |---|---|
-| CUDA graphs and HIP graphs for decode | Needs the graph-safe forward from [D29](../decisions.md) |
-| int8 KV cache | Needs a quality gate before it is on by default |
-| `n` > 1 with copy-on-write | Pool keeps ref counts from day one, so the seam exists |
-| logprobs | Chat and completions formats |
-| Docker images | CPU, CUDA, ROCm |
-| Mistral | Through the Llama-layout builder |
+| INT4 weight-only: GPTQ and AWQ loader, own dequant GEMV, Marlin-style GEMM | B |
+| GGUF reader: F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K; strict checks; fuzz target | B |
+| FP8 KV cache (experimental on Ampere) | A |
 
-## 5. After December (v0.2 and later, toward v1.0)
+**Gate:** Qwen3-14B INT4 runs on the A4000 16 GB; a 4B-8B INT4 model runs on the 3050 6 GB with a stated context limit (exact model chosen by measured fit); a quality report (KL divergence and perplexity) against FP16; GGUF Q4_K_M output matches llama.cpp.
 
-INT4 weight-only (a v1.0 Must: 32B and 70B INT4 on 24 GB and 48 GB cards), GGUF, MoE, FlashInfer fast path, own FlashAttention-style prefill, overlap scheduling at depth 2, FP8 KV, radix prefix index, tensor parallelism and layer split, structured outputs and tools, Anthropic Messages and Responses APIs, speculative decoding, Intel, Apple and Vulkan backends. Order and grouping: [roadmap.md](roadmap.md).
+### v0.4.0 speed (Track A)
 
-## 6. Not a goal of v0.1.0
+| Must have | Track |
+|---|---|
+| FlashInfer fast path where it builds (sm_86 is supported) | A |
+| Own FlashAttention-style prefill | A |
+| Overlap scheduling at depth 2 | A |
+| Radix prefix index | A |
 
-- Published comparison numbers against other engines. v0.1.0 reports roofline % per device only.
+Each item is on by default only if an interleaved A/B on the A4000 shows it wins. Otherwise it ships off and the result is documented.
+
+**Gate:** before/after tables for each item in the results JSON, misses included.
+
+### v0.5.0 more models and GPUs (Tracks B, D)
+
+| Must have | Track |
+|---|---|
+| MoE: naive expert path and one grouped GEMM | B |
+| MoE real-weight proof with a small MoE that fits 16 GB in INT4, for example OLMoE-1B-7B or Qwen1.5-MoE-A2.7B. Qwen3-30B-A3B only with CPU-expert offload or a rental | B |
+| Layer split across GPUs | D |
+| Tensor parallelism TP=2 (NCCL; RCCL compile-only) | D |
+
+**Gate:** MoE golden test passes; TP=2 and layer-split golden tests pass on Kaggle 2x T4.
+
+### v0.6.0 API breadth (Track C)
+
+| Must have | Track |
+|---|---|
+| Structured outputs (JSON schema) | C |
+| One tool-call family (Qwen/Hermes style) | C |
+| Anthropic Messages API | C |
+| Responses API subset | C |
+
+**Gate:** each passes its official SDK test against the CPU server and the GPU server.
+
+### New third-party code
+
+FlashInfer, Marlin-style kernels and the grammar engine (XGrammar or an equivalent) each need a short RFC before any code ([D35](../decisions.md)). The NCCL/RCCL communicator for TP=2 is a new dependency and gets one too. Each RFC is its own task in [tasks.md](tasks.md).
+
+## 5. Experimental rule
+
+A feature that has not passed its gate by 2026-12-17 does one of two things:
+
+1. It ships marked **experimental**, off by default, with the reason in the release notes.
+2. Or it moves to v0.7 or later ([roadmap.md](roadmap.md)).
+
+FP8 KV is experimental from the start on Ampere. It stays experimental unless a rented Ada or Hopper run validates it.
+
+## 6. Not a goal in December
+
+- Published comparison numbers against other engines. Reports give roofline % per device; A/B tables compare ULIE with itself.
 - Fixed speed targets for one GPU. The old REF-* configurations are examples, not gates.
-- Python at run time. Python is used only by developer tools that make the HF goldens.
+- Multi-node runs across machines.
+- Python at run time. Python is used only by developer tools that make the goldens.
 
-## 7. Honest risk and the slip rule
+## 7. Honest risk, cut order and the slip rule
 
-18 days is very aggressive. The old backlog estimated about 64 weeks for the full v1.0 ([design-history/backlog.md](../design-history/backlog.md)). This plan works only because AI coding agents write most of the code against golden tests that are locked before the code is written ([D27](../decisions.md)).
+This plan roughly triples December's scope. The risk is very high. The old backlog estimated about 64 weeks for the full v1.0 ([design-history/backlog.md](../design-history/backlog.md)). It can work only because parallel AI coding agents write most of the code against golden tests that are locked before the code is written ([D27](../decisions.md)). The bottlenecks are Santhosh's review time and GPU time: two GPUs allow two GPU runs at once.
 
-**Slip rule.** When the plan slips:
+**Cut order.** When the plan slips, cut in this order:
 
-1. Cut stretch items first.
-2. Then move chunked prefill and the prefix cache to v0.2.
-3. Never cut correctness tests (goldens, CPU-twin grids, invariance tests).
+1. v0.6 extras: Responses API subset, then Anthropic Messages API.
+2. v0.5 tensor parallelism (TP=2).
+3. v0.4 speed items: own FlashAttention-style prefill, radix prefix index, overlap scheduling.
+4. v0.3 FP8 KV.
 
-Every cut is written in [status.md](status.md) with its date and reason.
+**Never cut:** correctness tests (goldens, CPU-twin grids, invariance tests) or anything in v0.1.0.
+
+A checkpoint or version gate more than one day late triggers the next cut. A cut item moves to v0.7 or later, or ships experimental under §5. Every cut is written in [status.md](status.md) with its date and reason. The go/no-go date does not move; scope does.
