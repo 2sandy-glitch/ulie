@@ -18,9 +18,16 @@ function(ulie_add_gtest target)
 endfunction()
 
 ulie_add_gtest(ulie_core_tests
-  SOURCES unit/core/version_test.cpp
+  SOURCES
+    unit/core/version_test.cpp
+    unit/core/status_test.cpp
+    unit/core/dtype_test.cpp
+    unit/core/tensor_view_test.cpp
+    unit/core/checked_math_test.cpp
   LINK ulie::core
   LABELS unit)
+# checked_math.h is private to src/core; its unit test reaches it directly.
+target_include_directories(ulie_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/core")
 
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp

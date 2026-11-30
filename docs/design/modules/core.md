@@ -1,6 +1,6 @@
 # Module: core
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (dtypes, Status/Result, TensorView built in T03) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/core/`, public headers in `include/ulie/`. Part of [architecture v2](../README.md).
 
@@ -39,6 +39,30 @@ template <class T> class Result;            // holds T or Status
 struct Config { /* typed fields from the key table */ };
 Result<Config> load_config(int argc, char** argv, const Env&);
 ```
+
+## As built (T03, branch feat/T03-core-types)
+
+| Part | Files | Notes |
+|---|---|---|
+| Errors | `include/ulie/status.h`, `src/core/status.cpp` | `ErrorCode` (12 values, stable numbers), `Status` with named constructors (`Status::invalid_argument(msg)` ...), `error_code_name()`, `Result<T>` (holds `T` or a non-OK `Status`, move-only `T` works), `ULIE_RETURN_IF_ERROR`, `ULIE_ASSIGN_OR_RETURN` |
+| dtypes | `include/ulie/dtype.h`, `src/core/dtype.cpp` | `DType` F32, F16, BF16, I32, I8; `dtype_size`, `is_valid_dtype`, `dtype_name`, `parse_dtype`; constexpr FP16/BF16 <-> F32 by bit manipulation (round to nearest even, no `_Float16` or F16C needed) |
+| Tensor view | `include/ulie/tensor_view.h`, `src/core/tensor_view.cpp` | `make_contiguous`, `make_strided`, `numel`, `nbytes`, `is_contiguous`, `slice`, `select`, `transpose`, `reshape` |
+| Checked maths | `src/core/checked_math.h` (module-private) | `checked_add` / `checked_mul` for any integer type; GCC/Clang builtins, portable code elsewhere (MSVC) |
+| Tests | `tests/unit/core/{status,dtype,tensor_view,checked_math}_test.cpp` | All 65536 FP16 and BF16 bit patterns round-trip |
+
+Deviations from the sketch above:
+
+- Enum values use the repo naming rule (`.clang-tidy`: `k` prefix): `DType::kF32`, `ErrorCode::kOk`.
+- `TensorView` is a class, not a struct: shape and strides are fixed arrays of `kMaxRank` = 8
+  (not `SmallVec<int64_t, 4>`), so a view never allocates. Strides are in elements and >= 0.
+- Size checks run once, in the factories: numel, byte size and the largest offset must fit in
+  `int64_t`, or the factory returns `kOutOfRange`. Every view keeps that invariant, so `numel()`
+  and `nbytes()` return plain numbers instead of a `Result`.
+- `Result<T>::value()` on an error aborts with the message in every build type (not only a
+  debug `assert`), following the `ULIE_CHECK` rule for programmer errors.
+- No exceptions: these types never throw (only `std::bad_alloc` from a message string is
+  possible). The C ABI planned after v0.1.0 maps `ErrorCode` to an integer and catches
+  everything at its border.
 
 ## Depends on
 
