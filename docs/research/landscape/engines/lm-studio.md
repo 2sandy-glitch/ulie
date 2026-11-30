@@ -193,7 +193,7 @@ observability and containers, or the right to modify and ship the engine (llama.
 
 ## 9. What ULIE should take
 
-Maps to [decisions.md](../../../decisions.md) D8-D21, [architecture.md](../../../architecture.md)
+Maps to [decisions.md](../../../decisions.md) D8-D21, [architecture.md](../../../design-history/architecture.md)
 and [recommended-stack.md](../../recommended-stack.md). ULIE builds an engine; LM Studio is a
 product layer. So most lessons are about **operator and user experience**, not kernels.
 

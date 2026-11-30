@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted, pending owner review (2026-11-26 amendment approved by the owner; D22) |
+| Status | Accepted, pending owner review (2026-11-26 amendment approved by the owner, D22; amended 2026-11-30, D30) |
 | Date | 2026-11-24 |
 | Decision record | No D-number of its own; follows [recommended-stack](../research/recommended-stack.md) section 4. Related: D10 (page tables shared with FlashInfer) and D14 (per-layer cache spec) in [../decisions.md](../decisions.md). The owner should add a D-number at review |
 | Supersedes / Amends | None. Amended 2026-11-26 (see the amendment section) |
@@ -80,6 +80,28 @@ Extra checks:
 Learn-first notes: [paged-attention §3.5](../research/landscape/techniques/paged-attention.md),
 [prefix-caching §3.3](../research/landscape/techniques/prefix-caching.md),
 [sglang §4.1](../research/landscape/engines/sglang.md).
+
+## Amendment 2026-11-30 (D30): KV layout and block hash
+**Status:** Accepted (owner direction), Santhosh, 2026-11-30. Evidence:
+[improvements §3 item 7, §5.3](../research/improvements.md).
+
+| Change | What it means |
+|---|---|
+| Engine-wide page table | Block ids, block tables and the CSR format above stay owned by the engine and are the same on every backend |
+| Backend-owned byte layout | The layout of bytes inside a block (NHD or HND, per-layer or all-layer contiguous, alignment, padding) comes from `AttentionBackend::kv_layout()`. The KV manager never computes a byte offset itself. This replaces "NHD per layer" as a fixed rule |
+| All-layer contiguous block where allowed | A physical block may hold all layers of a token range, which makes later offload and transfer one copy per block. Used only where the backend's kernels accept the stride; whether FlashInfer does is unverified, and the trade-off is recorded when that path lands |
+| Preferred block size per backend | The backend reports a preferred block size (16 stays the default); the setting can override it |
+| Deterministic, versioned hash | The block hash uses one specified, pinned 64-bit algorithm with a fixed seed. Never `std::hash` or anything that differs by compiler, platform or run. Field order is fixed: hash version, parent hash, block token ids, extra keys (tenant salt in the first block, an `adapter_id` slot, a multimodal-input slot). Changing any of these bumps the version |
+| Token compare stays | A hash hit is still confirmed by comparing tokens; a collision is a miss |
+| `State` layer kind reserved | The per-layer cache spec keeps a `State` kind for recurrent or linear-attention layers; not built in December |
+| December scope | Block pool, block tables, recompute preemption and the hash prefix cache are v0.1.0 Must; the prefix cache moves to v0.2 first if the schedule slips (D26). Copy-on-write n>1 is stretch; the radix index is after December |
+
+Extra checks:
+| Check | Method | First milestone |
+|---|---|---|
+| Same tokens give the same block hash on Linux, Windows and macOS, x64 and arm64 | Fixed-vector unit test in CPU CI | v0.1.0 |
+| KV manager has no byte-offset arithmetic | Code review; only `kv_layout()` returns offsets | v0.1.0 |
+| Kernels pass on a shuffled page order | Kernel test with shuffled block ids | v0.1.0 |
 
 ## Links
 - [memory-and-kv-cache](../research/domains/memory-and-kv-cache.md), [model-architectures](../research/domains/model-architectures.md)

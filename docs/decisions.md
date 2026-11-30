@@ -1,7 +1,55 @@
 # Decisions
 
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+
 Short records of real choices: what was decided, the options, why. Newest at the bottom. A
 replaced decision stays here, marked as superseded, so the reasoning isn't lost.
+
+How a decision is made or changed: write an RFC ([rfcs/README.md](rfcs/README.md)); Santhosh
+decides; the outcome is recorded here as a Dxx entry and, for architecture, in an ADR
+([adr/README.md](adr/README.md)). See D35.
+
+## Decisions at a glance
+
+| D | Title | Status | ADR |
+|---|---|---|---|
+| D1 | Build an LLM inference engine for GPUs | Accepted | - |
+| D2 | Triton as the main kernel language | Superseded by D6 | - |
+| D3 | Platform tiers | Refined by D13; tiers replaced by validation status (D23, D33) | [0008](adr/0008-platform-support-tiers.md) |
+| D4 | Python engine, one process | Superseded by D6 | - |
+| D5 | Licence Apache-2.0 | Accepted | [0022](adr/0022-licence-and-dependency-licence-policy.md) |
+| D6 | Whole engine in C++, kernels in CUDA C++ built for AMD with HIP | Accepted; amended by D9, D12 | - |
+| D7 | Vendor GEMM, own LLM-specific kernels | Accepted; amended by D10 | - |
+| D8 | Name ULIE | Accepted, pending owner review; confirmed by D24 | [0002](adr/0002-project-name-ulie.md) |
+| D9 | C++ core and C++ server in one binary | Accepted, pending owner review | [0003](adr/0003-language-cpp-core-and-server.md) |
+| D10 | Split hybrid kernels behind one ops registry | Accepted, pending owner review; amended by D23 | [0004](adr/0004-kernel-strategy-split-hybrid.md) |
+| D11 | Hugging Face tokenizers via C shim | Accepted, pending owner review | [0006](adr/0006-tokenizer-hf-tokenizers-via-c-shim.md) |
+| D12 | CUDA first, HIP-portable from day one | Accepted, pending owner review; amended by D23, D31 | [0007](adr/0007-gpu-backend-order-cuda-first-hip-portable.md) |
+| D13 | Platform scope: tiers | Accepted, pending owner review; amended by D23, D33 | [0008](adr/0008-platform-support-tiers.md) |
+| D14 | Architecture registry, Llama-layout first | Accepted, pending owner review; v0.1.0 scope set by D26 | [0009](adr/0009-model-architecture-registry-and-scope.md) |
+| D15 | Safetensors first, GGUF later | Accepted, pending owner review; GGUF after December (D26) | [0010](adr/0010-model-formats-safetensors-then-gguf.md) |
+| D16 | HTTP + JSON + SSE, OpenAI-compatible | Accepted, pending owner review | [0011](adr/0011-openai-compatible-http-api.md) |
+| D17 | Staged process model | Accepted, pending owner review; multi-device seams in ADR-0025 | [0012](adr/0012-staged-process-model.md) |
+| D18 | Flags + env + YAML configuration | Accepted, pending owner review | [0013](adr/0013-configuration-flags-env-yaml.md) |
+| D19 | Docker first, Kubernetes example later | Accepted, pending owner review; Docker is stretch for v0.1.0 (D26) | [0014](adr/0014-deployment-and-hosting.md) |
+| D20 | Benchmark against vLLM and llama.cpp | Accepted, pending owner review | [0021](adr/0021-testing-and-benchmarking-approach.md) |
+| D21 | Choices the research left open | Accepted, pending owner review | [0018](adr/0018-build-and-dependencies.md), [0019](adr/0019-observability-metrics-and-profiling-markers.md) |
+| D22 | Copy-on-write n>1, radix index, overlap, beam search | Accepted (2026-11-26); timing moved by D26 | [0016](adr/0016-paged-kv-cache-and-prefix-index.md), [0017](adr/0017-token-budget-step-scheduler.md) |
+| D23 | Generality first | Accepted (owner direction) | [0023](adr/0023-generality-first.md) |
+| D24 | Name and positioning | Accepted (owner direction) | [0002](adr/0002-project-name-ulie.md) |
+| D25 | Phase 0 closed; doc freeze | Accepted (owner direction) | - |
+| D26 | Schedule and scope for December 2026 (v0.1.0) | Accepted (owner direction) | - |
+| D27 | Test oracles | Accepted (owner direction) | [0021](adr/0021-testing-and-benchmarking-approach.md) (amended) |
+| D28 | Engine loop shape | Accepted (owner direction) | [0017](adr/0017-token-budget-step-scheduler.md) (amended) |
+| D29 | Graph-safe forward | Accepted (owner direction) | - |
+| D30 | KV layout and block hash | Accepted (owner direction) | [0016](adr/0016-paged-kv-cache-and-prefix-index.md) (amended) |
+| D31 | Portability code rules | Accepted (owner direction) | [0007](adr/0007-gpu-backend-order-cuda-first-hip-portable.md) (amended) |
+| D32 | Model size: any model that fits; INT4 v1.0 Must | Accepted (owner direction) | [0025](adr/0025-multi-device-process-model.md) (multi-device seams) |
+| D33 | Portable test kit and compatibility matrix | Accepted (owner direction) | [0024](adr/0024-portable-test-kit-and-compatibility-matrix.md) |
+| D34 | Project basics and governance from day one | Accepted (owner direction) | - |
+| D35 | Design-change process: RFCs, then ADRs | Accepted (owner direction) | [0001](adr/0001-record-architecture-decisions.md) |
+| OPEN-1 | AI-assistance disclosure in commits | Open; default applies | - |
+| OPEN-2 | When to make the repo public | Open; default applies | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
 - **Decision:** a from-scratch LLM serving engine with its own GPU kernels, for NVIDIA and AMD,
@@ -159,3 +207,187 @@ D-number).
 Full reasoning: the dated amendment sections of [ADR-0016](adr/0016-paged-kv-cache-and-prefix-index.md)
 and [ADR-0017](adr/0017-token-budget-step-scheduler.md). Scope swap for the new M3 Musts (RK-07):
 owner to confirm at review which Should of equal size moves to v1.x, or that none is needed.
+
+---
+
+## Decisions for the build phase (30 Nov 2026)
+**Status of D23-D35:** Accepted (owner direction), owner Santhosh, 2026-11-30, unless marked open.
+Evidence: [research/improvements.md](research/improvements.md). That note used draft numbers
+(its D23-D33); the final numbers here differ:
+
+| improvements.md draft | Recorded as |
+|---|---|
+| D23 Positioning and name | D24 (the owner keeps "Universal" in the name) |
+| D24 Phase 0 closed | D25 |
+| D25 Working plan CP0-CP5 | D26 (the owner set a December timeline instead) |
+| D26 Oracle rules | D27 |
+| D27 Engine loop shape | D28 |
+| D28 Graph-ready forward | D29 |
+| D29 KV decisions | D30 |
+| D30 Warp and lane-mask rules | D31 |
+| ADR-0023 Multi-device execution model | ADR-0025 |
+| D31 AI-assistance policy | OPEN-1 |
+| D32 Security at CP1 | Part of D34 (SECURITY.md) |
+| D33 Readability budget | Not adopted now; may return as an RFC |
+
+## D23. Generality first (30 Nov 2026)
+- **Decision:** ULIE is a general engine. Nothing is tied to one GPU, CPU or OS. Every hardware
+  feature (warp size, memory, tensor cores, BF16/FP8/INT8, SIMD level) is detected at run time.
+- **Build targets:** NVIDIA sm_75 to sm_120 plus PTX; AMD gfx90a, gfx942, gfx1030, gfx1100,
+  gfx1151; CPU AVX2, AVX-512 and NEON with run-time dispatch; Linux, Windows, macOS.
+- **Fallback:** each op has an ordered chain of implementations. If a fast path does not support
+  the device, ULIE uses the next one and logs it. It never fails for lack of a fast kernel.
+- **Performance targets** are a % of each device's measured roofline, not one GPU's numbers. The
+  old REF-* configurations become examples.
+- **The Kaggle T4** is a cheap development GPU, not the target.
+- **Why:** Santhosh will test on the GPUs, CPUs and operating systems he has. The engine must
+  run on all of them without per-device code paths in the core.
+- **Amends:** D12, D13; ADR-0004, ADR-0007, ADR-0008. Full record: [ADR-0023](adr/0023-generality-first.md).
+
+## D24. Name and positioning (30 Nov 2026)
+- **Decision:** keep **ULIE = Universal LLM Inference Engine**. Tagline: "One readable C++ engine
+  for LLM serving on NVIDIA, AMD and CPU, with honest numbers."
+- **Public naming:** do not use "tinyserve" in public text; it collides with the TinyServe paper
+  (ICML 2025). The repo rename is a later owner action.
+- **Differs from the research:** improvements.md proposed dropping "Universal" as the lead claim.
+  The owner keeps it; D23 and D33 make the claim testable.
+- **Confirms:** D8 ([ADR-0002](adr/0002-project-name-ulie.md)).
+
+## D25. Phase 0 closed; doc freeze (30 Nov 2026)
+- **Decision:** phase 0 (research, D1-D22, ADR-0001 to 0022, PRD, NFRs, plan, risks, spikes
+  S1-S3) is closed.
+- **Doc freeze:** docs are restructured by audience ([README.md](../README.md)). Superseded drafts
+  move to `docs/design-history/` with a pointer line. Total doc lines go down, not up.
+- **New rules** land as short decisions, RFCs or ADR amendments, never as PRD growth. The PRD and
+  NFRs stay as detailed reference with small dated amendment notes only.
+- **Why:** phase 0 produced far more text than code needs ([improvements §1](research/improvements.md)).
+
+## D26. Schedule and scope for December 2026 (30 Nov 2026)
+- **Timeline (fixed):**
+
+| Period | Dates |
+|---|---|
+| Development | 2026-11-30 (Mon) to 2026-12-17 (Thu), 18 days |
+| Buffer | 2026-12-18 to 2026-12-19 |
+| Testing on Santhosh's hardware and OS matrix | 2026-12-20 to 2026-12-24, 5 days |
+| Release go/no-go for v0.1.0 | 2026-12-24 |
+
+- **v0.1.0 Must (by 2026-12-17):** CMake presets (cpu, cuda, hip; Linux/Windows/macOS) and CI
+  (CPU builds and tests on Linux/Windows/macOS x64 and arm64; CUDA and HIP compile-only); core
+  (dtypes, tensor view, errors, JSON logs, CLI/config); safetensors reader (mmap, sharded,
+  strict); config normaliser and architecture registry for the Llama-layout family (Qwen3,
+  Qwen2.5, Llama 3); tokenizer shim and chat template; CPU backend with reference kernels and BLAS
+  GEMM, Qwen3-0.6B greedy output exactly matching Hugging Face; device layer with run-time
+  capability detection; CUDA backend and the same source built with HIP: own kernels (embedding,
+  RMSNorm, RoPE, SiLU-mul, residual add, paged KV write, paged decode attention, simple paged
+  prefill, sampler) plus vendor GEMM, with a fallback chain; paged KV block pool, token-budget
+  scheduler ported from spike S3, continuous batching, chunked prefill, recompute preemption,
+  hash prefix cache; OpenAI `/v1/chat/completions` and `/v1/completions` with SSE, `/v1/models`,
+  `/health`, `/ready`, `/metrics`; `ulie doctor` / `selftest` / `bench` with a results JSON;
+  golden tests vs HF and kernel-vs-CPU-twin tests.
+- **Stretch:** CUDA/HIP graphs for decode, int8 KV, n>1 with copy-on-write, logprobs, Docker
+  images (CPU, CUDA, ROCm), Mistral.
+- **After December (v0.2+ toward v1.0):** INT4 weight-only (v1.0 Must), GGUF, MoE, FlashInfer
+  fast path, own FlashAttention-style prefill, overlap scheduling depth 2, FP8 KV, radix prefix
+  index, tensor parallelism and layer split, structured outputs and tools, Anthropic Messages and
+  Responses APIs, speculative decoding, Intel/Apple/Vulkan backends.
+- **Honest note:** 18 days is very aggressive. The old backlog estimated about 64 weeks for full
+  v1. It can work only because AI coding agents write most code against locked golden tests (D27).
+- **Slip rule:** cut stretch first, then move chunked prefill and the prefix cache to v0.2.
+  Never cut correctness tests.
+- **Roadmap:** M1-M5 becomes the long-term roadmap after December. D22's M3/M4 items keep their
+  content; their timing follows this entry. Plan: [plan/README.md](plan/README.md).
+
+## D27. Test oracles (30 Nov 2026)
+- **Locked goldens:** golden fixtures and tolerance tables are changed only by Santhosh
+  (CODEOWNERS plus a hook). An agent may propose a change; it never makes one.
+- **Tests before code:** tests land in a separate commit before the code they check.
+- **CPU gate:** FP32 greedy output exactly equal to HF, plus per-layer activation diffs within
+  the tolerance table.
+- **GPU gate:** 100% greedy match, except at near-tie steps recorded in the fixture.
+- **Invariance tests:** same tokens with batching, request order, chunk size, prefix cache and
+  preemption changed.
+- **Mutation self-test:** known bugs are injected on purpose; the suite must catch each one.
+  Kernel tests also poison buffers (NaN fill), use canaries and shuffle KV pages.
+- **Replaces:** ADR-0021's "greedy match on at least 99% of prompts". Full record: the
+  2026-11-30 amendment of [ADR-0021](adr/0021-testing-and-benchmarking-approach.md).
+
+## D28. Engine loop shape (30 Nov 2026)
+- **Decision:** the loop has a depth knob: 1 now, 2 later (only if an A/B run wins). Output
+  placeholders (vLLM style), not SGLang's future map. Per-request state rows are separate from
+  batch slots. Block-table updates are staged as diffs. Preemption = finish the request's
+  current state and re-add it. One engine thread owns all scheduler and KV state.
+- **Why:** retrofitting an async-shaped loop forced a runner rewrite in vLLM; the seam is cheap now.
+- **Amends:** the 2026-11-26 amendment of ADR-0017 (D22). Full record: the 2026-11-30 amendment
+  of [ADR-0017](adr/0017-token-budget-step-scheduler.md).
+
+## D29. Graph-safe forward (30 Nov 2026)
+- **Decision:**
+  - Device inputs live at fixed addresses, allocated once at start-up.
+  - One `forward(StepInputs&)` serves warm-up, graph capture and normal runs.
+  - Host-to-device staging uses a pinned ring of K ≥ 2 slots. A slot is reused only after its
+    event has completed.
+  - Sampling uses a counter-based Philox RNG keyed by seed, sequence and position, so a token does
+    not depend on batch make-up.
+- **Why:** graph safety changes every kernel contract if added late. Pinned-buffer races give
+  wrong tokens only under load ([improvements §3, item 6](research/improvements.md)).
+- **Scope:** the rules apply from the first GPU kernel. CUDA/HIP graphs themselves are stretch (D26).
+
+## D30. KV layout and block hash (30 Nov 2026)
+- **Decision:** one engine-wide page table. The byte layout inside a block belongs to the backend.
+  The prefix-cache block hash is deterministic and versioned, with a fixed field order.
+- **Why:** changing either after kernels or external indexes exist is a rewrite.
+- **Amends:** ADR-0016. Full record: its 2026-11-30 amendment
+  ([ADR-0016](adr/0016-paged-kv-cache-and-prefix-index.md)).
+
+## D31. Portability code rules (30 Nov 2026)
+- **Decision:** warp size is a compile-time constant per target. Lane masks are 64-bit on HIP.
+  Vendor calls appear only in `src/backends/` and `src/kernels/`. CI compiles CUDA and HIP for
+  every target and reports registers and spills.
+- **Why:** ROCm 7 made `warpSize` non-constexpr, and 32-bit masks drop lanes 32-63 on wave64 GPUs.
+- **Amends:** ADR-0007 (replaces "warp size read from the device at run time") and the spike S2
+  plan. Full record: the 2026-11-30 amendment of
+  [ADR-0007](adr/0007-gpu-backend-order-cuda-first-hip-portable.md).
+
+## D32. Model size: any model that fits (30 Nov 2026)
+- **Decision:** ULIE runs any supported-architecture model that fits the device's memory
+  (weights, KV and workspace). It checks at load time and refuses with a clear message if not.
+- **INT4 weight-only** is a v1.0 Must, so 32B and 70B models fit on 24 GB and 48 GB cards. Not in
+  v0.1.0 (D26).
+- **Multi-device:** seams only in December; nothing built
+  ([ADR-0025](adr/0025-multi-device-process-model.md)).
+
+## D33. Portable test kit and compatibility matrix (30 Nov 2026)
+- **Decision:** `ulie doctor`, `ulie selftest` and `ulie bench` write one results JSON per
+  machine. Santhosh runs them on his machines and fills one compatibility matrix. Each cell says
+  "validated by owner", "built only" or "untested".
+- **Why:** D23 claims generality; this is how the claim gets checked on real hardware.
+- **Full record:** [ADR-0024](adr/0024-portable-test-kit-and-compatibility-matrix.md). Matrix:
+  [testing/compatibility-matrix.md](testing/compatibility-matrix.md).
+
+## D34. Project basics and governance from day one (30 Nov 2026)
+- **Decision:** before engine code, the repo gets the base that large open-source projects keep:
+  README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, SUPPORT, GOVERNANCE, MAINTAINERS, CHANGELOG
+  (Keep a Changelog), ROADMAP, NOTICE, CITATION, AGENTS.md, code-style config, issue and PR
+  templates, a planned source tree and a dated plan.
+- **Governance:** one maintainer, Santhosh, who decides ([../GOVERNANCE.md](../GOVERNANCE.md)).
+- **Repo:** private for now (see OPEN-2).
+
+## D35. Design-change process: RFCs, then ADRs (30 Nov 2026)
+- **Decision:** an RFC in `docs/rfcs/` is needed for anything that changes an interface, adds a
+  dependency or changes a recorded decision. Santhosh reviews and decides. The outcome is recorded
+  as a Dxx here and, for architecture, as a new ADR or a dated ADR amendment.
+- **Why:** proven by Rust RFCs, Kubernetes KEPs and PyTorch RFCs, reduced to one maintainer.
+- **Process:** [rfcs/README.md](rfcs/README.md); template [rfcs/0000-template.md](rfcs/0000-template.md).
+
+## OPEN-1. AI-assistance disclosure in commits (open; default applies)
+- **Question:** should commits say when an AI tool helped write them (for example an
+  `Assisted-by:` trailer), or should a stated policy cover it?
+- **Default until Santhosh decides:** the current rule. No AI attribution in commits.
+- **Note:** 2026 norms in public repos (llama.cpp, LLVM, the Linux kernel) expect disclosure and
+  a human who is accountable for every change. Decide before the repo goes public.
+
+## OPEN-2. When to make the repo public (open; default applies)
+- **Default:** private.
+- **Recommendation:** make it public after the first working token, with the D34 files already in
+  place. Public repos also get free CI minutes and security tooling.

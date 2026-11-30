@@ -1,0 +1,52 @@
+# Git attributes for ULIE. Owner: Santhosh. Last updated: 2026-11-30.
+# Normalise text to LF in the repo; check out with the platform default unless set below.
+* text=auto
+
+# Source and build files: always LF.
+*.c       text eol=lf
+*.cc      text eol=lf
+*.cpp     text eol=lf
+*.h       text eol=lf
+*.hpp     text eol=lf
+*.cu      text eol=lf
+*.cuh     text eol=lf
+*.hip     text eol=lf
+*.inl     text eol=lf
+*.rs      text eol=lf
+*.py      text eol=lf
+*.cmake   text eol=lf
+CMakeLists.txt text eol=lf
+*.json    text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.toml    text eol=lf
+*.md      text eol=lf
+*.svg     text eol=lf
+
+# Scripts: shell must be LF (runs on Linux/macOS/WSL); Windows scripts must be CRLF.
+*.sh      text eol=lf
+*.bash    text eol=lf
+*.ps1     text eol=crlf
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+
+# Binary files: never diff or convert.
+*.png     binary
+*.jpg     binary
+*.ico     binary
+*.pdf     binary
+*.safetensors binary
+*.gguf    binary
+*.bin     binary
+*.npy     binary
+*.npz     binary
+
+# GitHub language statistics: count engine code, not docs, research or spikes.
+docs/**        linguist-documentation
+*.md           linguist-documentation
+spikes/**      linguist-documentation
+third_party/** linguist-vendored
+tools/**       linguist-detectable=true
+*.cu           linguist-language=Cuda
+*.cuh          linguist-language=Cuda
+*.hip          linguist-language=C++

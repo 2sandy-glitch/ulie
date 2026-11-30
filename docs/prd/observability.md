@@ -2,6 +2,8 @@
 
 **Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [observability research](../research/domains/observability.md), [recommended-stack](../research/recommended-stack.md) section 10, [inference-fundamentals](../research/domains/inference-fundamentals.md) F5, [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md), [ADR-0020](../adr/0020-security-model.md), [D21](../decisions.md), [NFRs](../nfr.md) sections 3 and 4
 
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md).
+
 ## 12.1 What this section is
 
 Observability means we can answer "what is the engine doing, and why is it slow?" from outside the process ([observability](../research/domains/observability.md), summary). ULIE uses four tools for this:
@@ -25,7 +27,7 @@ The tables below are a short index of those IDs, grouped for a PRD reader. Prior
 - **Metrics are the must-have.** vLLM, SGLang and llama.cpp all serve a Prometheus `/metrics` page with the same core set. We serve the same set ([observability](../research/domains/observability.md) F1).
 - **Same names as vLLM.** Every metric except `ulie_requests_total` (see [open points](#127-open-points-for-owner-review)) is the vLLM name with `ulie_` in place of `vllm:`. Dashboards port by search-and-replace, and our numbers compare with theirs ([ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md) decision 2).
 - **Own small registry, no new dependency.** Atomic counters, gauges, fixed-bucket histograms and a text writer, served by our existing HTTP server. prometheus-cpp `core` is the fallback ([ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md) decision 1; [observability](../research/domains/observability.md) F4).
-- **No percentiles in the engine.** The engine records histograms. Prometheus computes P50/P95/P99. Benchmark reports use exact client-side percentiles ([observability](../research/domains/observability.md), summary; [benchmarking](../benchmarking.md)).
+- **No percentiles in the engine.** The engine records histograms. Prometheus computes P50/P95/P99. Benchmark reports use exact client-side percentiles ([observability](../research/domains/observability.md), summary; [benchmarking](../design-history/benchmarking.md)).
 - **The engine reports only what it alone knows.** Requests, tokens, KV blocks, step times and its own memory split. GPU utilisation, power and temperature come from vendor exporters ([observability](../research/domains/observability.md) F5).
 - **One macro for profiling markers.** It compiles to NVTX v3, ROCTx, ITT or nothing, so engine code stays vendor-neutral ([observability](../research/domains/observability.md) F6, option O-D).
 - **One JSON finish line per request** holds all its timestamps. In one binary, this gives most of what tracing would, for much less cost ([observability](../research/domains/observability.md) F3).
@@ -84,7 +86,7 @@ Columns: ID | Requirement (summary) | Priority | How verified | First milestone 
 | NFR-M06 | No percentiles and no Prometheus summaries in the engine | Must | Code review; `promtool` shows no `summary` type | M2 | [observability](../research/domains/observability.md), summary |
 | NFR-M07 | KV block accounting holds: free + used + cached = total, after every step, drain, cancel, timeout and disconnect | Must | Fuzzed trace-replay test; same assertion in cancel/timeout/disconnect and load tests | M3 | [reliability](../research/domains/reliability.md) |
 | NFR-M08 | Every backend implements `Backend::memory_stats()` feeding `ulie_device_memory_bytes` | Must | T4: sum within 5 % of NVML total; CPU: weights within 5 % of file size | M2 | [observability](../research/domains/observability.md) F5 |
-| NFR-M12 | Metrics cost < 1 % of step time; `observe()` takes no lock, allocates nothing, is never per kernel; a scrape never blocks the engine | Must | On/off benchmark on REF-T, 3 runs each; `observe()` microbenchmark | M3 | [observability](../research/domains/observability.md); [benchmarking](../benchmarking.md) |
+| NFR-M12 | Metrics cost < 1 % of step time; `observe()` takes no lock, allocates nothing, is never per kernel; a scrape never blocks the engine | Must | On/off benchmark on REF-T, 3 runs each; `observe()` microbenchmark | M3 | [observability](../research/domains/observability.md); [benchmarking](../design-history/benchmarking.md) |
 | NFR-M21 | Metric list is versioned; renames follow deprecate → hide → remove over three releases | Should | Golden test fails on undocumented change; release-notes check | M3 | [observability](../research/domains/observability.md) F1 (vLLM policy) |
 
 ### Health and readiness
@@ -177,7 +179,7 @@ Columns: ID | Requirement (summary) | Priority | How verified | First milestone 
 | NFR-R15 | Effective backend, device and dtypes in the log, `/v1/models` and `ulie_engine_info` | [nfr.md section 5](../nfr.md#5-error-handling-and-reliability); [reliability](reliability.md) |
 | NFR-R33 | Watchdog reads the `ulie_engine_last_step_timestamp_seconds` heartbeat | [nfr.md section 5](../nfr.md#5-error-handling-and-reliability) |
 | AR-01 | No vendor headers outside `src/backends/` and `src/kernels/` | [architecture](architecture.md) |
-| Client-side TTFT/TPOT, goodput, published numbers | Benchmark metrics, not engine metrics | [nfr.md section 1](../nfr.md#1-performance); [performance](performance.md); [benchmarking](../benchmarking.md) |
+| Client-side TTFT/TPOT, goodput, published numbers | Benchmark metrics, not engine metrics | [nfr.md section 1](../nfr.md#1-performance); [performance](performance.md); [benchmarking](../design-history/benchmarking.md) |
 
 ## 12.6 What is observable at each milestone
 

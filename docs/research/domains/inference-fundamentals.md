@@ -148,7 +148,7 @@ Notes:
   the draft PRD's worked example.
 - These are ceilings. Real kernels reach a fraction of spec bandwidth; T4 also clocks down at its
   70 W limit. Typical achieved copy bandwidth is commonly reported at 70-90% of spec
-  (**unverified**; the [benchmark protocol](../../benchmarking.md) already requires a measured copy
+  (**unverified**; the [benchmark protocol](../../design-history/benchmarking.md) already requires a measured copy
   benchmark per GPU, which is the right fix).
 - The dev machine reports 8 cores / 16 threads (`lscpu`, 2026-11-24), not the 6 cores in the
   README constraints. Worth correcting in the README.

@@ -1,0 +1,16 @@
+# src/obs/
+
+**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+
+Observability: metrics, request logs and profiling markers.
+
+| Item | Plan |
+|---|---|
+| Goes here | Prometheus counters and gauges (queue, running, KV use, tokens, prefix hits), one finish line per request, NVTX / ROCTX range macros that compile to nothing when off |
+| Never here | Vendor headers in shared code (markers go through a thin wrapper), HTTP serving (that is `server/`) |
+| Key interfaces | `Metrics`, `ULIE_RANGE(name)` |
+| Depends on | core |
+| Planned build day | Day 9, 2026-12-08 (T18) |
+
+Design: [observability](../../docs/design/modules/observability.md) ·
+Layout: [repository-layout.md](../../docs/developer-guide/repository-layout.md)

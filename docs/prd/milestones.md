@@ -1,12 +1,14 @@
 # 17. Milestones
 
-**Status:** 🟢 v1.0 draft, 2026-11-24, updated 2026-11-26 (v1.1, D22), accepted pending owner review · **Built from:** [feasibility §5-§7](../research/feasibility.md), [recommended stack](../research/recommended-stack.md) (backend plan by phase), [decisions D8-D21](../decisions.md), [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md), [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md), [ADR-0012](../adr/0012-staged-process-model.md), [ADR-0014](../adr/0014-deployment-and-hosting.md), [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md), [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md), [architecture v1.0](../architecture.md), [NFRs](../nfr.md), [benchmark protocol](../benchmarking.md)
+**Status:** 🟢 v1.0 draft, 2026-11-24, updated 2026-11-26 (v1.1, D22), accepted pending owner review · **Built from:** [feasibility §5-§7](../research/feasibility.md), [recommended stack](../research/recommended-stack.md) (backend plan by phase), [decisions D8-D21](../decisions.md), [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md), [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md), [ADR-0012](../adr/0012-staged-process-model.md), [ADR-0014](../adr/0014-deployment-and-hosting.md), [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md), [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md), [architecture v1.0](../design-history/architecture.md), [NFRs](../nfr.md), [benchmark protocol](../design-history/benchmarking.md)
+
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). Milestone gates and spike gates are replaced by checkpoints CP0-CP5 and task done-checks ([plan/tasks.md](../plan/tasks.md)).
 
 This section says **what each milestone (M1-M5) must prove before it closes**. It owns no
 requirement IDs. It points to requirements owned by other sections and by [nfr.md](../nfr.md).
 
 The step-by-step build plan (versions, tasks, order inside each milestone, backlog) lives in
-[../plan/milestones.md](../plan/milestones.md). That file is written after this PRD is agreed.
+[../plan/milestones.md](../design-history/milestones.md). That file is written after this PRD is agreed.
 If the two ever disagree, the PRD wins until the owner changes it.
 
 ## 17.1 How milestones work
@@ -18,7 +20,7 @@ If the two ever disagree, the PRD wins until the owner changes it.
 | "First milestone" is the source of truth | Each requirement row in sections 2-9 and in nfr.md names its first milestone. A milestone's done-checks include **every Must row whose first milestone is that milestone**, even if this page does not list it by name | [PRD README](README.md#requirement-tables) |
 | Each milestone ends in a demo | Something the owner can run and show, not only passing tests. This limits the effort risk | [feasibility §6 risk 1](../research/feasibility.md) |
 | Learn, test, build, measure, write up | Each step inside a milestone follows this loop. The owner reviews and approves every step | Owner's working rules |
-| Honest results | Misses are published with the reason, never tuned away | [NFR-P01](../nfr.md#1-performance), [benchmarking.md](../benchmarking.md) |
+| Honest results | Misses are published with the reason, never tuned away | [NFR-P01](../nfr.md#1-performance), [benchmarking.md](../design-history/benchmarking.md) |
 | Rent only for what a T4 cannot show | CPU and free Kaggle T4 first; paid GPUs only for BF16, FlashInfer fast paths, FP8, AMD and headline runs | [feasibility §5](../research/feasibility.md) |
 
 ## 17.2 Before M1: phase 0b gate
@@ -67,7 +69,7 @@ supply-chain checks. No GPU needed.
 | 10 | Host code is clean under ASan, LSan and UBSan | Sanitizer CI job | NFR-R35 | [reliability](../research/domains/reliability.md) |
 | 11 | Metrics registry exists behind its interface; vendor headers stay under `src/backends/` and `src/kernels/` | Unit tests; CI include check | NFR-M02, NFR-M14 | [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md) |
 | 12 | Architecture rules that apply from the start hold: vendor headers isolated, no Python at run time, CPU reference for every op, op choice fixed at load, no silent fallback, only `WeightSource` parses files | CI include and grep checks; unit tests | AR-01 to AR-06, AR-12 to AR-14, AR-21 to AR-23 ([section 5](architecture.md)) | [ADR-0003](../adr/0003-language-cpp-core-and-server.md), [ADR-0005](../adr/0005-backend-abstraction.md) |
-| 13 | Measurement is set up honestly: protocol in force, roofline probe on REF-C, first CPU decode number as % of measured STREAM bandwidth | `ulie bench` on the laptop; results committed under `results/` | NFR-P01, NFR-P02, NFR-P04; NFR-P20 and NFR-P30 (Should) | [inference-fundamentals](../research/domains/inference-fundamentals.md), [benchmarking.md](../benchmarking.md) |
+| 13 | Measurement is set up honestly: protocol in force, roofline probe on REF-C, first CPU decode number as % of measured STREAM bandwidth | `ulie bench` on the laptop; results committed under `results/` | NFR-P01, NFR-P02, NFR-P04; NFR-P20 and NFR-P30 (Should) | [inference-fundamentals](../research/domains/inference-fundamentals.md), [benchmarking.md](../design-history/benchmarking.md) |
 | 14 | Milestone write-up committed (problems hit, trade-offs, what did not work); owner sign-off | Review | All rows above | Owner's working rules |
 
 ## 17.5 M2: GPU and API
@@ -88,7 +90,7 @@ comparisons. Models: Qwen3-0.6B (REF-T0) and Qwen2.5-1.5B-Instruct (REF-T), FP16
 | 7 | Every request has an id and exactly one finish line with timestamps; no prompt text is logged by default; `/metrics` uses vLLM-compatible definitions; profiling markers appear in Nsight | Log and metric schema tests; Nsight capture | NFR-LG08 to NFR-LG12, NFR-LG14, NFR-LG21, NFR-LG23; NFR-M01, NFR-M03 to NFR-M06, NFR-M08, NFR-M13 | [observability](../research/domains/observability.md), [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md) |
 | 8 | Failures behave as specified: sticky device errors fail fast, NaN fails one request only, a disconnect frees KV within one step, errors use the OpenAI envelope, a failed stream ends with an SSE `error` event | Fault-injection flags; `compute-sanitizer` clean on the GPU suite | NFR-R02, NFR-R04 to NFR-R07, NFR-R09, NFR-R18 to NFR-R20, NFR-R23, NFR-R36, NFR-R38 (first flags) | [D17](../decisions.md), [ADR-0012](../adr/0012-staged-process-model.md), [reliability](../research/domains/reliability.md) |
 | 9 | One model on one device per process; max context, body size and thread-pool limits are explicit; HTTP sits behind the `HttpServer` interface | Unit and integration tests; start-up log check | NFR-SC01, NFR-SC07, NFR-SC12, NFR-SC14, NFR-SC16, NFR-SC17; AR-11 | [api-and-serving](../research/domains/api-and-serving.md), [distributed-inference](../research/domains/distributed-inference.md) |
-| 10 | Benchmark harness is trustworthy: `--fake-model` client sanity check passes; first fair comparisons with vLLM and llama.cpp on REF-T; single-stream decode reported as % of roofline; cold-start breakdown and the release regression baseline recorded | `ulie bench` and pinned `vllm bench serve`; results committed | NFR-P05, NFR-P06, NFR-P07 (reported), NFR-P09, NFR-P15, NFR-P27 (binary), NFR-P29; NFR-P10 and NFR-P26 (Should) | [D20](../decisions.md), [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md), [benchmarking.md](../benchmarking.md) |
+| 10 | Benchmark harness is trustworthy: `--fake-model` client sanity check passes; first fair comparisons with vLLM and llama.cpp on REF-T; single-stream decode reported as % of roofline; cold-start breakdown and the release regression baseline recorded | `ulie bench` and pinned `vllm bench serve`; results committed | NFR-P05, NFR-P06, NFR-P07 (reported), NFR-P09, NFR-P15, NFR-P27 (binary), NFR-P29; NFR-P10 and NFR-P26 (Should) | [D20](../decisions.md), [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md), [benchmarking.md](../design-history/benchmarking.md) |
 | 11 | Milestone write-up committed; owner sign-off | Review | All rows above | Owner's working rules |
 
 ## 17.6 M3: Serving core
@@ -147,7 +149,7 @@ and release hardening. M5 closes v1.0.
 |---|---|---|---|---|
 | 1 | The full test suite passes on a rented MI300X (gfx942); AMD numbers are published with the REF-L tests; HIP sticky-error behaviour recorded; ROCm image built | Suite run on RunPod; results committed | NFR-SC30 (run); NFR-P21, NFR-R41, NFR-M15, NFR-M18 (Should); Must rows in [section 6](backends-and-compatibility.md) with first milestone M5 | [D12](../decisions.md), [D19](../decisions.md), [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md) |
 | 2 | Worker mode (Should): `kill -9` of the worker leaves the front up, returns 503 and restarts the worker; no orphan holds device memory; crash-loop breaker works; IPC cost per token published | Fault-injection tests on Linux (and Windows CPU) | NFR-R25 to NFR-R29 (Should) | [D17](../decisions.md), [ADR-0012](../adr/0012-staged-process-model.md) |
-| 3 | Headline targets are published as met or missed with the reason: single-stream decode ≥ 70% of roofline on REF-T and REF-L; throughput against vLLM at 64 users; TensorRT-LLM ceiling run on the L4 (Could) | Benchmark runs per the protocol | NFR-P07 (target), NFR-P14 (published), NFR-P16 (Could part), NFR-P01 | [D20](../decisions.md), [benchmarking.md](../benchmarking.md) |
+| 3 | Headline targets are published as met or missed with the reason: single-stream decode ≥ 70% of roofline on REF-T and REF-L; throughput against vLLM at 64 users; TensorRT-LLM ceiling run on the L4 (Could) | Benchmark runs per the protocol | NFR-P07 (target), NFR-P14 (published), NFR-P16 (Could part), NFR-P01 | [D20](../decisions.md), [benchmarking.md](../design-history/benchmarking.md) |
 | 4 | Release artefacts: tar/zip that installs without admin; CPU, CUDA and ROCm Docker images; SemVer and changelog; deprecation warnings; attestations if the repo is public | Release checklist; install test on clean runners | NFR-LG22, NFR-S29 (Should); Must rows in [section 9](api.md) and [section 6](backends-and-compatibility.md) with first milestone M5 | [ADR-0014](../adr/0014-deployment-and-hosting.md), [licensing-and-maintainability](../research/domains/licensing-and-maintainability.md) |
 | 5 | Windows: CPU path tested in CI; Windows + CUDA built, not GPU-tested; graceful shutdown on Ctrl-C (Should) | CI jobs | NFR-SC29, NFR-R32 (Should) | [D13](../decisions.md), [ADR-0008](../adr/0008-platform-support-tiers.md) |
 | 6 | The compatibility matrix is published and dated: every cell is tested, untested or out of scope | Review against CI and results files | Rows in [section 6](backends-and-compatibility.md) | [D13](../decisions.md), [ADR-0008](../adr/0008-platform-support-tiers.md) |
@@ -254,8 +256,8 @@ sections ([2](goals-and-non-goals.md), [3](users-and-use-cases.md), [5](architec
 
 | Document | What it adds |
 |---|---|
-| [../plan/milestones.md](../plan/milestones.md) | Versions, tasks and order inside each milestone; the backlog (written after this PRD) |
+| [../plan/milestones.md](../design-history/milestones.md) | Versions, tasks and order inside each milestone; the backlog (written after this PRD) |
 | [18. Risks and open questions](risks-and-open-questions.md) | Risks that could move a milestone and their mitigations |
 | [14. Testing and benchmarking](testing-and-benchmarking.md) | The test layers and gates used in the done-checks |
 | [nfr.md](../nfr.md) | Every NFR named above, with its full text and verification |
-| [benchmarking.md](../benchmarking.md) | How every number in a milestone report is measured |
+| [benchmarking.md](../design-history/benchmarking.md) | How every number in a milestone report is measured |

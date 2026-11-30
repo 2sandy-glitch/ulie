@@ -11,7 +11,7 @@
 - ULIE is an inference server. Its live state (requests, KV blocks, prefix cache, metrics) lives in memory and dies with the process. That is normal for vLLM, SGLang and llama-server.
 - D17 makes failure handling "fail fast, external restart". A restart must start clean, so no live state should need saving.
 - Models are files on disk, pinned by Hugging Face commit hash ([model-formats-and-loading](../research/domains/model-formats-and-loading.md)).
-- Benchmark results go to `results/<version>/` as CSV/JSON in git ([benchmarking](../benchmarking.md)).
+- Benchmark results go to `results/<version>/` as CSV/JSON in git ([benchmarking](../design-history/benchmarking.md)).
 - API keys come from a key file; secrets only from env or files (D18; [api-and-serving](../research/domains/api-and-serving.md), [security-and-supply-chain](../research/domains/security-and-supply-chain.md)).
 - The OpenAI Responses API can store state, but `store=false` needs none, and `previous_response_id` is optional ([api-and-serving](../research/domains/api-and-serving.md)).
 - No research note found a v1 feature that needs a database. The brief lists "API key management" ([brief](../research/brief.md)), which a key file covers for one tenant.
@@ -60,4 +60,4 @@
 ## Links
 - [api-and-serving](../research/domains/api-and-serving.md), [security-and-supply-chain](../research/domains/security-and-supply-chain.md)
 - [reliability](../research/domains/reliability.md), [deployment-and-environments](../research/domains/deployment-and-environments.md)
-- [model-formats-and-loading](../research/domains/model-formats-and-loading.md), [benchmarking](../benchmarking.md)
+- [model-formats-and-loading](../research/domains/model-formats-and-loading.md), [benchmarking](../design-history/benchmarking.md)

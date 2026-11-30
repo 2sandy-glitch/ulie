@@ -131,7 +131,7 @@ they take hours, so use 7.1b instead.
 
 ### 7.1b P3 and P4 in GitHub Actions (free, no local download)
 
-This is the fallback named in [milestones.md](../plan/milestones.md) section 4. Put this file at
+This is the fallback named in [milestones.md](../design-history/milestones.md) section 4. Put this file at
 `.github/workflows/s2-compile.yml`, push it, and read the two job logs. It also tests the future
 NFR-SC30 compile-only job.
 

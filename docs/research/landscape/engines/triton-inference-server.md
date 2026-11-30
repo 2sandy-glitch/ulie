@@ -336,7 +336,7 @@ Then run plain `vllm serve Qwen/Qwen3-0.6B` in the same container and compare TT
 **Exercise 4 - CPU, read the code (~2 h).** Read `core/src/dynamic_batch_scheduler.cc` and
 `vllm_backend/src/model.py`. Write down: where the queue-delay timer fires, how a batch is
 handed to an instance, and how `model.py` sends many responses for one request. Compare with
-ULIE's scheduler sketch in [architecture.md section 4.3](../../../architecture.md).
+ULIE's scheduler sketch in [architecture.md section 4.3](../../../design-history/architecture.md).
 
 **Exercise 5 - CPU, ensemble (~1 h).** In Exercise 1's setup, build a 2-step ensemble:
 a Python-backend `upper` model (string → uppercase) feeding an `identity` Python model. Use
@@ -401,4 +401,4 @@ All checked 2026-11-25.
 - MLPerf 1.0 (vendor): <https://developer.nvidia.com/blog/extending-nvidia-performance-leadership-with-mlperf-inference-1-0-results/>
 - Independent overhead study: <https://arxiv.org/pdf/2312.06838>
 - AIPerf replacing GenAI-Perf: <https://docs.nvidia.com/aiperf/latest/getting-started/migrating-from-gen-ai-perf.md>
-- ULIE context: [recommended-stack.md](../../recommended-stack.md), [decisions.md](../../../decisions.md), [architecture.md](../../../architecture.md)
+- ULIE context: [recommended-stack.md](../../recommended-stack.md), [decisions.md](../../../decisions.md), [architecture.md](../../../design-history/architecture.md)

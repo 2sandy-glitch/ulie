@@ -24,7 +24,7 @@ Every domain note and engine teardown has the same sections:
 Rules:
 - Primary sources (official docs, papers, source code) over blog posts.
 - Every claim about a version or support level carries the date it was checked.
-- Hands-on runs of existing engines use the [benchmark protocol](../benchmarking.md).
+- Hands-on runs of existing engines use the [benchmark protocol](../design-history/benchmarking.md).
 
 ## Tracker
 | # | Domain | Priority | Status |

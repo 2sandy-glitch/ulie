@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 860" width="1400" height="860" role="img" aria-labelledby="t d">
+  <title id="t">Life of a request in ULIE v2</title>
+  <desc id="d">One streaming chat request. Left column: the server thread on the way in (receive, check, template and tokenize, submit). Middle: the engine thread each step (schedule, KV blocks, stage inputs, forward, sample, emit), looping for every new token. Right: the server thread on the way out (detokenize, SSE chunk, finish, cancel).</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#495057"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #212529; }
+      .h1 { font-size: 28px; font-weight: 700; }
+      .h2 { font-size: 15px; fill: #495057; }
+      .lt { font-size: 16px; font-weight: 700; }
+      .ld { font-size: 12px; fill: #495057; }
+      .bt { font-size: 14px; font-weight: 700; }
+      .bs { font-size: 12px; fill: #343a40; }
+      .al { font-size: 12px; fill: #343a40; font-style: italic; }
+      .foot { font-size: 12px; fill: #6c757d; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1400" height="860" fill="#ffffff"/>
+  <text x="30" y="44" class="h1">Life of a request (one streaming chat call)</text>
+  <text x="30" y="70" class="h2">Server threads handle one connection each. One engine thread runs every step for all requests.</text>
+  <rect x="30" y="90" width="420" height="700" rx="12" fill="#e3fafc" stroke="#15aabf" stroke-width="2"/>
+  <text x="240.0" y="118" class="lt" text-anchor="middle">Server thread: way in</text>
+  <rect x="490" y="90" width="420" height="700" rx="12" fill="#fff9db" stroke="#f59f00" stroke-width="2"/>
+  <text x="700.0" y="118" class="lt" text-anchor="middle">Engine thread: every step</text>
+  <rect x="950" y="90" width="420" height="700" rx="12" fill="#e3fafc" stroke="#15aabf" stroke-width="2"/>
+  <text x="1160.0" y="118" class="lt" text-anchor="middle">Server thread: way out</text>
+  <rect x="50" y="136" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="240.0" y="171" class="bt" text-anchor="middle">1. Receive</text>
+  <text x="240.0" y="188" class="bs" text-anchor="middle">POST /v1/chat/completions, stream: true</text>
+  <rect x="50" y="232" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="240.0" y="267" class="bt" text-anchor="middle">2. Check</text>
+  <text x="240.0" y="284" class="bs" text-anchor="middle">API key, body size, limits; bad input = 4xx</text>
+  <rect x="50" y="328" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="240.0" y="363" class="bt" text-anchor="middle">3. Template + tokenize</text>
+  <text x="240.0" y="380" class="bs" text-anchor="middle">chat template, then HF tokenizer</text>
+  <rect x="50" y="424" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="240.0" y="459" class="bt" text-anchor="middle">4. Submit</text>
+  <text x="240.0" y="476" class="bs" text-anchor="middle">EngineChannel; queue full = 503 + Retry-After</text>
+  <line x1="240.0" y1="214" x2="240.0" y2="232" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="240.0" y1="310" x2="240.0" y2="328" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="240.0" y1="406" x2="240.0" y2="424" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="510" y="136" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="700.0" y="171" class="bt" text-anchor="middle">5. Schedule</text>
+  <text x="700.0" y="188" class="bs" text-anchor="middle">running first, then waiting; token budget</text>
+  <rect x="510" y="232" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="700.0" y="267" class="bt" text-anchor="middle">6. KV blocks</text>
+  <text x="700.0" y="284" class="bs" text-anchor="middle">prefix hash lookup, then new blocks</text>
+  <rect x="510" y="328" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="700.0" y="363" class="bt" text-anchor="middle">7. Stage inputs</text>
+  <text x="700.0" y="380" class="bs" text-anchor="middle">pinned ring slot, block-table diff</text>
+  <rect x="510" y="424" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="700.0" y="459" class="bt" text-anchor="middle">8. Forward</text>
+  <text x="700.0" y="476" class="bs" text-anchor="middle">forward(StepInputs&amp;) via ops registry</text>
+  <rect x="510" y="520" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="700.0" y="555" class="bt" text-anchor="middle">9. Sample</text>
+  <text x="700.0" y="572" class="bs" text-anchor="middle">Philox RNG; token into the state row</text>
+  <rect x="510" y="616" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="700.0" y="651" class="bt" text-anchor="middle">10. Emit</text>
+  <text x="700.0" y="668" class="bs" text-anchor="middle">tokens, finish reason, or preempt</text>
+  <line x1="700.0" y1="214" x2="700.0" y2="232" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="700.0" y1="310" x2="700.0" y2="328" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="700.0" y1="406" x2="700.0" y2="424" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="700.0" y1="502" x2="700.0" y2="520" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="700.0" y1="598" x2="700.0" y2="616" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="970" y="136" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="1160.0" y="171" class="bt" text-anchor="middle">11. Detokenize</text>
+  <text x="1160.0" y="188" class="bs" text-anchor="middle">DecodeStream; hold back stop strings</text>
+  <rect x="970" y="232" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="1160.0" y="267" class="bt" text-anchor="middle">12. Stream</text>
+  <text x="1160.0" y="284" class="bs" text-anchor="middle">SSE data: chunk per piece of text</text>
+  <rect x="970" y="328" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="1160.0" y="363" class="bt" text-anchor="middle">13. Finish</text>
+  <text x="1160.0" y="380" class="bs" text-anchor="middle">usage chunk, then data: [DONE]</text>
+  <rect x="970" y="424" width="380" height="78" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="1160.0" y="459" class="bt" text-anchor="middle">14. Cancel (if needed)</text>
+  <text x="1160.0" y="476" class="bs" text-anchor="middle">client gone: cancel; blocks freed</text>
+  <line x1="1160.0" y1="214" x2="1160.0" y2="232" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="1160.0" y1="310" x2="1160.0" y2="328" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="1160.0" y1="406" x2="1160.0" y2="424" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <path d="M 430 463.0 L 470 463.0 L 470 175.0 L 510 175.0" fill="none" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <path d="M 890 655.0 L 930 655.0 L 930 175.0 L 970 175.0" fill="none" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <path d="M 510 669.0 L 498 669.0 L 498 189.0 L 508 189.0" fill="none" stroke="#495057" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+  <text x="700.0" y="720" class="al" text-anchor="middle">Loop: next step adds new requests (continuous batching)</text>
+  <path d="M 1160.0 502 L 1160.0 542 L 940 542" fill="none" stroke="#495057" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+  <text x="1160.0" y="564" class="al" text-anchor="middle">cancel goes back through EngineChannel</text>
+  <text x="30" y="820" class="foot">Long prompts run in chunks over several steps (chunked prefill). If KV blocks run out, the newest request is preempted and recomputed later.</text>
+  <text x="30" y="840" class="foot">Owner: Santhosh. Last updated 2026-11-30. Status: planned. Step numbers match docs/design/README.md section 6.</text>
+</svg>

@@ -1,13 +1,15 @@
 # ULIE PRD v1.0
 
-**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [recommended stack](../research/recommended-stack.md), [feasibility](../research/feasibility.md), [owner's brief](../research/brief.md), [decisions D1-D21](../decisions.md), [ADR-0001 to ADR-0022](../adr/README.md), [architecture v1.0](../architecture.md), [NFRs](../nfr.md), [benchmark protocol](../benchmarking.md)
+**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [recommended stack](../research/recommended-stack.md), [feasibility](../research/feasibility.md), [owner's brief](../research/brief.md), [decisions D1-D21](../decisions.md), [ADR-0001 to ADR-0022](../adr/README.md), [architecture v1.0](../design-history/architecture.md), [NFRs](../nfr.md), [benchmark protocol](../design-history/benchmarking.md)
+
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). Other changes: generality first ([D23](../decisions.md)); targets as % of each device's roofline with REF-* as examples; INT4 weight-only is a v1.0 Must and any model size that fits is in scope ([D32](../decisions.md)); support tiers become validation status ([D33](../decisions.md)); design changes go through [RFCs](../rfcs/README.md) ([D35](../decisions.md)).
 
 This is the product requirements document (PRD) for **ULIE (Universal LLM Inference Engine)**.
 The binary is `ulie`. The GitHub repo is still named `tinyserve`; renaming it is the owner's
 action ([D8](../decisions.md)).
 
 The PRD says **what** ULIE must do, **for whom**, and **how we check it is done**. It does not
-say how each part is built. That lives in [architecture.md](../architecture.md) and the
+say how each part is built. That lives in [architecture.md](../design-history/architecture.md) and the
 [ADRs](../adr/README.md). How well ULIE does it (speed, security, logs, metrics, reliability,
 limits) lives in [nfr.md](../nfr.md).
 
@@ -21,12 +23,12 @@ limits) lives in [nfr.md](../nfr.md).
 | [Domain notes](../research/domains/) and [engine teardowns](../research/engines/) | Evidence for each requirement. Every claim cites one |
 | [decisions.md](../decisions.md) D8-D21 | Settle research questions R1-R13. The PRD follows them exactly and does not reopen them |
 | [ADRs](../adr/README.md) 0001-0022 | Full reasoning behind each decision |
-| [architecture.md](../architecture.md) v1.0 | Layers, interfaces and request flow the requirements refer to |
+| [architecture.md](../design-history/architecture.md) v1.0 | Layers, interfaces and request flow the requirements refer to |
 | [nfr.md](../nfr.md) v1.0 | All NFR-* requirements. The PRD links to them and never redefines them. Summary sections (10-13, 16) index them with a one-line summary and copied priority and milestone; nfr.md wins on any difference |
-| [benchmarking.md](../benchmarking.md) | How every performance number is measured |
+| [benchmarking.md](../design-history/benchmarking.md) | How every performance number is measured |
 
-**Not evidence.** The drafts written before the research ([requirements.md](../requirements.md),
-[platform-support.md](../platform-support.md), [roadmap.md](../roadmap.md) and the PRD v0.1 text)
+**Not evidence.** The drafts written before the research ([requirements.md](../design-history/requirements.md),
+[platform-support.md](../design-history/platform-support.md), [roadmap.md](../design-history/roadmap.md) and the PRD v0.1 text)
 are superseded. They were used only for structure and ideas. No requirement here cites them.
 
 ## Sections
@@ -39,7 +41,7 @@ One file per section. Each file starts with `# N. Section` and a status line lik
 | 2 | [Goals and non-goals](goals-and-non-goals.md) | The six goals as checkable outcomes; what ULIE will not do | G, NG | [brief](../research/brief.md), [feasibility §1-3](../research/feasibility.md) |
 | 3 | [Users and use cases](users-and-use-cases.md) | Who runs ULIE and what they do with it | UC | [api-and-serving](../research/domains/api-and-serving.md), [deployment-and-environments](../research/domains/deployment-and-environments.md) |
 | 4 | [Scope and phases](scope-and-phases.md) | What is in v1.0, what is later, what is out | None (uses G, NG) | [feasibility](../research/feasibility.md), [recommended stack](../research/recommended-stack.md) |
-| 5 | [Architecture](architecture.md) | Architecture rules the code must keep (layers, interfaces, no silent fallback) | AR | [architecture.md](../architecture.md), ADR-0003, 0004, 0005, 0012, 0017 |
+| 5 | [Architecture](architecture.md) | Architecture rules the code must keep (layers, interfaces, no silent fallback) | AR | [architecture.md](../design-history/architecture.md), ADR-0003, 0004, 0005, 0012, 0017 |
 | 6 | [Backends and compatibility](backends-and-compatibility.md) | Backends, platform tiers, compatibility matrix | BC | [hardware-and-accelerators](../research/domains/hardware-and-accelerators.md), D12, D13, ADR-0007, 0008 |
 | 7 | [Model support](model-support.md) | Architectures, formats, tokenizer, quantized weights | FR-M | [model-architectures](../research/domains/model-architectures.md), [model-formats-and-loading](../research/domains/model-formats-and-loading.md), D14, D15 |
 | 8 | [Functional requirements](functional-requirements.md) | Decoding, scheduling, KV cache, kernels, execution | FR-D, FR-S, FR-K, FR-G, FR-E | [scheduling-and-batching](../research/domains/scheduling-and-batching.md), [memory-and-kv-cache](../research/domains/memory-and-kv-cache.md), [quantization-and-optimization](../research/domains/quantization-and-optimization.md) |
@@ -48,7 +50,7 @@ One file per section. Each file starts with `# N. Section` and a status line lik
 | 11 | [Reliability](reliability.md) | Summary and links to the reliability NFRs | None (links NFR-R) | [nfr.md §5](../nfr.md#5-error-handling-and-reliability) |
 | 12 | [Observability](observability.md) | Summary and links to the logging and monitoring NFRs | None (links NFR-LG, NFR-M) | [nfr.md §3-4](../nfr.md#3-logging) |
 | 13 | [Security](security.md) | Summary and links to the security NFRs | None (links NFR-S) | [nfr.md §2](../nfr.md#2-security-and-auth) |
-| 14 | [Testing and benchmarking](testing-and-benchmarking.md) | How the requirements are checked: test layers, baselines, gates | TB | [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md), [benchmarking.md](../benchmarking.md), ADR-0021 |
+| 14 | [Testing and benchmarking](testing-and-benchmarking.md) | How the requirements are checked: test layers, baselines, gates | TB | [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md), [benchmarking.md](../design-history/benchmarking.md), ADR-0021 |
 | 15 | [Deployment and packaging](deployment.md) | Binaries, Docker images, config, hosting, licence and release checks | DP | [deployment-and-environments](../research/domains/deployment-and-environments.md), D18, D19 |
 | 16 | [Licensing and maintenance](licensing-and-maintenance.md) | Licence, dependency policy, upkeep | None (links NFR-S) | [licensing-and-maintainability](../research/domains/licensing-and-maintainability.md), ADR-0022 |
 | 17 | [Milestones](milestones.md) | M1-M5 and which requirements each one checks | None | [feasibility §7](../research/feasibility.md) |
@@ -282,14 +284,14 @@ The phase match is approximate. ADRs use phase labels; the PRD and NFRs use M1-M
 |---|---|---|
 | One developer, learning as they go | Reuse what is large and well tuned; build what is serving-specific and teaches the most. Scope is phased | [recommended stack](../research/recommended-stack.md), D10 |
 | No local GPU; dev laptop is an 8-core/16-thread AVX2 (Ryzen 7 7735HS) CPU with ~14 GB RAM (`lscpu`; the brief said 6-core) | M1 is CPU-only. GPU work runs on a free Kaggle T4, then rented GPUs at milestones | [feasibility §5](../research/feasibility.md) |
-| Small budget | Paid GPU time only for milestone runs. Every run follows the benchmark protocol so it need not be repeated | [feasibility §5](../research/feasibility.md), [benchmarking.md](../benchmarking.md) |
+| Small budget | Paid GPU time only for milestone runs. Every run follows the benchmark protocol so it need not be repeated | [feasibility §5](../research/feasibility.md), [benchmarking.md](../design-history/benchmarking.md) |
 | Public models and data only | Test and benchmark models are public Hugging Face models pinned by commit (for example Qwen3-0.6B, Qwen2.5-1.5B-Instruct) | D14, [nfr.md](../nfr.md) NFR-S09 |
 | Portfolio project | Results are published with misses and reasons, never tuned to fit | [nfr.md](../nfr.md) NFR-P01 |
 | Optional Modal T4 credit | A scheduled GPU test job may use Modal (about $0.59/h, $30/month free credit, checked 2026-11-24). Optional, owner to confirm; Kaggle T4 is the fallback (TB-05) | [testing-and-benchmarking F7](../research/domains/testing-and-benchmarking.md) |
 
 ## Glossary
 
-The full glossary is in [architecture.md §10](../architecture.md#10-glossary). These are the
+The full glossary is in [architecture.md §10](../design-history/architecture.md#10-glossary). These are the
 terms used most in the PRD.
 
 | Term | Meaning |
@@ -423,8 +425,8 @@ The PRD is agreed when every box is ticked.
 - [ ] Every link in the PRD resolves.
 - [ ] The owner has read every section and signed it off below.
 
-The older drafts ([requirements.md](../requirements.md),
-[platform-support.md](../platform-support.md), [roadmap.md](../roadmap.md)) were replaced on
+The older drafts ([requirements.md](../design-history/requirements.md),
+[platform-support.md](../design-history/platform-support.md), [roadmap.md](../design-history/roadmap.md)) were replaced on
 2026-11-24 by short pointers to this PRD, [nfr.md](../nfr.md) and the plan. Their old text is in
 git history.
 

@@ -1,0 +1,59 @@
+name: Bug report
+description: A crash, error, hang or wrong behaviour (not wrong model output; use "Wrong output" for that).
+title: "[Bug]: "
+labels: ["kind/bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Search existing issues first. Security problems go to SECURITY.md, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands, config and request body. The smallest case that shows the bug.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and error output
+      description: Relevant JSON log lines or the full error. Remove anything private.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: ULIE version or commit
+      placeholder: "v0.1.0 or commit abc1234"
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options: ["cpu", "cuda", "hip", "not sure"]
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`ulie doctor` output"
+      description: Run `ulie doctor --output results.json` and paste the file, or the console output if it fails.
+      render: json
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true

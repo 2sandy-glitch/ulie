@@ -519,4 +519,4 @@ All checked 2026-11-25.
 | 16 | [Anyscale: PD disaggregation on AMD MI325X (12 Jun 2026)](https://www.anyscale.com/blog/ray-vllm-prefill-decode-disaggregation-amd-mi325x-67-percent-savings) | Vendor blog |
 | 17 | [Ray forum: "Ray Serve LLM APIs has 2~3x higher latency" (Apr-May 2025)](https://discuss.ray.io/t/ray-serve-llm-apis-has-2-3x-higher-latency/22356) | Community + maintainer replies |
 | 18 | [vLLM Router release blog (Dec 2025)](https://vllm.ai/blog/2025-12-13-vllm-router-release), [vLLM wide-EP large-scale serving blog](https://vllm.ai/blog/2025-12-17-large-scale-serving) | Related project blogs |
-| 19 | ULIE context: [recommended-stack](../../recommended-stack.md), [decisions](../../../decisions.md), [architecture](../../../architecture.md), [vLLM teardown](../../engines/vllm.md) | Internal |
+| 19 | ULIE context: [recommended-stack](../../recommended-stack.md), [decisions](../../../decisions.md), [architecture](../../../design-history/architecture.md), [vLLM teardown](../../engines/vllm.md) | Internal |

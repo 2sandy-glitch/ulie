@@ -207,7 +207,7 @@ and pick one at run time.
 
 ### Hands-on
 Not run yet. This machine has no C++ compiler or CMake installed, and no GPU. Planned (using the
-[benchmark protocol](../../benchmarking.md)) on a Kaggle/Colab T4:
+[benchmark protocol](../../design-history/benchmarking.md)) on a Kaggle/Colab T4:
 1. Prebuilt CUDA binary or `cmake -B build -DGGML_CUDA=ON && cmake --build build -j`.
 2. `llama-bench -m Qwen3-0.6B-Q8_0.gguf -ngl 99 -p 512 -n 128` and the same with Q4_K_M and F16.
 3. `llama-server -m ... -np 8 --metrics`, then `vllm bench serve` style load at 1/8/32 users.

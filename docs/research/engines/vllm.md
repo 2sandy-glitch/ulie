@@ -165,7 +165,7 @@ vLLM V1 is **multi-process** ([S3](https://docs.vllm.ai/en/latest/design/arch_ov
 | Huge community; a reference to benchmark against | Hard to read as a learner: abstractions grown for scale, not clarity |
 
 ### Hands-on
-Not run yet (no GPU in this research step). Plan, to follow the [benchmark protocol](../../benchmarking.md):
+Not run yet (no GPU in this research step). Plan, to follow the [benchmark protocol](../../design-history/benchmarking.md):
 - Kaggle or Colab T4, vLLM v0.34.x, Qwen2.5-0.5B-Instruct and 1.5B in **FP16** (T4 has no fast BF16).
 - Expect the `TRITON_ATTN` backend on T4 (FlashAttention needs CC ≥ 8.0). This is an **inference from the backend table, unverified**; confirm in the startup log ([S11](https://docs.vllm.ai/en/latest/design/attention_backends.html)).
 - Measure TTFT, ITL, throughput at 1/8/32 concurrent; KV blocks available; startup time with and without compile cache. These numbers become our baseline for R13.

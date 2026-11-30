@@ -1,8 +1,10 @@
 # 5. Architecture
 
-**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [architecture v1.0](../architecture.md), [ADR-0001 to ADR-0022](../adr/README.md), [decisions D8-D21](../decisions.md), [recommended-stack](../research/recommended-stack.md), [hardware-and-accelerators](../research/domains/hardware-and-accelerators.md), [model-architectures](../research/domains/model-architectures.md), [memory-and-kv-cache](../research/domains/memory-and-kv-cache.md), [scheduling-and-batching](../research/domains/scheduling-and-batching.md), [distributed-inference](../research/domains/distributed-inference.md), [reliability](../research/domains/reliability.md)
+**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [architecture v1.0](../design-history/architecture.md), [ADR-0001 to ADR-0022](../adr/README.md), [decisions D8-D21](../decisions.md), [recommended-stack](../research/recommended-stack.md), [hardware-and-accelerators](../research/domains/hardware-and-accelerators.md), [model-architectures](../research/domains/model-architectures.md), [memory-and-kv-cache](../research/domains/memory-and-kv-cache.md), [scheduling-and-batching](../research/domains/scheduling-and-batching.md), [distributed-inference](../research/domains/distributed-inference.md), [reliability](../research/domains/reliability.md)
 
-This section is short on purpose. The full design lives in [architecture.md](../architecture.md)
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). The current design is [architecture v2](../design/README.md) (D23, D28-D31, ADR-0023 to ADR-0025).
+
+This section is short on purpose. The full design lives in [architecture.md](../design-history/architecture.md)
 and the reasons live in the [ADRs](../adr/README.md). This section does two things:
 
 1. It gives a one-page summary, so a PRD reader knows the shape of the system.
@@ -17,7 +19,7 @@ and the reasons live in the [ADRs](../adr/README.md). This section does two thin
 - Nothing changes device or precision silently.
 - New models and new hardware are added through registries, not by changing the core.
 
-If this section and [architecture.md](../architecture.md) disagree, architecture.md wins for
+If this section and [architecture.md](../design-history/architecture.md) disagree, architecture.md wins for
 design detail and this section wins for the AR- rule text, priority and milestone. A design change
 needs a new ADR first ([ADR-0001](../adr/0001-record-architecture-decisions.md)).
 
@@ -26,7 +28,7 @@ needs a new ADR first ([ADR-0001](../adr/0001-record-architecture-decisions.md))
 ### The layers
 The brief's key rule holds: **serving, runtime and hardware backend are separate**
 ([brief](../research/brief.md) section 1). Each layer talks only to the one below it, through a
-small interface ([architecture §3](../architecture.md)).
+small interface ([architecture §3](../design-history/architecture.md)).
 
 ![ULIE architecture v1.0](../images/ulie-architecture-v1.png)
 
@@ -39,7 +41,7 @@ small interface ([architecture §3](../architecture.md)).
 | Backends | `Device`, `Buffer`, `Stream`, `Event`; CPU (x86, ARM), CUDA, HIP | Vendor runtimes | [0005](../adr/0005-backend-abstraction.md), [0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md), [0008](../adr/0008-platform-support-tiers.md) |
 | Cross-cutting | Metrics, logs, security, config, model files, build, test | Used by every layer | [0013](../adr/0013-configuration-flags-env-yaml.md), [0018](../adr/0018-build-and-dependencies.md), [0019](../adr/0019-observability-metrics-and-profiling-markers.md), [0021](../adr/0021-testing-and-benchmarking-approach.md) |
 
-One request, step by step, is in [architecture §5](../architecture.md) and
+One request, step by step, is in [architecture §5](../design-history/architecture.md) and
 [Figure 2](../images/ulie-request-flow-v1.png).
 
 ### Reuse, abstract, build
@@ -71,7 +73,7 @@ From D13 and [ADR-0008](../adr/0008-platform-support-tiers.md). Detail and check
 | Not in v1 / never | OpenVINO, QNN, TensorRT (not in v1); pre-Turing NVIDIA (never) |
 
 ### How the shape meets the brief's six goals
-Full table: [architecture §8](../architecture.md).
+Full table: [architecture §8](../design-history/architecture.md).
 
 | Goal | Main architectural means | Rules |
 |---|---|---|
@@ -85,7 +87,7 @@ Full table: [architecture §8](../architecture.md).
 ## 5.2 Architecture rules (AR-)
 
 These rules hold across the whole code base. AR-01 to AR-12 started in
-[architecture §6.4](../architecture.md) with the same IDs; the text is extended here, and this
+[architecture §6.4](../design-history/architecture.md) with the same IDs; the text is extended here, and this
 section now owns them. Where the two differ, this section wins. AR-13 onward are added here. Where
 a rule overlaps an NFR, the NFR is linked and owns the detailed test; the AR- row owns the
 structural rule.
@@ -113,7 +115,7 @@ serving core is M3. "M1 (M5)" means first checked at M1, fully checked at M5.
 | AR-01 | CUDA, HIP and other vendor headers (NVTX, ROCTx, NVML, ITT) appear only under `src/backends/` and `src/kernels/`. Everything else depends only on our interfaces | Must | CI include/grep check on every PR. Marker headers also covered by NFR-M14 | M1 | [ADR-0005](../adr/0005-backend-abstraction.md), [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md) |
 | AR-02 | No Python is needed at run time. Python lives only in `tools/` and tests | Must | Release check: no interpreter in the tar/zip or Docker image; CI grep under `src/` | M1 | [ADR-0003](../adr/0003-language-cpp-core-and-server.md), [D9](../decisions.md) |
 | AR-11 | Serving and runtime talk only through `EngineChannel` (submit, stream, cancel, stats), by messages, with no shared mutable state | Must | Code review; engine tests run behind a fake channel. Detailed test owned by NFR-R23 | M2 | [ADR-0012](../adr/0012-staged-process-model.md) |
-| AR-13 | Dependencies point down the layers only: `api`/`server` → `engine` → `cache`/`models`/`weights`/`tokenizer` → `ops` → `kernels`/`backends`. `core` and `obs` may be used by all and depend on nothing above them | Must | CMake: each folder is its own target with declared links; a CI script fails on an upward or sideways link (for example `server` linking `kernels`) | M1 | [architecture §3, §7](../architecture.md), [ADR-0005](../adr/0005-backend-abstraction.md) |
+| AR-13 | Dependencies point down the layers only: `api`/`server` → `engine` → `cache`/`models`/`weights`/`tokenizer` → `ops` → `kernels`/`backends`. `core` and `obs` may be used by all and depend on nothing above them | Must | CMake: each folder is its own target with declared links; a CI script fails on an upward or sideways link (for example `server` linking `kernels`) | M1 | [architecture §3, §7](../design-history/architecture.md), [ADR-0005](../adr/0005-backend-abstraction.md) |
 | AR-22 | v1 has no database. Live state is in process memory; a restart always starts clean; results live in git and metrics in Prometheus | Must | Dependency list review (no DB client in the SBOM); restart test starts clean. Replica side owned by NFR-SC24 | M1 | [ADR-0015](../adr/0015-no-database-in-v1.md) |
 | AR-23 | Every reused library sits behind our own interface, so it can be swapped without touching callers: tokenizer (`Tokenizer`), HTTP (`HttpServer`), GEMM and attention libraries (ops registry entries), grammar engine (`GrammarBackend`, v1.x) | Must | Code review + include check: library headers only in the wrapper's folder. HTTP case owned by NFR-SC16 | M1 | [recommended-stack](../research/recommended-stack.md), [ADR-0006](../adr/0006-tokenizer-hf-tokenizers-via-c-shim.md), [ADR-0011](../adr/0011-openai-compatible-http-api.md) |
 
@@ -148,7 +150,7 @@ serving core is M3. "M1 (M5)" means first checked at M1, fully checked at M5.
 | ID | Requirement | Priority | How verified | First milestone | Source |
 |---|---|---|---|---|---|
 | AR-12 | Invalid input gives a typed error and a 4xx (or a clear load error for model files). No `assert` uses a value derived from input. Detail owned by NFR-S21 | Must | Fuzz targets (NFR-S04) + one negative API test per limit | M1 (M2 for the API) | [ADR-0020](../adr/0020-security-model.md) |
-| AR-21 | Every device resource (buffers, streams, events, graphs, library handles) is owned by an RAII type inside `src/backends/`. No raw free or destroy calls elsewhere | Must | Code review + grep; ASan/LeakSanitizer in CPU CI (M1); `compute-sanitizer --tool memcheck --leak-check full` on T4 (M2); no growth in the soak test, NFR-R37 (M3) | M1 (M3) | [architecture §4.7](../architecture.md), [reliability](../research/domains/reliability.md) |
+| AR-21 | Every device resource (buffers, streams, events, graphs, library handles) is owned by an RAII type inside `src/backends/`. No raw free or destroy calls elsewhere | Must | Code review + grep; ASan/LeakSanitizer in CPU CI (M1); `compute-sanitizer --tool memcheck --leak-check full` on T4 (M2); no growth in the soak test, NFR-R37 (M3) | M1 (M3) | [architecture §4.7](../design-history/architecture.md), [reliability](../research/domains/reliability.md) |
 
 ### Later and Won't
 Listed so nobody builds them by accident, and so the design leaves room.
@@ -158,7 +160,7 @@ Listed so nobody builds them by accident, and so the design leaves room.
 | AR-24 | **Removed:** duplicate of BC-26 (loadable backends, Later) | Removed | n/a | n/a | [section 6](backends-and-compatibility.md) BC-26 |
 | AR-25 | **Removed:** duplicate of BC-27 (whole-model `ModelBackend` kind, Later) | Removed | n/a | n/a | [section 6](backends-and-compatibility.md) BC-27 |
 | AR-26 | Use ggml (or any full engine) as ULIE's execution layer. It would own the KV layout and kernels, which are the core of the project | Won't | Scope review | n/a | [ADR-0005](../adr/0005-backend-abstraction.md), [llama-cpp](../research/engines/llama-cpp.md) |
-| AR-27 | A frozen public plugin ABI in v1. New backends and models are added in-tree until the interfaces settle | Won't | Scope review | n/a | [ADR-0005](../adr/0005-backend-abstraction.md), [licensing-and-maintainability §8](../research/domains/licensing-and-maintainability.md), [architecture §8](../architecture.md) |
+| AR-27 | A frozen public plugin ABI in v1. New backends and models are added in-tree until the interfaces settle | Won't | Scope review | n/a | [ADR-0005](../adr/0005-backend-abstraction.md), [licensing-and-maintainability §8](../research/domains/licensing-and-maintainability.md), [architecture §8](../design-history/architecture.md) |
 
 ## 5.3 Rules by milestone
 | Milestone | Rules first checked |
@@ -172,9 +174,9 @@ Listed so nobody builds them by accident, and so the design leaves room.
 ## 5.4 Where to read more
 | Topic | Read |
 |---|---|
-| Parts of each layer, reuse/build per part | [architecture §4](../architecture.md) |
-| Life of a request | [architecture §5](../architecture.md), [Figure 2](../images/ulie-request-flow-v1.png) |
-| Threads, worker mode, interface sketches | [architecture §6](../architecture.md) |
-| Source tree | [architecture §7](../architecture.md) |
+| Parts of each layer, reuse/build per part | [architecture §4](../design-history/architecture.md) |
+| Life of a request | [architecture §5](../design-history/architecture.md), [Figure 2](../images/ulie-request-flow-v1.png) |
+| Threads, worker mode, interface sketches | [architecture §6](../design-history/architecture.md) |
+| Source tree | [architecture §7](../design-history/architecture.md) |
 | Why each choice was made | [ADR index](../adr/README.md) |
 | Speed, security, logs, metrics, failure handling, limits | [nfr.md](../nfr.md) |

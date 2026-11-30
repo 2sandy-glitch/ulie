@@ -1,0 +1,65 @@
+name: Hardware report
+description: Results of the portable test kit on your machine, to fill the compatibility matrix.
+title: "[Hardware]: <device> / <OS>"
+labels: ["kind/hardware-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing. Run the three commands below on one machine and paste each results file. Reports fill docs/testing/compatibility-matrix.md. Failures are as useful as passes.
+        ```
+        ulie doctor   --output doctor.json
+        ulie selftest --output selftest.json --suite full
+        ulie bench    --model ./models/qwen3-0.6b --output bench.json
+        ```
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: "GPU or CPU model, for example a specific GPU or CPU"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: ["Linux x64", "Linux arm64", "Windows x64", "Windows arm64", "macOS arm64", "macOS x64", "Other"]
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options: ["cpu", "cuda", "hip"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ULIE version or commit
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: doctor.json
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: selftest
+    attributes:
+      label: selftest.json
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: bench
+    attributes:
+      label: bench.json (optional)
+      render: json
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Fallbacks logged, build problems, anything unusual.

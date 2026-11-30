@@ -243,7 +243,7 @@ Risk for step 2: default GPU wheels target CUDA 13 [S4]. CUDA 13 dropped pre-Tur
 keeps sm_75 (T4) — inferred from NVIDIA's "removing offline compilation for architectures before
 compute capability 7.5" wording (https://developer.nvidia.com/blog/?p=102958, checked 2026-11-24).
 CUDA 13 needs a recent driver; the Kaggle/Colab driver version is unverified. If it is too old,
-use the CUDA 12.8 packages [S4]. Follow the [benchmark protocol](../../benchmarking.md).
+use the CUDA 12.8 packages [S4]. Follow the [benchmark protocol](../../design-history/benchmarking.md).
 
 ## Options
 

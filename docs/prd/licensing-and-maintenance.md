@@ -2,6 +2,8 @@
 
 **Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [licensing-and-maintainability](../research/domains/licensing-and-maintainability.md), [recommended-stack §7 and §12](../research/recommended-stack.md#12-build-ci-deploy-licensing), [feasibility](../research/feasibility.md) risk 10, [security-and-supply-chain](../research/domains/security-and-supply-chain.md) F9 and F11, decisions [D5, D21](../decisions.md), [ADR-0005](../adr/0005-backend-abstraction.md), [ADR-0013](../adr/0013-configuration-flags-env-yaml.md), [ADR-0014](../adr/0014-deployment-and-hosting.md), [ADR-0018](../adr/0018-build-and-dependencies.md), [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md), [ADR-0022](../adr/0022-licence-and-dependency-licence-policy.md), [NFRs](../nfr.md)
 
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). Project governance and contribution rules: [GOVERNANCE.md](../../GOVERNANCE.md), [CONTRIBUTING.md](../../CONTRIBUTING.md) ([D34](../decisions.md)). Repo stays private for now (OPEN-2).
+
 ## 16.1 What this section is for
 
 This section covers three things:
@@ -107,7 +109,7 @@ Copied from [nfr.md](../nfr.md) as an index, not a definition. Follow the link f
 | [NFR-S30](../nfr.md#supply-chain) | Docker images run as non-root and ship no model weights | Must | Image test: `id -u` ≠ 0; no `.safetensors` or `.gguf` in layers | M3 | [ADR-0014](../adr/0014-deployment-and-hosting.md) |
 | [NFR-S31](../nfr.md#supply-chain) | `SECURITY.md` with a private reporting route | Should | Doc review each milestone | M3 | [licensing §7](../research/domains/licensing-and-maintainability.md#7-eu-cyber-resilience-act-cra) |
 | [NFR-LG19](../nfr.md#start-up-summary-and-effective-config) | Model licence logged at load when found; not enforced | Should | Test on a Qwen3 model and on a model with no licence field | M4 | [security F11](../research/domains/security-and-supply-chain.md#f11-model-licence-compliance) |
-| [NFR-P02](../nfr.md#requirements-method-and-fairness) | Every result saves `environment.json`, including the model's licence and revision | Must | Script checks each result folder | M1 | [benchmarking.md](../benchmarking.md) |
+| [NFR-P02](../nfr.md#requirements-method-and-fairness) | Every result saves `environment.json`, including the model's licence and revision | Must | Script checks each result folder | M1 | [benchmarking.md](../design-history/benchmarking.md) |
 
 ### 16.7.2 Upkeep, compatibility and builds
 

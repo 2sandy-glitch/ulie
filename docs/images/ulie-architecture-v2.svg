@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1010" width="1400" height="1010" role="img" aria-labelledby="t d">
+  <title id="t">ULIE architecture v2</title>
+  <desc id="d">Layers from clients to hardware: clients, server and API, the EngineChannel, the engine (loop, scheduler, KV manager, model runner, sampler, models, loader), the ops registry with its per-op fallback chain, the device layer with run-time capability detection, the CPU, CUDA and HIP backends, and the hardware. A side column lists core, observability, config, test kit and tests.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#495057"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #212529; }
+      .h1 { font-size: 28px; font-weight: 700; }
+      .h2 { font-size: 15px; fill: #495057; }
+      .lt { font-size: 16px; font-weight: 700; }
+      .ld { font-size: 12px; fill: #495057; }
+      .bt { font-size: 14px; font-weight: 700; }
+      .bs { font-size: 12px; fill: #343a40; }
+      .al { font-size: 12px; fill: #343a40; font-style: italic; }
+      .foot { font-size: 12px; fill: #6c757d; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1400" height="1010" fill="#ffffff"/>
+  <text x="30" y="44" class="h1">ULIE architecture v2 (v0.1.0, December 2026)</text>
+  <text x="30" y="70" class="h2">A request goes down the layers; tokens stream back up. Only src/backends and src/kernels touch vendor code.</text>
+  <rect x="30" y="92" width="1060" height="74" rx="12" fill="#f1f3f5" stroke="#868e96" stroke-width="2"/>
+  <text x="44" y="127.0" class="lt">1. Clients</text>
+  <text x="44" y="145.0" class="ld">who calls ULIE</text>
+  <rect x="200" y="102" width="285" height="54" rx="8" fill="#ffffff" stroke="#868e96" stroke-width="2"/>
+  <text x="342.5" y="125" class="bt" text-anchor="middle">Any OpenAI client</text>
+  <text x="342.5" y="142" class="bs" text-anchor="middle">SDK, curl, apps (base_url)</text>
+  <rect x="497" y="102" width="285" height="54" rx="8" fill="#ffffff" stroke="#868e96" stroke-width="2"/>
+  <text x="639.5" y="125" class="bt" text-anchor="middle">ulie CLI</text>
+  <text x="639.5" y="142" class="bs" text-anchor="middle">serve, generate</text>
+  <rect x="793" y="102" width="285" height="54" rx="8" fill="#ffffff" stroke="#868e96" stroke-width="2"/>
+  <text x="935.5" y="125" class="bt" text-anchor="middle">ulie test kit</text>
+  <text x="935.5" y="142" class="bs" text-anchor="middle">doctor, selftest, bench</text>
+  <rect x="30" y="182" width="1060" height="112" rx="12" fill="#e3fafc" stroke="#15aabf" stroke-width="2"/>
+  <text x="44" y="236.0" class="lt">2. Server + API</text>
+  <text x="44" y="254.0" class="ld">HTTP in, text out</text>
+  <rect x="200" y="194" width="138" height="88" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="2"/>
+  <text x="269.0" y="226" class="bt" text-anchor="middle">HTTP + SSE</text>
+  <text x="269.0" y="242" class="bs" text-anchor="middle">cpp-httplib</text>
+  <text x="269.0" y="260" class="bs" text-anchor="middle">OpenAI routes</text>
+  <rect x="348" y="194" width="138" height="88" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="2"/>
+  <text x="417.0" y="226" class="bt" text-anchor="middle">Auth + limits</text>
+  <text x="417.0" y="242" class="bs" text-anchor="middle">bearer keys</text>
+  <text x="417.0" y="260" class="bs" text-anchor="middle">bad input = 4xx</text>
+  <rect x="496" y="194" width="138" height="88" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="2"/>
+  <text x="565.0" y="226" class="bt" text-anchor="middle">Chat template</text>
+  <text x="565.0" y="242" class="bs" text-anchor="middle">Jinja subset</text>
+  <text x="565.0" y="260" class="bs" text-anchor="middle">time + size caps</text>
+  <rect x="644" y="194" width="138" height="88" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="2"/>
+  <text x="713.0" y="226" class="bt" text-anchor="middle">Tokenizer</text>
+  <text x="713.0" y="242" class="bs" text-anchor="middle">HF tokenizers</text>
+  <text x="713.0" y="260" class="bs" text-anchor="middle">via Rust C shim</text>
+  <rect x="792" y="194" width="138" height="88" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="2"/>
+  <text x="861.0" y="226" class="bt" text-anchor="middle">Detokenize</text>
+  <text x="861.0" y="242" class="bs" text-anchor="middle">DecodeStream</text>
+  <text x="861.0" y="260" class="bs" text-anchor="middle">stop strings</text>
+  <rect x="940" y="194" width="138" height="88" rx="8" fill="#ffffff" stroke="#15aabf" stroke-width="2"/>
+  <text x="1009.0" y="226" class="bt" text-anchor="middle">Admission</text>
+  <text x="1009.0" y="242" class="bs" text-anchor="middle">bounded queue</text>
+  <text x="1009.0" y="260" class="bs" text-anchor="middle">full = 503</text>
+  <rect x="200" y="306" width="878" height="30" rx="6" fill="#fff4e6" stroke="#e8590c" stroke-width="2"/>
+  <text x="639.0" y="326" class="bs" text-anchor="middle">EngineChannel: submit / cancel / token stream (messages only, no shared state)</text>
+  <rect x="30" y="348" width="1060" height="222" rx="12" fill="#fff9db" stroke="#f59f00" stroke-width="2"/>
+  <text x="44" y="457.0" class="lt">3. Engine</text>
+  <text x="44" y="475.0" class="ld">one engine thread</text>
+  <rect x="200" y="360" width="285" height="96" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="2"/>
+  <text x="342.5" y="387" class="bt" text-anchor="middle">Engine loop</text>
+  <text x="342.5" y="404" class="bs" text-anchor="middle">schedule, run, sample, emit</text>
+  <text x="342.5" y="421" class="bs" text-anchor="middle">depth knob: 1 now, 2 later</text>
+  <text x="342.5" y="438" class="bs" text-anchor="middle">preempt = finish + re-add</text>
+  <rect x="497" y="360" width="285" height="96" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="2"/>
+  <text x="639.5" y="387" class="bt" text-anchor="middle">Scheduler</text>
+  <text x="639.5" y="404" class="bs" text-anchor="middle">token budget per step</text>
+  <text x="639.5" y="421" class="bs" text-anchor="middle">continuous batching</text>
+  <text x="639.5" y="438" class="bs" text-anchor="middle">chunked prefill</text>
+  <rect x="793" y="360" width="285" height="96" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="2"/>
+  <text x="935.5" y="387" class="bt" text-anchor="middle">KV manager</text>
+  <text x="935.5" y="404" class="bs" text-anchor="middle">block pool + ref counts</text>
+  <text x="935.5" y="421" class="bs" text-anchor="middle">engine-wide page table</text>
+  <text x="935.5" y="438" class="bs" text-anchor="middle">versioned block hash</text>
+  <rect x="200" y="466" width="210" height="94" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="2"/>
+  <text x="305.0" y="492" class="bt" text-anchor="middle">Model runner</text>
+  <text x="305.0" y="509" class="bs" text-anchor="middle">state rows, not slots</text>
+  <text x="305.0" y="526" class="bs" text-anchor="middle">forward(StepInputs&amp;)</text>
+  <text x="305.0" y="543" class="bs" text-anchor="middle">pinned staging ring</text>
+  <rect x="422" y="466" width="210" height="94" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="2"/>
+  <text x="527.0" y="500" class="bt" text-anchor="middle">Sampler</text>
+  <text x="527.0" y="518" class="bs" text-anchor="middle">greedy, temp, top-k/p</text>
+  <text x="527.0" y="534" class="bs" text-anchor="middle">Philox(seed, pos)</text>
+  <rect x="645" y="466" width="210" height="94" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="2"/>
+  <text x="750.0" y="500" class="bt" text-anchor="middle">Models</text>
+  <text x="750.0" y="518" class="bs" text-anchor="middle">arch registry</text>
+  <text x="750.0" y="534" class="bs" text-anchor="middle">Qwen3, Qwen2.5, Llama 3</text>
+  <rect x="868" y="466" width="210" height="94" rx="8" fill="#ffffff" stroke="#f59f00" stroke-width="2"/>
+  <text x="973.0" y="500" class="bt" text-anchor="middle">Loader</text>
+  <text x="973.0" y="518" class="bs" text-anchor="middle">safetensors, mmap</text>
+  <text x="973.0" y="534" class="bs" text-anchor="middle">sharded, strict</text>
+  <rect x="30" y="586" width="1060" height="104" rx="12" fill="#fff0f6" stroke="#e64980" stroke-width="2"/>
+  <text x="44" y="636.0" class="lt">4. Ops registry</text>
+  <text x="44" y="654.0" class="ld">which code runs</text>
+  <rect x="200" y="598" width="186" height="64" rx="8" fill="#ffffff" stroke="#e64980" stroke-width="2"/>
+  <text x="293.0" y="624" class="bt" text-anchor="middle">Fast path</text>
+  <text x="293.0" y="642" class="bs" text-anchor="middle">vendor or tuned</text>
+  <line x1="390" y1="630" x2="424" y2="630" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="428" y="598" width="186" height="64" rx="8" fill="#ffffff" stroke="#e64980" stroke-width="2"/>
+  <text x="521.0" y="624" class="bt" text-anchor="middle">Own tuned</text>
+  <text x="521.0" y="642" class="bs" text-anchor="middle">tensor cores, SIMD</text>
+  <line x1="618" y1="630" x2="652" y2="630" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="656" y="598" width="186" height="64" rx="8" fill="#ffffff" stroke="#e64980" stroke-width="2"/>
+  <text x="749.0" y="624" class="bt" text-anchor="middle">Own generic</text>
+  <text x="749.0" y="642" class="bs" text-anchor="middle">runs on every target</text>
+  <line x1="846" y1="630" x2="880" y2="630" stroke="#495057" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ah)"/>
+  <rect x="884" y="598" width="186" height="64" rx="8" fill="#ffffff" stroke="#e64980" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="977.0" y="624" class="bt" text-anchor="middle">CPU twin</text>
+  <text x="977.0" y="642" class="bs" text-anchor="middle">test reference</text>
+  <text x="200" y="680" class="al">Chosen once at load per op x dtype x device caps. Each step down is logged. Never a crash for lack of a fast kernel.</text>
+  <rect x="30" y="706" width="1060" height="166" rx="12" fill="#edf2ff" stroke="#4c6ef5" stroke-width="2"/>
+  <text x="44" y="787.0" class="lt">5. Backends</text>
+  <text x="44" y="805.0" class="ld">where it runs</text>
+  <rect x="200" y="716" width="878" height="34" rx="6" fill="#ffffff" stroke="#4c6ef5" stroke-width="2"/>
+  <text x="639.0" y="738" class="bs" text-anchor="middle">Device layer: Device, Buffer, Stream, Event. DeviceCaps detected at start-up (warp, memory, dtypes, ISA).</text>
+  <rect x="200" y="760" width="285" height="102" rx="8" fill="#ffffff" stroke="#4c6ef5" stroke-width="2"/>
+  <text x="342.5" y="790" class="bt" text-anchor="middle">CPU backend</text>
+  <text x="342.5" y="807" class="bs" text-anchor="middle">reference kernels</text>
+  <text x="342.5" y="824" class="bs" text-anchor="middle">AVX2 / AVX-512 / NEON</text>
+  <text x="342.5" y="841" class="bs" text-anchor="middle">run-time dispatch, BLAS GEMM</text>
+  <rect x="497" y="760" width="285" height="102" rx="8" fill="#ffffff" stroke="#4c6ef5" stroke-width="2"/>
+  <text x="639.5" y="790" class="bt" text-anchor="middle">CUDA backend</text>
+  <text x="639.5" y="807" class="bs" text-anchor="middle">own kernels (CUDA C++)</text>
+  <text x="639.5" y="824" class="bs" text-anchor="middle">cuBLAS GEMM</text>
+  <text x="639.5" y="841" class="bs" text-anchor="middle">sm_75 to sm_120 + PTX</text>
+  <rect x="793" y="760" width="285" height="102" rx="8" fill="#ffffff" stroke="#4c6ef5" stroke-width="2"/>
+  <text x="935.5" y="790" class="bt" text-anchor="middle">HIP backend</text>
+  <text x="935.5" y="807" class="bs" text-anchor="middle">same kernel source</text>
+  <text x="935.5" y="824" class="bs" text-anchor="middle">hipBLAS GEMM</text>
+  <text x="935.5" y="841" class="bs" text-anchor="middle">gfx90a to gfx1151</text>
+  <rect x="30" y="888" width="1060" height="74" rx="12" fill="#f8f9fa" stroke="#495057" stroke-width="2"/>
+  <text x="44" y="923.0" class="lt">6. Hardware</text>
+  <text x="44" y="941.0" class="ld">what Santhosh tests</text>
+  <rect x="200" y="898" width="210" height="54" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="305.0" y="921" class="bt" text-anchor="middle">NVIDIA GPUs</text>
+  <text x="305.0" y="938" class="bs" text-anchor="middle">Turing to Blackwell</text>
+  <rect x="422" y="898" width="210" height="54" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="527.0" y="921" class="bt" text-anchor="middle">AMD GPUs</text>
+  <text x="527.0" y="938" class="bs" text-anchor="middle">Instinct and Radeon</text>
+  <rect x="645" y="898" width="210" height="54" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="750.0" y="921" class="bt" text-anchor="middle">CPUs</text>
+  <text x="750.0" y="938" class="bs" text-anchor="middle">x86-64 and arm64</text>
+  <rect x="868" y="898" width="210" height="54" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="973.0" y="921" class="bt" text-anchor="middle">Operating systems</text>
+  <text x="973.0" y="938" class="bs" text-anchor="middle">Linux, Windows, macOS</text>
+  <line x1="150" y1="166" x2="150" y2="182" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="150" y1="294" x2="150" y2="306" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="150" y1="336" x2="150" y2="348" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="150" y1="570" x2="150" y2="586" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="150" y1="690" x2="150" y2="706" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <line x1="150" y1="872" x2="150" y2="888" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="1110" y="92" width="260" height="870" rx="12" fill="#f3f0ff" stroke="#7048e8" stroke-width="2"/>
+  <text x="1240.0" y="120" class="lt" text-anchor="middle">Used by every layer</text>
+  <rect x="1126" y="140" width="228" height="118" rx="8" fill="#ffffff" stroke="#7048e8" stroke-width="2"/>
+  <text x="1240.0" y="186" class="bt" text-anchor="middle">Core</text>
+  <text x="1240.0" y="204" class="bs" text-anchor="middle">dtypes, tensor view</text>
+  <text x="1240.0" y="220" class="bs" text-anchor="middle">Status / Result, CLI, config</text>
+  <rect x="1126" y="276" width="228" height="118" rx="8" fill="#ffffff" stroke="#7048e8" stroke-width="2"/>
+  <text x="1240.0" y="322" class="bt" text-anchor="middle">Observability</text>
+  <text x="1240.0" y="340" class="bs" text-anchor="middle">JSON logs, /metrics</text>
+  <text x="1240.0" y="356" class="bs" text-anchor="middle">/health, /ready</text>
+  <rect x="1126" y="412" width="228" height="118" rx="8" fill="#ffffff" stroke="#7048e8" stroke-width="2"/>
+  <text x="1240.0" y="458" class="bt" text-anchor="middle">Config</text>
+  <text x="1240.0" y="476" class="bs" text-anchor="middle">flags &gt; env &gt; defaults</text>
+  <text x="1240.0" y="492" class="bs" text-anchor="middle">unknown keys are errors</text>
+  <rect x="1126" y="548" width="228" height="118" rx="8" fill="#ffffff" stroke="#7048e8" stroke-width="2"/>
+  <text x="1240.0" y="594" class="bt" text-anchor="middle">Test kit</text>
+  <text x="1240.0" y="612" class="bs" text-anchor="middle">doctor, selftest, bench</text>
+  <text x="1240.0" y="628" class="bs" text-anchor="middle">writes results JSON</text>
+  <rect x="1126" y="684" width="228" height="118" rx="8" fill="#ffffff" stroke="#7048e8" stroke-width="2"/>
+  <text x="1240.0" y="730" class="bt" text-anchor="middle">Tests</text>
+  <text x="1240.0" y="748" class="bs" text-anchor="middle">golden vs Hugging Face</text>
+  <text x="1240.0" y="764" class="bs" text-anchor="middle">kernel vs CPU twin</text>
+  <rect x="1126" y="820" width="228" height="118" rx="8" fill="#ffffff" stroke="#7048e8" stroke-width="2"/>
+  <text x="1240.0" y="866" class="bt" text-anchor="middle">Compatibility matrix</text>
+  <text x="1240.0" y="884" class="bs" text-anchor="middle">one row per machine</text>
+  <text x="1240.0" y="900" class="bs" text-anchor="middle">filled from results JSON</text>
+  <text x="30" y="990" class="foot">Owner: Santhosh. Last updated 2026-11-30. Decisions D23-D33, ADR-0023 to ADR-0025. Status: planned (no engine code yet).</text>
+</svg>

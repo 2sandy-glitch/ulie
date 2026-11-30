@@ -338,7 +338,7 @@ today (vLLM/SGLang), for GGUF-native local use (llama.cpp), or when you need AMD
 | Built-in telemetry SDK | **Do differently** | No phone-home; say so in the security doc | [0020](../../../adr/0020-security-model.md) |
 
 ## 10. Hands-on study plan
-Follow the [benchmark protocol](../../../benchmarking.md). Note versions, threads and lengths
+Follow the [benchmark protocol](../../../design-history/benchmarking.md). Note versions, threads and lengths
 for every number.
 
 **Exercise 1: CPU, build and run (local 6-core AVX2, ~14 GB RAM).** About 1 hour.

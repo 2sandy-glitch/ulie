@@ -292,7 +292,7 @@ checked 2026-11-26).
 
 ## 9. How ULIE should do it
 
-**Milestone:** after v1.0 (Phase 5, epic **E6.4** in [milestones](../../../plan/milestones.md)),
+**Milestone:** after v1.0 (Phase 5, epic **E6.4** in [milestones](../../../design-history/milestones.md)),
 PRD **FR-A27** then **FR-A28** ([api.md](../../../prd/api.md)). Order fixed by
 [recommended-stack](../../recommended-stack.md) §1: grammar, then tools, then Responses API.
 In v1 only the seam exists: an optional per-request mask hook in the sampler, always empty.
@@ -317,7 +317,7 @@ The mask for step t depends on the token from step t-1, which is known before st
 So it is computed while the GPU runs step t's forward pass, and joined just before the sampler.
 
 Design points, tied to decisions:
-- **`GrammarBackend` interface** ([AR-23](../../../prd/architecture.md), [architecture](../../../architecture.md)
+- **`GrammarBackend` interface** ([AR-23](../../../prd/architecture.md), [architecture](../../../design-history/architecture.md)
   §"Structured outputs (v1.x)"): `compile(spec) -> GrammarHandle` (cacheable, thread-safe),
   `new_matcher(handle) -> Matcher`, `Matcher::fill_mask(uint32_t* words)`, `accept(token)`,
   `rollback(n)`, `is_terminated()`, `jump_forward() -> string` (later). XGrammar first (C++/CMake,
@@ -325,7 +325,7 @@ Design points, tied to decisions:
   its C API, reusing the Rust toolchain.
 - **Tokenizer info** comes from the `Tokenizer` interface ([ADR-0006](../../../adr/0006-tokenizer-hf-tokenizers-via-c-shim.md)):
   per-id bytes, vocab type, special ids, padded `vocab_size`.
-- **Sampler** ([architecture](../../../architecture.md) §4, step 12): `mask_logits` is a new op in
+- **Sampler** ([architecture](../../../design-history/architecture.md) §4, step 12): `mask_logits` is a new op in
   the ops registry with a CPU twin ([D10](../../../decisions.md), [ADR-0004](../../../adr/0004-kernel-strategy-split-hybrid.md)).
   Order: mask → penalties → temperature → top-k/top-p/min-p → sample. Requests with no grammar
   skip it (bitmask row of all ones, or a per-row flag).
@@ -429,4 +429,4 @@ All checked 2026-11-26 unless marked.
 - TensorRT-LLM guided decoding: https://nvidia.github.io/TensorRT-LLM/latest/features/guided-decoding.html (via search results)
 - LMDeploy structured output: https://lmdeploy.readthedocs.io/en/latest/advance/structed_output.html
 - Qwen2.5-1.5B-Instruct config: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/config.json
-- ULIE: [decisions.md](../../../decisions.md) D10, D17, D20; [architecture.md](../../../architecture.md); [prd/api.md](../../../prd/api.md) FR-A27, FR-A28; [prd/architecture.md](../../../prd/architecture.md) AR-23; ADRs [0004](../../../adr/0004-kernel-strategy-split-hybrid.md), [0006](../../../adr/0006-tokenizer-hf-tokenizers-via-c-shim.md), [0011](../../../adr/0011-openai-compatible-http-api.md), [0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [0017](../../../adr/0017-token-budget-step-scheduler.md), [0018](../../../adr/0018-build-and-dependencies.md), [0019](../../../adr/0019-observability-metrics-and-profiling-markers.md), [0020](../../../adr/0020-security-model.md), [0021](../../../adr/0021-testing-and-benchmarking-approach.md), [0022](../../../adr/0022-licence-and-dependency-licence-policy.md)
+- ULIE: [decisions.md](../../../decisions.md) D10, D17, D20; [architecture.md](../../../design-history/architecture.md); [prd/api.md](../../../prd/api.md) FR-A27, FR-A28; [prd/architecture.md](../../../prd/architecture.md) AR-23; ADRs [0004](../../../adr/0004-kernel-strategy-split-hybrid.md), [0006](../../../adr/0006-tokenizer-hf-tokenizers-via-c-shim.md), [0011](../../../adr/0011-openai-compatible-http-api.md), [0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [0017](../../../adr/0017-token-budget-step-scheduler.md), [0018](../../../adr/0018-build-and-dependencies.md), [0019](../../../adr/0019-observability-metrics-and-profiling-markers.md), [0020](../../../adr/0020-security-model.md), [0021](../../../adr/0021-testing-and-benchmarking-approach.md), [0022](../../../adr/0022-licence-and-dependency-licence-policy.md)

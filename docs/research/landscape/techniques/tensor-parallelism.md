@@ -5,7 +5,7 @@
 | Topic | Tensor parallelism (TP): Megatron column/row splits, all-reduce cost, NCCL, how a 70B model is split |
 | Date | 2026-11-25 |
 | ULIE status | Seams in v1 (`ParallelConfig`, `Communicator`, sharding rules; AR-10). CPU TP=2 test in Phase 4. Real TP over NCCL in Phase 5 (FR-E09, epic E6.2) |
-| Related notes | [distributed-inference](../../domains/distributed-inference.md) (the deeper domain note; this note builds on it), [recommended-stack](../../recommended-stack.md), [architecture](../../../architecture.md) section 6.3 |
+| Related notes | [distributed-inference](../../domains/distributed-inference.md) (the deeper domain note; this note builds on it), [recommended-stack](../../recommended-stack.md), [architecture](../../../design-history/architecture.md) section 6.3 |
 
 ## 1. Plain-English summary
 
@@ -272,7 +272,7 @@ Without P2P, NCCL stages through host memory, which is fine for correctness, poo
 ## 9. How ULIE should do it
 
 **Fit with decisions.** TP is post-v1 ([recommended-stack](../../recommended-stack.md) "defer
-(post-v1)"; [architecture](../../../architecture.md) section 4 says Phase 5). NCCL/RCCL are reused,
+(post-v1)"; [architecture](../../../design-history/architecture.md) section 4 says Phase 5). NCCL/RCCL are reused,
 never written (D7/D10 pattern: library first, own kernel compared later; [ADR-0004](../../../adr/0004-kernel-strategy-split-hybrid.md)).
 RCCL keeps the same code under HIP (D12, [ADR-0007](../../../adr/0007-gpu-backend-order-cuda-first-hip-portable.md)).
 Linux only for multi-GPU (D13, [ADR-0008](../../../adr/0008-platform-support-tiers.md)).
@@ -410,4 +410,4 @@ All checked 2026-11-25 unless marked otherwise.
 - NVIDIA blogs: [NVLink/NVSwitch for LLM inference](https://developer.nvidia.com/blog/nvidia-nvlink-and-nvidia-nvswitch-supercharge-large-language-model-inference), [MultiShot all-reduce](https://developer.nvidia.com/blog/3x-faster-allreduce-with-nvswitch-and-tensorrt-llm-multishot)
 - UMD PSSG, [Beyond NCCL](https://pssg.cs.umd.edu/blog/2025/beyond-nccl/)
 - Model configs: [Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/raw/main/config.json), [Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/raw/main/config.json), [Llama 3.3 70B](https://huggingface.co/unsloth/Llama-3.3-70B-Instruct/raw/main/config.json) (checked 2026-11-24)
-- ULIE: [distributed-inference](../../domains/distributed-inference.md), [recommended-stack](../../recommended-stack.md), [architecture](../../../architecture.md), [decisions](../../../decisions.md), [plan/milestones](../../../plan/milestones.md), [PRD functional requirements](../../../prd/functional-requirements.md)
+- ULIE: [distributed-inference](../../domains/distributed-inference.md), [recommended-stack](../../recommended-stack.md), [architecture](../../../design-history/architecture.md), [decisions](../../../decisions.md), [plan/milestones](../../../design-history/milestones.md), [PRD functional requirements](../../../prd/functional-requirements.md)

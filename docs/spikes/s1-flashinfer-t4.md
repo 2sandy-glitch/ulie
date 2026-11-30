@@ -6,7 +6,7 @@
 | Owner | Project owner |
 | Written | 2026-11-26 |
 | Code | [spikes/s1-flashinfer-t4/](../../spikes/s1-flashinfer-t4/README.md) |
-| Feeds | [D10](../decisions.md) (FlashInfer as the NVIDIA fast path), NFR-SC34 and NFR-P11 in [nfr.md](../nfr.md), FR-G11 and E3.3 in [plan/milestones.md](../plan/milestones.md) |
+| Feeds | [D10](../decisions.md) (FlashInfer as the NVIDIA fast path), NFR-SC34 and NFR-P11 in [nfr.md](../nfr.md), FR-G11 and E3.3 in [plan/milestones.md](../design-history/milestones.md) |
 
 ## 1. Question
 
@@ -289,7 +289,7 @@ Notes:
 | Loop > 10 min | RK-27 contingency: budget a cheap rental (RTX 3090 about $0.22/h community, $0.50 Secure) for kernel-heavy weeks |
 
 Also feeds the M2 GPU work (E2.1, needs the driver answer) and the Phase 0b gate in
-[plan/milestones.md](../plan/milestones.md).
+[plan/milestones.md](../design-history/milestones.md).
 
 Not covered here (from the older S1 wording in risks.md): the Rust tokenizer shim inside the loop
 project and Modal timing. The shim is spike S4 or the first M1 ticket; Modal is only tried if the

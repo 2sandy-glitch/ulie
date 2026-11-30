@@ -262,7 +262,7 @@ or the biggest ecosystem. **Choose llama.cpp** for CPU or GGUF.
 | "Scheduler owns cache lifetime; modules own cache bytes" rule | **Copy idea** | Keeps the KV manager model-agnostic; ready for hybrid models later | [ADR 0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md) |
 | "Reuse a block only when proven produced" (resume-proof) | **Copy idea** | Stops prefix-cache bugs where a half-written block is shared | [ADR 0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md) |
 | Arrival-order admission + "later request cannot evict an earlier one's memory" | **Copy idea** | Simple, fair, no starvation; easy to test | [ADR 0017](../../../adr/0017-token-budget-step-scheduler.md) |
-| Signal thread for streaming callbacks | **Copy idea** | Slow clients never stall the scheduler | [architecture §6](../../../architecture.md) |
+| Signal thread for streaming callbacks | **Copy idea** | Slow clients never stall the scheduler | [architecture §6](../../../design-history/architecture.md) |
 | Per-arch attention files (`sm70/sm75/sm80` x head dim) + run-time registry | **Copy idea** | Matches ULIE's ops registry; proves sm75 tensor-core attention is worth having on T4 | [ADR 0004](../../../adr/0004-kernel-strategy-split-hybrid.md), [ADR 0007](../../../adr/0007-gpu-backend-order-cuda-first-hip-portable.md) |
 | Offline weight re-pack into MMA order for INT4 | **Copy idea** (later milestone) | Moves swizzle work out of the hot loop; read paper §4.1 before writing the INT4 GEMM | [recommended-stack §8](../../recommended-stack.md) |
 | Online per-head per-token int8 KV | **Copy idea** | Already in ULIE v1 plan; LMDeploy shows it works on sm75 | [recommended-stack §8](../../recommended-stack.md) |

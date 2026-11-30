@@ -176,7 +176,7 @@ Caveat for A2: installing vLLM pulls PyTorch and CUDA wheels. The client can run
 | Soak | 1 hour at moderate load | Memory and block counts flat | Release run |
 | Compatibility | Each row of the PRD matrix (OS × backend × model × format × precision) | Row passes the functional suite | CPU CI (OS rows), GPU job/rentals (GPU rows) |
 
-### Benchmark protocol additions (to fold into [benchmarking.md](../../benchmarking.md))
+### Benchmark protocol additions (to fold into [benchmarking.md](../../design-history/benchmarking.md))
 1. **One client** (pinned `vllm bench serve`) for every engine in a comparison; AIPerf as a cross-check once per milestone. Record the client version.
 2. **Client sanity check:** a built-in "fake engine" mode in tinyserve that streams tokens at a fixed rate with no model. If the client cannot measure it accurately at 100 concurrency, the client box is the bottleneck.
 3. **Fixed output length** with `ignore_eos` (or the equivalent) for synthetic runs; real-length runs on ShareGPT-style data separately.

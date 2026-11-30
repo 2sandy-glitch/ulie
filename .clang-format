@@ -1,0 +1,55 @@
+# clang-format config for ULIE C++ and CUDA/HIP sources.
+# Owner: Santhosh. Last updated: 2026-11-30.
+# Base: Google style, widened to 100 columns and 4-space indent (see
+# docs/developer-guide/coding-standards.md). Requires clang-format 16 or newer.
+---
+Language: Cpp
+BasedOnStyle: Google
+Standard: c++20
+ColumnLimit: 100
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+AccessModifierOffset: -4
+IndentCaseLabels: true
+NamespaceIndentation: None
+FixNamespaceComments: true
+PointerAlignment: Left
+ReferenceAlignment: Pointer
+DerivePointerAlignment: false
+AllowShortFunctionsOnASingleLine: InlineOnly
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortLambdasOnASingleLine: Inline
+AlwaysBreakTemplateDeclarations: Yes
+BinPackArguments: true
+BinPackParameters: true
+BreakBeforeBraces: Attach
+BreakConstructorInitializers: BeforeColon
+PackConstructorInitializers: NextLine
+InsertBraces: true
+InsertNewlineAtEOF: true
+SeparateDefinitionBlocks: Always
+SpaceAfterTemplateKeyword: true
+SpacesInAngles: Never
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeCategories:
+  # 1. The matching header of a .cpp/.cu file is detected automatically (priority 0).
+  # 2. C++ standard library
+  - Regex: '^<[a-z_]+>$'
+    Priority: 2
+  # 3. Vendor SDKs (only allowed in src/backends and src/kernels, D31)
+  - Regex: '^<(cuda|cuda_runtime|cublas|cublasLt|hip/|hipblas|hipblaslt|rocblas|nvtx|roctx)'
+    Priority: 3
+  # 4. Third-party libraries
+  - Regex: '^<'
+    Priority: 4
+  # 5. ULIE headers
+  - Regex: '^"'
+    Priority: 5
+---
+# JSON files are not formatted by clang-format.
+Language: Json
+DisableFormat: true
+...

@@ -312,7 +312,7 @@ but MLA correctness is.
 
 ULIE already reserves the slots: `enum class CacheKind { PagedKV, SlidingKV, Latent, State }` and
 `LayerCacheSpec { kind, kv_heads_local, head_dim, window }`
-([architecture.md](../../../architecture.md) 4.4 and the registry interface;
+([architecture.md](../../../design-history/architecture.md) 4.4 and the registry interface;
 [ADR-0009](../../../adr/0009-model-architecture-registry-and-scope.md),
 [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md); decision D14 in
 [decisions.md](../../../decisions.md)).
@@ -444,6 +444,6 @@ All checked 2026-11-25 unless marked.
 - llama.cpp MLA PR: https://github.com/ggml-org/llama.cpp/pull/12801 ; source tree https://github.com/ggml-org/llama.cpp/tree/master/src
 - LMDeploy supported models: https://lmdeploy.readthedocs.io/en/latest/supported_models/supported_models.html
 - FlashMLA: https://github.com/deepseek-ai/FlashMLA
-- ULIE: [decisions.md](../../../decisions.md) D10, D14, D20; [architecture.md](../../../architecture.md) 4.4;
+- ULIE: [decisions.md](../../../decisions.md) D10, D14, D20; [architecture.md](../../../design-history/architecture.md) 4.4;
   [ADR-0009](../../../adr/0009-model-architecture-registry-and-scope.md); [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md);
   [model-architectures.md](../../domains/model-architectures.md); [memory-and-kv-cache.md](../../domains/memory-and-kv-cache.md)

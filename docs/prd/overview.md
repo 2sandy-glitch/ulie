@@ -1,6 +1,8 @@
 # 1. Overview
 
-**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [owner's brief](../research/brief.md) §1; [recommended stack](../research/recommended-stack.md); [feasibility](../research/feasibility.md); [decisions D8-D21](../decisions.md); [architecture v1.0](../architecture.md); [ADR-0002](../adr/0002-project-name-ulie.md), [ADR-0003](../adr/0003-language-cpp-core-and-server.md), [ADR-0008](../adr/0008-platform-support-tiers.md), [ADR-0009](../adr/0009-model-architecture-registry-and-scope.md)
+**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [owner's brief](../research/brief.md) §1; [recommended stack](../research/recommended-stack.md); [feasibility](../research/feasibility.md); [decisions D8-D21](../decisions.md); [architecture v1.0](../design-history/architecture.md); [ADR-0002](../adr/0002-project-name-ulie.md), [ADR-0003](../adr/0003-language-cpp-core-and-server.md), [ADR-0008](../adr/0008-platform-support-tiers.md), [ADR-0009](../adr/0009-model-architecture-registry-and-scope.md)
+
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). Positioning and tagline: [D24](../decisions.md). Generality: [D23](../decisions.md).
 
 This section is a summary. It sets no requirements of its own, so it has no requirement IDs.
 Every claim here points to the section, note or ADR that owns the detail.
@@ -43,7 +45,7 @@ honestly against those engines, and explain every trade-off.
 
 ULIE keeps the brief's key rule: **serving, runtime and hardware backend are separate**, and each
 layer talks only to the one below it through a small interface
-([brief](../research/brief.md) §1, [architecture](../architecture.md) §3).
+([brief](../research/brief.md) §1, [architecture](../design-history/architecture.md) §3).
 
 | Layer | What it does | Reuse / abstract / build (main parts) |
 |---|---|---|
@@ -57,12 +59,12 @@ layer talks only to the one below it through a small interface
 | Cross-cutting | Prometheus metrics, logs, profiling markers, security checks, config (flags + env + YAML) | Build on reused libraries ([ADR-0013](../adr/0013-configuration-flags-env-yaml.md), [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md), [ADR-0020](../adr/0020-security-model.md)) |
 
 Full component tables: [recommended stack](../research/recommended-stack.md) and
-[architecture](../architecture.md) §4. PRD rules for the architecture: [section 5](architecture.md).
+[architecture](../design-history/architecture.md) §4. PRD rules for the architecture: [section 5](architecture.md).
 
 ## 1.4 The six goals
 
 The owner's brief asks for six goals. The measurable versions (G- IDs) are in
-[section 2](goals-and-non-goals.md); the "how" is in [architecture](../architecture.md) §8.
+[section 2](goals-and-non-goals.md); the "how" is in [architecture](../design-history/architecture.md) §8.
 
 | # | Goal | What v1.0 delivers | Honest limit |
 |---|---|---|---|
@@ -109,7 +111,7 @@ Sources: [feasibility](../research/feasibility.md) §1-§3; [D13](../decisions.m
 | Outcome | Checked by | Where defined |
 |---|---|---|
 | Correct | Output matches Hugging Face within stated tolerances for every supported model; every GPU kernel matches its CPU twin | [section 2](goals-and-non-goals.md), [section 14](testing-and-benchmarking.md), [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md) |
-| Measured | Same model, hardware, precision and workload against vLLM and llama.cpp (Must), SGLang (Should), TensorRT-LLM (Could); raw files published, including losses | [D20](../decisions.md), [benchmark protocol](../benchmarking.md), [nfr.md](../nfr.md) §1 |
+| Measured | Same model, hardware, precision and workload against vLLM and llama.cpp (Must), SGLang (Should), TensorRT-LLM (Could); raw files published, including losses | [D20](../decisions.md), [benchmark protocol](../design-history/benchmarking.md), [nfr.md](../nfr.md) §1 |
 | Usable | One binary, one command to serve a model; the official `openai` SDK test suite passes | [section 9](api.md), [ADR-0011](../adr/0011-openai-compatible-http-api.md) |
 | Reliable | Fault-injection tests (OOM, kernel fault, hang, disconnect) behave as specified | [nfr.md](../nfr.md) §5 |
 | Explained | Every milestone has a write-up: problems hit, trade-offs, what did not work | [section 17](milestones.md) |
@@ -205,7 +207,7 @@ listed here so none is silent.
 ## 1.13 Older documents
 
 These pre-research drafts are superseded and are not evidence for anything in this PRD:
-[requirements.md](../requirements.md), [platform-support.md](../platform-support.md),
-[roadmap.md](../roadmap.md), and the v0.1 PRD text. The pre-research architecture draft was
-rewritten as [architecture v1.0](../architecture.md). The [benchmark protocol](../benchmarking.md)
+[requirements.md](../design-history/requirements.md), [platform-support.md](../design-history/platform-support.md),
+[roadmap.md](../design-history/roadmap.md), and the v0.1 PRD text. The pre-research architecture draft was
+rewritten as [architecture v1.0](../design-history/architecture.md). The [benchmark protocol](../design-history/benchmarking.md)
 is kept.

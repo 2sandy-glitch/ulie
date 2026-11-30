@@ -6,7 +6,7 @@
 | Owner | Project owner |
 | Written | 2026-11-26 |
 | Code | [spikes/s3-paged-scheduler/](../../spikes/s3-paged-scheduler/README.md) |
-| Plan entry | [plan/milestones.md §4](../plan/milestones.md#4-spike-gates), epic E0.5 |
+| Plan entry | [plan/milestones.md §4](../design-history/milestones.md#4-spike-gates), epic E0.5 |
 | Feeds | [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md), FR-S11, FR-S13 in [PRD](../prd/functional-requirements.md), M3 epics E3.1 and E3.2 |
 
 ## 1. Question

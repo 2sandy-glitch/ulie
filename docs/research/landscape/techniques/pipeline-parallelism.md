@@ -5,7 +5,7 @@
 | Topic | Pipeline parallelism: stages, micro-batches, bubbles, PP vs TP |
 | Date | 2026-11-25 |
 | Audience | ULIE owner (learning inference engineering) |
-| Related ULIE docs | [distributed-inference](../../domains/distributed-inference.md), [architecture](../../../architecture.md) (AR-10, `ParallelConfig`), [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md), [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [decisions](../../../decisions.md) (D12, D17) |
+| Related ULIE docs | [distributed-inference](../../domains/distributed-inference.md), [architecture](../../../design-history/architecture.md) (AR-10, `ParallelConfig`), [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md), [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [decisions](../../../decisions.md) (D12, D17) |
 | Status | Research note. Numbers marked **estimate** are my arithmetic, not measurements |
 
 ---
@@ -233,7 +233,7 @@ All checked 2026-11-25.
 
 ## 9. How ULIE should do it
 
-**Current position.** ULIE's research says: TP first (Phase 5: TP=2 on Kaggle 2x T4), and "pipeline/expert/context parallelism: out of scope on this budget" ([architecture](../../../architecture.md), "Designed for later" table; [distributed-inference](../../domains/distributed-inference.md) section on B2/PP: "Defer"). v1 only accepts `ParallelConfig{tp=1, pp=1, ...}` (AR-10). I agree with that order: PP only pays off with multi-node, long prompts, or busy servers, none of which the owner has.
+**Current position.** ULIE's research says: TP first (Phase 5: TP=2 on Kaggle 2x T4), and "pipeline/expert/context parallelism: out of scope on this budget" ([architecture](../../../design-history/architecture.md), "Designed for later" table; [distributed-inference](../../domains/distributed-inference.md) section on B2/PP: "Defer"). v1 only accepts `ParallelConfig{tp=1, pp=1, ...}` (AR-10). I agree with that order: PP only pays off with multi-node, long prompts, or busy servers, none of which the owner has.
 
 **Recommendation.** Keep PP as a **Phase 5 Could**, right after TP=2. It is cheap to learn because it reuses Kaggle 2x T4 and a CPU thread test. But protect these seams *now* (Phase 2), because they are hard to retrofit:
 
@@ -374,4 +374,4 @@ All checked 2026-11-25 unless marked.
 - Qwen2.5-1M report: https://arxiv.org/abs/2501.15383
 - OSDI 26 slides, Revisiting PP for LLM serving: https://www.usenix.org/system/files/osdi26_slides-hwang.pdf (slides only)
 - Qwen2.5-1.5B config: https://huggingface.co/Qwen/Qwen2.5-1.5B/raw/main/config.json
-- ULIE internal: [distributed-inference](../../domains/distributed-inference.md), [architecture](../../../architecture.md), [recommended-stack](../../recommended-stack.md), [decisions](../../../decisions.md)
+- ULIE internal: [distributed-inference](../../domains/distributed-inference.md), [architecture](../../../design-history/architecture.md), [recommended-stack](../../recommended-stack.md), [decisions](../../../decisions.md)

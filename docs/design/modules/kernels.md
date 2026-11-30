@@ -1,0 +1,78 @@
+# Module: kernels
+
+**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+
+Folder: `src/kernels/` (vendor headers allowed). Part of [architecture v2](../README.md).
+
+## Purpose
+
+ULIE's own maths code: CPU reference kernels for every op, and GPU kernels written once in CUDA
+C++ and built for both CUDA and HIP. Vendor libraries do GEMM; ULIE writes the memory-bound and
+serving-specific ops (D10).
+
+## Kernels in v0.1.0
+
+| Op | CPU twin | GPU kernel (generic, rank 3) | Notes |
+|---|---|---|---|
+| Embedding lookup | yes | yes | |
+| RMSNorm | yes | yes | one block per row; FP32 accumulation |
+| RoPE | yes | yes | default and llama3 scaling |
+| SiLU-mul | yes | yes | gated MLP activation |
+| Residual add | yes | yes | |
+| Paged KV write | yes | yes | writes K and V into blocks via the page table |
+| Paged decode attention | yes | yes | one query token over paged KV; split-KV for long contexts |
+| Simple paged prefill attention | yes | yes | correct first, not fast |
+| Sampler | yes | yes | greedy, temperature, top-k, top-p with Philox |
+| GEMM | plain C++ | vendor BLAS | not our kernel on GPU |
+
+## Rules (D31)
+
+- Only `vendor.h` differs between the CUDA and HIP builds.
+- Warp size from `ULIE_WARP` (compile time); lane masks are `lane_mask_t` (64-bit on HIP).
+- No inline PTX, no literal `32` for warp size, no `0xffffffff` masks.
+- Accumulate in FP32. Inputs read sizes from device memory (graph-safe, D29).
+- Each kernel file registers its entries in the [ops registry](ops-registry.md).
+- Ported ideas are credited in `src/kernels/PROVENANCE.md`.
+
+## Interface sketch
+
+```cpp
+// src/kernels/gpu/rms_norm.cu  (built by nvcc and hipcc)
+template <typename T>
+__global__ void rms_norm_kernel(const T* x, const T* w, T* y, const int32_t* num_rows,
+                                int hidden, float eps);
+void launch_rms_norm(const OpArgs&, Stream&);   // registered as rank-3 entry
+
+// src/kernels/cpu/rms_norm.cpp
+void rms_norm_ref(TensorView x, TensorView w, TensorView y, float eps);  // CPU twin
+```
+
+## Depends on
+
+[core](core.md), [ops-registry](ops-registry.md). Built into [backend-cpu](backend-cpu.md) and
+[backend-cuda-hip](backend-cuda-hip.md).
+
+## Build days
+
+| Day | Date | Work |
+|---|---|---|
+| 2-5 | 2026-12-01 to 2026-12-04 | CPU twins for all ops (with the CPU backend) |
+| 10-12 | 2026-12-09 to 2026-12-11 | GPU embedding, RMSNorm, RoPE, SiLU-mul, add, KV write, decode attention |
+| 13-14 | 2026-12-12 to 2026-12-13 | Prefill attention, sampler, HIP compile clean |
+
+## Tests
+
+- Every GPU kernel vs its CPU twin over a shape grid (head dims, block sizes, odd lengths).
+- NaN poison in unused memory and canary bytes around outputs; shuffled page order for paged ops.
+- Mutation self-test: a deliberately broken kernel must fail (`ulie selftest --mutants`).
+- Per-kernel bandwidth as % of the device's measured roofline, reported by `ulie bench`.
+
+## Not in v0.1.0
+
+Fused `add_rmsnorm` and `qknorm_rope_kvwrite` (after a profile), int8 KV (stretch), INT4 GEMM,
+own FlashAttention-style prefill, tensor-core variants.
+
+## Decisions
+
+D7, D10, D31, [ADR-0004](../../adr/0004-kernel-strategy-split-hybrid.md) (amended).
+How to add one: [developer-guide/adding-a-kernel.md](../../developer-guide/adding-a-kernel.md).

@@ -176,7 +176,7 @@ TP, PP, DP-attention (attention weights replicated, KV split by request), EP, hy
 - Copying source files from `cpp/tensorrt_llm/kernels` is allowed by Apache-2.0 (keep notices), but they assume Ampere+ and TRT-LLM's internal headers. Not worth it for v1.
 
 ### F12. Hands-on
-Not run in this session (no GPU). Plan for one "ceiling" run, consistent with the [benchmark protocol](../../benchmarking.md) and domain 14:
+Not run in this session (no GPU). Plan for one "ceiling" run, consistent with the [benchmark protocol](../../design-history/benchmarking.md) and domain 14:
 - GPU: RunPod **L4** (Ada, sm89, on NVIDIA's precision table), $0.44/h community, $0.69/h secure; or RTX 4090 (sm89) $0.34/h community [S21] (checked 2026-11-24). Consumer cards are not on the "Supported Hardware" page, so they are community support only [S14].
 - Software: `nvcr.io/nvidia/tensorrt-llm/release:1.3.0`; `trtllm-serve Qwen/Qwen2.5-1.5B-Instruct` (no build step now) [S3], [S14].
 - Measure TTFT, TPOT, throughput over a concurrency curve, same client as for vLLM; FP16, then FP8 KV.

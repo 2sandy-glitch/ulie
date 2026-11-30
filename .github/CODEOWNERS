@@ -1,0 +1,16 @@
+# Code owners: reviewers requested automatically for each path.
+# @OWNER is a placeholder for the maintainer's GitHub handle (Santhosh).
+# Replace it before enabling branch protection. Later rules win.
+
+*                 @OWNER
+
+# Locked goldens (D27): changes need the maintainer's approval.
+/tests/golden/    @OWNER
+
+# Decisions, RFCs and governance.
+/docs/decisions.md @OWNER
+/docs/adr/        @OWNER
+/docs/rfcs/       @OWNER
+/GOVERNANCE.md    @OWNER
+/SECURITY.md      @OWNER
+/.github/         @OWNER

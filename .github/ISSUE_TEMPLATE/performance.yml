@@ -1,0 +1,43 @@
+name: Performance problem
+description: ULIE is slower or uses more memory than expected on a device.
+title: "[Perf]: "
+labels: ["kind/performance", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ULIE measures performance as a share of each device's measured roofline, not against one GPU's numbers. Please attach `ulie bench` results so the problem can be reproduced. See docs/developer-guide/benchmarking.md.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What is slow
+      description: Which metric (TTFT, inter-token latency, throughput, memory) and what you expected, with the reason (another engine, an earlier ULIE version, roofline).
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Bench command
+      placeholder: "ulie bench --model ./models/qwen3-0.6b --output results.json"
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: bench
+    attributes:
+      label: "`ulie bench` results JSON"
+      description: Paste the full results file. It includes the device, driver and build details.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: baseline
+    attributes:
+      label: Comparison (optional)
+      description: Same workload on another engine or ULIE version, with exact versions and commands. Run A/B interleaved on the same machine if you can.
+  - type: input
+    id: version
+    attributes:
+      label: ULIE version or commit
+    validations:
+      required: true

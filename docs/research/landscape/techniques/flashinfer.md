@@ -5,7 +5,7 @@ anything not confirmed from a primary source is marked **unverified**.
 
 Related ULIE docs: [D10](../../../decisions.md), [ADR-0004](../../../adr/0004-kernel-strategy-split-hybrid.md),
 [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md),
-[recommended-stack §6](../../recommended-stack.md), [milestones §4 S1](../../../plan/milestones.md), [risks RK-25](../../../risks.md).
+[recommended-stack §6](../../recommended-stack.md), [milestones §4 S1](../../../design-history/milestones.md), [risks RK-25](../../../risks.md).
 
 ---
 
@@ -333,7 +333,7 @@ baseline" claims; vLLM's own kernels have improved since.
 **Position (already decided):** D10 / ADR-0004 say: own paged decode kernel is a Must; FlashInfer
 is the NVIDIA fast path **only if spike S1 passes**; own simple prefill is the fallback; the
 page-table format is "CSR int32 (indptr, indices, last_page_len), FlashInfer-compatible"
-([recommended-stack §2](../../recommended-stack.md), [architecture §4.2](../../../architecture.md), ADR-0016).
+([recommended-stack §2](../../recommended-stack.md), [architecture §4.2](../../../design-history/architecture.md), ADR-0016).
 This note supports that position and adds three facts:
 
 1. FlashInfer no longer ships a CMake C++ build; the C++ route is **headers + our own launcher**.
@@ -384,9 +384,9 @@ This note supports that position and adds three facts:
 
 | When | What | Link |
 |---|---|---|
-| Phase 0b | S1 add-on (half day, optional): headers compile on sm_75, one paged decode + one prefill match CPU ref in FP16 | [milestones §4](../../../plan/milestones.md), RK-25 |
-| M3 (E3.3) | FR-G11 (Should): FlashInfer decode/prefill path behind `AttentionBackend`; own-vs-library table | [plan/mvp.md](../../../plan/mvp.md) |
-| M4 | CUDA Graph mode (fixed buffers), FP8 KV on L4 (sm89) via FlashInfer as comparison | [milestones](../../../plan/milestones.md) |
+| Phase 0b | S1 add-on (half day, optional): headers compile on sm_75, one paged decode + one prefill match CPU ref in FP16 | [milestones §4](../../../design-history/milestones.md), RK-25 |
+| M3 (E3.3) | FR-G11 (Should): FlashInfer decode/prefill path behind `AttentionBackend`; own-vs-library table | [plan/mvp.md](../../../design-history/mvp.md) |
+| M4 | CUDA Graph mode (fixed buffers), FP8 KV on L4 (sm89) via FlashInfer as comparison | [milestones](../../../design-history/milestones.md) |
 | After v1.0 | Cascade attention with the radix index; POD (fused prefill+decode) study | E6.6 |
 
 ---

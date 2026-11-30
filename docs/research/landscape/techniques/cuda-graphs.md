@@ -5,7 +5,7 @@
 | Topic | CUDA/HIP graphs: launch overhead, capture per batch size, piecewise graphs, torch.compile interplay |
 | Written | 2026-11-26 |
 | For | ULIE owner (learning inference engineering) |
-| Related ULIE docs | [architecture](../../../architecture.md) 4.3 (row "CUDA/HIP graphs"), [recommended-stack](../../recommended-stack.md) section 3, [quantization-and-optimization](../../domains/quantization-and-optimization.md) section 7, [nfr](../../../nfr.md) NFR-P19 and NFR-P27, [milestones](../../../plan/milestones.md) M4 / E4.3, [ADR-0005](../../../adr/0005-backend-abstraction.md), [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md), [ADR-0021](../../../adr/0021-testing-and-benchmarking-approach.md) |
+| Related ULIE docs | [architecture](../../../design-history/architecture.md) 4.3 (row "CUDA/HIP graphs"), [recommended-stack](../../recommended-stack.md) section 3, [quantization-and-optimization](../../domains/quantization-and-optimization.md) section 7, [nfr](../../../nfr.md) NFR-P19 and NFR-P27, [milestones](../../../design-history/milestones.md) M4 / E4.3, [ADR-0005](../../../adr/0005-backend-abstraction.md), [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md), [ADR-0021](../../../adr/0021-testing-and-benchmarking-approach.md) |
 | Sibling notes | [continuous-batching](continuous-batching.md), [paged-attention](paged-attention.md), [flashinfer](flashinfer.md), [speculative-decoding](speculative-decoding.md) |
 | Evidence rule | Claims carry a link and "(checked 2026-11-26)". "Unverified" means I could not confirm it in a primary source today. Numbers marked "estimate" are my own arithmetic |
 
@@ -323,9 +323,9 @@ Note the first vLLM row compares two graph modes, not graphs vs eager. I found n
 ### 9.1 Fit with decisions already made
 
 - **Fixed addresses are already promised.** Architecture 4.4: one KV allocation + workspace arena,
-  no device malloc on the per-token path ([architecture](../../../architecture.md), [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md)).
+  no device malloc on the per-token path ([architecture](../../../design-history/architecture.md), [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md)).
 - **Persistent batch.** The model runner keeps a fixed state row per request with inputs prepared on
-  the device and no sync inside the loop ([architecture](../../../architecture.md) 4.3). These are
+  the device and no sync inside the loop ([architecture](../../../design-history/architecture.md) 4.3). These are
   exactly the graph-friendly buffers.
 - **Backend abstraction** ([ADR-0005](../../../adr/0005-backend-abstraction.md)) owns `Stream`; graphs
   belong at the same layer, as an optional capability.
@@ -386,7 +386,7 @@ Rules for the step:
 
 No ADR covers graphs yet. Suggest **ADR-0023 "Decode GPU graphs per batch-size bucket"** when E4.3
 starts, recording: decode-only in v1, bucket list, start-up capture, `auto` default per backend, and
-the NFR-P19 measurement. Until then, this note and [architecture](../../../architecture.md) 4.3 hold the plan.
+the NFR-P19 measurement. Until then, this note and [architecture](../../../design-history/architecture.md) 4.3 hold the plan.
 
 ## 10. Hands-on exercises
 

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted, pending owner review |
+| Status | Accepted, pending owner review (amended 2026-11-30, D23) |
 | Date | 2026-11-24 |
 | Decision record | Supports D10, D12 and D13 in [../decisions.md](../decisions.md) |
 | Supersedes / Amends | Replaces the brief's single `ExecutionBackend.execute()` class |
@@ -63,6 +63,16 @@
   FP16 and logs it.
 - `ulie info` and `/metrics` show the effective backend, device and dtype.
 - CI grep: no CUDA/HIP includes outside `src/backends/` and `src/kernels/`.
+
+## Amendment 2026-11-30 (D23)
+- **Op fallback inside one device is allowed and always logged.** If a fast implementation does
+  not support the device, selection takes the next entry in the op's fallback chain (for example
+  library fast path, own tuned kernel, own generic kernel on the same device) and logs the choice at
+  load. This narrows "no silent fallback": the fallback is never silent, and a missing fast
+  kernel never crashes ULIE ([ADR-0004 amendment](0004-kernel-strategy-split-hybrid.md), [ADR-0023](0023-generality-first.md)).
+- **Unchanged:** a running model is never moved to another device; an explicitly requested
+  device or dtype that is not supported still fails at load with a clear message. `--dtype auto`
+  picks a supported dtype and logs it ([design](../design/README.md)).
 
 ## Links
 - [../research/domains/hardware-and-accelerators.md](../research/domains/hardware-and-accelerators.md) (F8, backend interface)

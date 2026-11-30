@@ -12,7 +12,9 @@
 [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md),
 [ADR-0017](../adr/0017-token-budget-step-scheduler.md),
 [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md), [NFRs](../nfr.md),
-[architecture v1.0](../architecture.md), [owner's brief](../research/brief.md) §6
+[architecture v1.0](../design-history/architecture.md), [owner's brief](../research/brief.md) §6
+
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). Phases and milestone contents here describe the long-term path only. INT4 weight-only moves from Should to v1.0 Must ([D32](../decisions.md)).
 
 This section says **what is in v1.0, in which order it is built, and what is left out**. It
 defines the five milestones M1-M5, picks the MVP, and shows where each of the brief's six phases
@@ -67,7 +69,7 @@ The MVP is the **end of M3**. At that point ULIE:
 | Engine | Paged KV cache, continuous batching with one token budget, chunked prefill, recompute preemption, hash-chain prefix cache, parallel sampling (`n` > 1) with copy-on-write blocks (FR-K19, FR-S19, FR-A26) ([ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md)) |
 | Reliability | Bounded queue with 503 + `Retry-After`, cancellation, deadlines, drain on SIGTERM, watchdog, fail fast on sticky GPU errors with an outside restart ([D17](../decisions.md), [nfr.md §5](../nfr.md)) |
 | Deployment | tar/zip release; CPU and CUDA Docker images, non-root, with probes ([D19](../decisions.md), [ADR-0014](../adr/0014-deployment-and-hosting.md)) |
-| Evidence | Benchmark report against vLLM and llama.cpp, with raw files, following the [benchmark protocol](../benchmarking.md) ([D20](../decisions.md)) |
+| Evidence | Benchmark report against vLLM and llama.cpp, with raw files, following the [benchmark protocol](../design-history/benchmarking.md) ([D20](../decisions.md)) |
 
 ### Why M3 and not M2
 - At M2, ULIE answers API requests, but it does not batch users and has no paged memory. That is
@@ -94,7 +96,7 @@ the GPU parts of M2 and the attention plan of M3 depend on its results
 |---|---|---|---|
 | Record `nvidia-smi` and CUDA version on Kaggle and Colab T4 | Driver version written down; CUDA 12 vs 13 build decided | CUDA 13 needs driver ≥ 580; one dated Kaggle output shows 535 | [feasibility risk 2](../research/feasibility.md) |
 | Spike S1: FlashInfer from plain C++ on a T4 | Decode and prefill headers compile from CMake/nvcc and pass a numeric check on sm_75, or the failure is written down | Decides whether M3 has a library fast path or only own kernels | [D10](../decisions.md), [feasibility risk 3](../research/feasibility.md) |
-| Baseline runs: vLLM and llama.cpp, T4 and local CPU, Qwen3-0.6B and Qwen2.5-1.5B | Results JSON committed with pinned versions | Targets in [nfr.md](../nfr.md) are re-checked against real numbers | [D20](../decisions.md), [benchmarking](../benchmarking.md) |
+| Baseline runs: vLLM and llama.cpp, T4 and local CPU, Qwen3-0.6B and Qwen2.5-1.5B | Results JSON committed with pinned versions | Targets in [nfr.md](../nfr.md) are re-checked against real numbers | [D20](../decisions.md), [benchmarking](../design-history/benchmarking.md) |
 | PRD v1.0 agreed | Owner signs off this PRD | Scope is fixed before code | [decisions, status of D8-D21](../decisions.md) |
 
 ## 4.5 Exit checks per milestone
@@ -181,7 +183,7 @@ regroups the work into M1-M5. The main reasons:
 | 5 | Multimodal | After v1.0 (`inputs_embeds` hook in v1) | Later | [feasibility §2](../research/feasibility.md) |
 
 ### ADR and architecture phase labels
-The ADRs and [architecture.md](../architecture.md) use the research "Phase" labels
+The ADRs and [architecture.md](../design-history/architecture.md) use the research "Phase" labels
 ([feasibility §7](../research/feasibility.md)). They map to milestones like this. Where an NFR
 gives an exact milestone, the NFR wins.
 

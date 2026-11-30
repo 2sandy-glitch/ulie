@@ -1,6 +1,8 @@
 # 10. Performance
 
-**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [nfr.md §1 Performance](../nfr.md#1-performance), [benchmark protocol](../benchmarking.md), [decisions D10, D12, D20](../decisions.md), [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md), [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md), [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md), [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md), [inference-fundamentals](../research/domains/inference-fundamentals.md), [memory-and-kv-cache](../research/domains/memory-and-kv-cache.md), [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md), [feasibility](../research/feasibility.md)
+**Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [nfr.md §1 Performance](../nfr.md#1-performance), [benchmark protocol](../design-history/benchmarking.md), [decisions D10, D12, D20](../decisions.md), [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md), [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../adr/0017-token-budget-step-scheduler.md), [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md), [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md), [inference-fundamentals](../research/domains/inference-fundamentals.md), [memory-and-kv-cache](../research/domains/memory-and-kv-cache.md), [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md), [feasibility](../research/feasibility.md)
+
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). Targets are a % of each device's measured roofline; REF-* configs are examples, not the only targets ([D23](../decisions.md)). Method: [developer-guide/benchmarking.md](../developer-guide/benchmarking.md).
 
 This section is a **summary**. The performance requirements are defined once, in [nfr.md §1](../nfr.md#1-performance) (IDs NFR-P01 to NFR-P30). This page groups them, explains why they matter, and shows when each one is first checked. If this page and nfr.md disagree, **nfr.md wins**. This section owns no requirement IDs of its own.
 
@@ -55,8 +57,8 @@ Short form only. The full conditions (model, GPU, precision, workload) are in th
 
 | ID | Requirement (short) | Priority | How verified | First milestone | Source |
 |---|---|---|---|---|---|
-| NFR-P01 | Misses published, never tuned | Must | Review of every results report; settings committed before the run | M1 | [benchmark protocol](../benchmarking.md), [feasibility](../research/feasibility.md) |
-| NFR-P02 | Every number follows the protocol, with raw data | Must | Script checks each result folder | M1 | [benchmark protocol](../benchmarking.md) |
+| NFR-P01 | Misses published, never tuned | Must | Review of every results report; settings committed before the run | M1 | [benchmark protocol](../design-history/benchmarking.md), [feasibility](../research/feasibility.md) |
+| NFR-P02 | Every number follows the protocol, with raw data | Must | Script checks each result folder | M1 | [benchmark protocol](../design-history/benchmarking.md) |
 | NFR-P03 | Accuracy gate before any speed number | Must | Benchmark script refuses without a passing correctness run | M1 | [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md) |
 | NFR-P04 | Measured bandwidth and GEMM peak per device | Must | Probe output committed; roofline chart | M1 (CPU), M2 (T4) | [inference-fundamentals](../research/domains/inference-fundamentals.md) |
 | NFR-P05 | Fair comparisons, equal KV budget | Must | Report lists engine versions and flags; reviewer checks KV capacity | M2 | [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md), [D20](../decisions.md) |
@@ -108,7 +110,7 @@ Short form only. The full conditions (model, GPU, precision, workload) are in th
 
 | ID | Requirement (short) | Priority | How verified | First milestone | Source |
 |---|---|---|---|---|---|
-| NFR-P29 | A release loses ≤ 5% throughput and adds ≤ 5% to p50 TTFT/TPOT | Must | Script compares this release's results with the previous release's | M2 | [benchmark protocol](../benchmarking.md) |
+| NFR-P29 | A release loses ≤ 5% throughput and adds ≤ 5% to p50 TTFT/TPOT | Must | Script compares this release's results with the previous release's | M2 | [benchmark protocol](../design-history/benchmarking.md) |
 | NFR-P30 | CPU benchmark on every merge; > 10% drop flagged | Should | CI job with stored history | M1 | [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md) |
 
 ## 10.6 What is checked at each milestone
@@ -136,11 +138,11 @@ Short form only. The full conditions (model, GPU, precision, workload) are in th
 
 | Target area | Design choice | Where |
 |---|---|---|
-| Batch-1 decode near the roofline | Split hybrid kernels behind one ops registry; GPU graphs | [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md), [architecture §4.6](../architecture.md#46-kernels-and-ops-registry) |
-| Batching gain, latency under load, chunked prefill | Token-budget step scheduler on one engine thread | [ADR-0017](../adr/0017-token-budget-step-scheduler.md), [architecture §4.3](../architecture.md#43-runtime-and-scheduler) |
-| KV waste, KV capacity, prefix-cache TTFT | Own paged KV cache with a hash-chain prefix index | [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [architecture §4.4](../architecture.md#44-kv-cache-and-memory) |
+| Batch-1 decode near the roofline | Split hybrid kernels behind one ops registry; GPU graphs | [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md), [architecture §4.6](../design-history/architecture.md#46-kernels-and-ops-registry) |
+| Batching gain, latency under load, chunked prefill | Token-budget step scheduler on one engine thread | [ADR-0017](../adr/0017-token-budget-step-scheduler.md), [architecture §4.3](../design-history/architecture.md#43-runtime-and-scheduler) |
+| KV waste, KV capacity, prefix-cache TTFT | Own paged KV cache with a hash-chain prefix index | [ADR-0016](../adr/0016-paged-kv-cache-and-prefix-index.md), [architecture §4.4](../design-history/architecture.md#44-kv-cache-and-memory) |
 | Explaining gaps from profiles, host overhead | Metrics registry and NVTX/ROCTX profiling markers | [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md) |
-| Fair, repeatable numbers | Testing and benchmarking approach; pinned client | [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md), [benchmark protocol](../benchmarking.md) |
+| Fair, repeatable numbers | Testing and benchmarking approach; pinned client | [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md), [benchmark protocol](../design-history/benchmarking.md) |
 
 ## 10.9 Open points for the owner
 

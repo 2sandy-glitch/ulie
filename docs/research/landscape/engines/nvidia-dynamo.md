@@ -426,4 +426,4 @@ All checked 2026-11-26.
 - Baseten case study (partner numbers): https://www.baseten.co/blog/how-baseten-achieved-2x-faster-inference-with-nvidia-dynamo/
 - vLLM disaggregated prefill docs: https://docs.vllm.ai/en/latest/features/disagg_prefill.html
 - PyPI runtime wheel: https://pypi.org/project/ai-dynamo-runtime/
-- Related ULIE notes: [vLLM deep dive](vllm.md), [TensorRT-LLM deep dive](tensorrt-llm.md), [recommended stack](../../recommended-stack.md), [architecture](../../../architecture.md)
+- Related ULIE notes: [vLLM deep dive](vllm.md), [TensorRT-LLM deep dive](tensorrt-llm.md), [recommended stack](../../recommended-stack.md), [architecture](../../../design-history/architecture.md)

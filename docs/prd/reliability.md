@@ -2,6 +2,8 @@
 
 **Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [reliability](../research/domains/reliability.md), [scheduling-and-batching](../research/domains/scheduling-and-batching.md), [api-and-serving](../research/domains/api-and-serving.md), [hardware-and-accelerators](../research/domains/hardware-and-accelerators.md), [recommended-stack](../research/recommended-stack.md); [D17](../decisions.md) / [ADR-0012](../adr/0012-staged-process-model.md); [NFR section 5](../nfr.md#5-error-handling-and-reliability)
 
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md).
+
 ## 11.1 What this section is
 
 The owner's brief rates reliability as **critical**: a production engine must not crash when one

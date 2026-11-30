@@ -1,0 +1,34 @@
+name: Feature request
+description: Suggest a new feature, model, backend or improvement.
+title: "[Feature]: "
+labels: ["kind/feature", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check docs/plan/scope.md and docs/plan/roadmap.md first; it may already be planned. A change to an interface, a new dependency, or a change to a recorded decision needs an RFC (docs/rfcs/README.md). This issue can start that discussion.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do and why the current engine does not do it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What you would like to happen. Link prior work in other engines or papers.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: rfc
+    attributes:
+      label: Does this need an RFC?
+      options: ["No", "Yes, I will write one", "Not sure"]
+    validations:
+      required: true

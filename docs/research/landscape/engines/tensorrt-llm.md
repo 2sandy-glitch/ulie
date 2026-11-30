@@ -371,4 +371,4 @@ All checked 2026-11-25 unless marked otherwise.
 | S21 | [Performance overview (1.3.0)](https://nvidia.github.io/TensorRT-LLM/1.3.0/developer-guide/perf-overview.html) (vendor numbers) |
 | S22 | [FlashInfer repo](https://github.com/flashinfer-ai/flashinfer) / [PyPI](https://pypi.org/project/flashinfer-python/) (SM75 claim; checked 2026-11-24) |
 | S23 | [RunPod pricing](https://www.runpod.io/pricing) |
-| - | Earlier teardown: [../../engines/tensorrt-llm.md](../../engines/tensorrt-llm.md); ULIE context: [../../recommended-stack.md](../../recommended-stack.md), [../../../decisions.md](../../../decisions.md), [../../../architecture.md](../../../architecture.md) |
+| - | Earlier teardown: [../../engines/tensorrt-llm.md](../../engines/tensorrt-llm.md); ULIE context: [../../recommended-stack.md](../../recommended-stack.md), [../../../decisions.md](../../../decisions.md), [../../../architecture.md](../../../design-history/architecture.md) |

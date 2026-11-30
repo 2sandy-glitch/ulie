@@ -313,7 +313,7 @@ SGLang is the reference for the prefix cache and for overlap scheduling, not for
 | Policies incl. LPM and HRRN (aging), FCFS default, FCFS fallback above a queue cap | **Copy idea** for the `Policy` interface; HRRN is the aging rule we wanted for priority | ADR-0017 |
 | Optimistic admission with a decaying new-token ratio + retraction | **Do differently:** v1 uses vLLM-style "no reservation + recompute preemption" and a no-evict mode. Keep SGLang's ratio as an A/B experiment | ADR-0017 |
 | Retract least-progressed request first | **Consider:** compare with vLLM's "newest first" in the scheduler test harness | ADR-0017, [ADR-0021](../../../adr/0021-testing-and-benchmarking-approach.md) |
-| Overlap loop with GPU-side `FutureMap` rows; sample after processing the previous result | **Copy idea later** (deferred in ADR-0017); design token buffers per request row now | ADR-0017, [architecture](../../../architecture.md) |
+| Overlap loop with GPU-side `FutureMap` rows; sample after processing the previous result | **Copy idea later** (deferred in ADR-0017); design token buffers per request row now | ADR-0017, [architecture](../../../design-history/architecture.md) |
 | "Freeing is logical at once; physical reuse is not" | **Copy idea** now: matters as soon as the loop overlaps | ADR-0016 |
 | `BaseGrammarObject` (accept, rollback, fill mask, apply mask) + async compile + cache | **Copy interface**, **reuse** XGrammar behind it | [recommended-stack](../../recommended-stack.md) structured outputs |
 | Attention backend: per-batch `init_forward_metadata`, per-layer extend/decode, graph hooks | **Copy idea** for our `AttentionBackend` | [ADR-0004](../../../adr/0004-kernel-strategy-split-hybrid.md), [ADR-0005](../../../adr/0005-backend-abstraction.md) |
@@ -323,7 +323,7 @@ SGLang is the reference for the prefix cache and for overlap scheduling, not for
 | PD disaggregation, HiCache L2/L3, router | **Skip in v1**; keep KV export/import on the cache manager | [disaggregated-prefill-decode](../techniques/disaggregated-prefill-decode.md) |
 
 ## 10. Hands-on study plan
-Record versions, driver and every number in [benchmarking.md](../../../benchmarking.md) format.
+Record versions, driver and every number in [benchmarking.md](../../../design-history/benchmarking.md) format.
 Report failures as they are.
 
 **Exercise 1 - Read the radix tree with a pencil (laptop, no GPU, about 90 min)**

@@ -2,6 +2,8 @@
 
 **Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [nfr.md §2](../nfr.md#2-security-and-auth), [ADR-0020](../adr/0020-security-model.md), [security-and-supply-chain](../research/domains/security-and-supply-chain.md), [recommended-stack §11](../research/recommended-stack.md#11-security), decisions [D15, D18, D21](../decisions.md)
 
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). Vulnerability reporting: [SECURITY.md](../../SECURITY.md).
+
 ## 13.1 What this section is for
 
 This section is the PRD's view of security. It says what ULIE protects, from whom, and which requirement covers each risk.

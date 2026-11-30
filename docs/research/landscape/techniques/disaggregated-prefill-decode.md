@@ -301,7 +301,7 @@ All checked 2026-11-25.
 
 - [recommended-stack.md](../../recommended-stack.md): disaggregation is **"Won't in v1; KV export/import hook only"**,
   because it "needs 2+ GPUs and RDMA" and vLLM says it does not raise throughput.
-- [architecture.md](../../../architecture.md) "Designed for, not built in v1": seam = **KV export/import hook**.
+- [architecture.md](../../../design-history/architecture.md) "Designed for, not built in v1": seam = **KV export/import hook**.
 - [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md) (paged KV + prefix index): the
   scheduler only calls `can_allocate / allocate_slots / free / prefix_hit` and an `export/import blocks`
   hook is kept ([scheduling-and-batching](../../domains/scheduling-and-batching.md)).
@@ -493,4 +493,4 @@ All checked 2026-11-25 unless marked.
 - Disaggregated Inference: 18 Months Later: https://haoailab.com/blogs/distserve-retro/
 - Qwen2.5-1.5B config: https://huggingface.co/Qwen/Qwen2.5-1.5B/raw/main/config.json
 - ULIE: [recommended-stack](../../recommended-stack.md), [decisions](../../../decisions.md),
-  [architecture](../../../architecture.md), [scheduling-and-batching](../../domains/scheduling-and-batching.md)
+  [architecture](../../../design-history/architecture.md), [scheduling-and-batching](../../domains/scheduling-and-batching.md)

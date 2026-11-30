@@ -5,7 +5,7 @@
 | Topic | Expert parallelism: all-to-all dispatch/combine, DeepEP, load balancing, EPLB, wide-EP |
 | Written | 2026-11-25 |
 | For | ULIE (repo `tinyserve`), owner learning inference engineering |
-| Related ULIE docs | [decisions.md](../../../decisions.md) D14, D12, D20; [architecture.md](../../../architecture.md) (MoE expert compute, `ParallelConfig`, `Communicator`, AR-10); [recommended-stack.md](../../recommended-stack.md); [distributed-inference](../../domains/distributed-inference.md); [model-architectures](../../domains/model-architectures.md) |
+| Related ULIE docs | [decisions.md](../../../decisions.md) D14, D12, D20; [architecture.md](../../../design-history/architecture.md) (MoE expert compute, `ParallelConfig`, `Communicator`, AR-10); [recommended-stack.md](../../recommended-stack.md); [distributed-inference](../../domains/distributed-inference.md); [model-architectures](../../domains/model-architectures.md) |
 | Verdict for ULIE | Support MoE on one GPU first (v1 Should). EP is a **post-v1 learning milestone** (Phase 5), tested on CPU threads and Kaggle 2x T4. No DeepEP: it needs Hopper + NVLink + RDMA. |
 
 Links say "(checked 2026-11-25)" when they were opened for this note. Anything marked
@@ -271,7 +271,7 @@ DeepEP `deep_ep/` + `csrc/`; EPLB `eplb.py` (one file, ~200 lines, good to read)
 | SGLang `pplx` | Hopper, FP8 DeepGEMM models, NVSHMEM 3.2.5, `--attn-dp-size > 1` | SGLang EP docs, checked 2026-11-25 |
 | Divisibility | (routed + redundant experts) must divide by EP size | vLLM EP docs |
 | Model | Must be MoE. Dense models (Llama-3.1-8B, Qwen2.5-1.5B) gain nothing | - |
-| T4 (ULIE's free GPU) | sm75, PCIe, no NVLink, no BF16/FP8 compute. DeepEP: **no**. Plain NCCL all-to-all over PCIe: yes | [architecture.md](../../../architecture.md) |
+| T4 (ULIE's free GPU) | sm75, PCIe, no NVLink, no BF16/FP8 compute. DeepEP: **no**. Plain NCCL all-to-all over PCIe: yes | [architecture.md](../../../design-history/architecture.md) |
 
 Rule of thumb: EP is worth it when (a) the expert weights do not fit the GPUs you would use
 for TP, or (b) per-GPU expert GEMMs under TP get too thin, and (c) the interconnect is NVLink-
@@ -328,7 +328,7 @@ When EP does **not** help:
 
 - **D14 / [ADR-0009](../../../adr/0009-model-architecture-registry-and-scope.md):** MoE is a v1
   **Should** (Qwen3-MoE style first). Must be correct against HF, speed reported honestly.
-- **[architecture.md](../../../architecture.md):** "MoE expert compute: naive gather/scatter
+- **[architecture.md](../../../design-history/architecture.md):** "MoE expert compute: naive gather/scatter
   first; grouped GEMM later behind the same op"; `ParallelConfig` already has an `ep` field
   (v1 accepts all ones); `Communicator` has all-reduce, all-gather, reduce-scatter, **no
   all-to-all**; AR-10 requires parallel seams with world size 1; multi-node, pipeline and
@@ -485,4 +485,4 @@ All checked 2026-11-25 unless marked.
 - OLMoE-1B-7B config: https://huggingface.co/allenai/OLMoE-1B-7B-0924/raw/main/config.json
 - NCCL EP paper (found by search, not read): https://arxiv.org/abs/2603.13606
 - Papers in section 4: arXiv IDs from memory, **unverified** today.
-- ULIE internal: [decisions.md](../../../decisions.md), [architecture.md](../../../architecture.md), [recommended-stack.md](../../recommended-stack.md), [distributed-inference](../../domains/distributed-inference.md), [model-architectures](../../domains/model-architectures.md)
+- ULIE internal: [decisions.md](../../../decisions.md), [architecture.md](../../../design-history/architecture.md), [recommended-stack.md](../../recommended-stack.md), [distributed-inference](../../domains/distributed-inference.md), [model-architectures](../../domains/model-architectures.md)

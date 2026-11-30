@@ -1,73 +1,106 @@
-# ULIE (Universal LLM Inference Engine)
+# ULIE: Universal LLM Inference Engine
 
-> Working repo name: `tinyserve`. Renamed to ULIE on 24 Nov 2026 (see docs/decisions.md, D8).
+**One readable C++ engine for LLM serving on NVIDIA, AMD and CPU, with honest numbers.**
 
-![ULIE architecture v1.0](docs/images/ulie-architecture-v1.png)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
 
-A small, optimised **LLM inference engine in C++**, built from scratch:
-- continuous batching
-- a paged KV cache
-- prefix caching
-- GPU graphs
-- **its own GPU kernels**, written once in CUDA C++ and compiled for AMD with HIP
+![ULIE architecture v2](docs/images/ulie-architecture-v2.svg)
 
-It runs on **NVIDIA and AMD GPUs**, and on CPU anywhere (Linux, Windows, macOS; x86-64 and ARM64).
-It ships as one binary with no Python at run time.
+## What it is
 
-Every feature is tested against Hugging Face for correctness and measured against vLLM and
-llama.cpp on the same GPU.
+ULIE is an LLM inference engine written from scratch in C++20. It ships as one binary with no
+Python at run time.
 
-> **Status:** phase 0 done (2026-11-26), awaiting owner review. Research, decisions D8-D22, ADRs,
-> architecture v1.0, NFRs, PRD v1.0, the plan and backlog, the risk register, spikes S1-S3 and the
-> landscape study are written. Next: owner review, run spikes S1-S3 on the T4, then the M1 backlog
-> ticket by ticket. No engine code before then.
+- Own GPU kernels, written once in CUDA C++ and compiled for AMD with HIP. A CPU path everywhere.
+- Paged KV cache, continuous batching with a token-budget scheduler, and prefix caching.
+- OpenAI-compatible HTTP API with streaming (SSE).
+- Vendor GEMM (cuBLAS, hipBLAS, BLAS). Hugging Face tokenizers through a small Rust C shim.
+- General by design: every hardware feature is detected at run time. If a fast path does not
+  support a device, ULIE falls back to the next implementation and logs it. It never crashes for
+  lack of a fast kernel ([D23](docs/decisions.md), [ADR-0023](docs/adr/0023-generality-first.md)).
+- Correctness is checked against Hugging Face. Speed is reported as a % of each device's measured
+  roofline, not as one GPU's numbers.
 
-## Why
-To learn how LLM serving really works, from the HTTP socket down to the GPU kernels, by building
-it, and to show it with honest numbers:
-- how many users a GPU can serve
-- what each optimisation buys
-- where a from-scratch engine falls short of vLLM and llama.cpp, and why
+## Status
 
-## Read
-Suggested order: 1 to 8, then the rest as reference.
-
-| Order | Document | What's in it |
+| Phase | Dates | State |
 |---|---|---|
-| 1 | [docs/research/feasibility.md](docs/research/feasibility.md) | Its "In one paragraph" is the 2-minute picture |
-| 2 | [docs/architecture.md](docs/architecture.md) | **Architecture v1.0:** layers, reuse or build, life of a request, threads, interfaces, glossary and quiz. Sections 2, 3 and 5 first |
-| 3 | [docs/decisions.md](docs/decisions.md) | Choices made and why (D1-D22, including why C++ over Python, Rust and Go) |
-| 4 | [docs/prd/](docs/prd/README.md) | PRD v1.1 (accepted, pending owner review): start with overview.md, then scope-and-phases.md |
-| 5 | [docs/plan/mvp.md](docs/plan/mvp.md), [docs/plan/milestones.md](docs/plan/milestones.md) | What gets built, in what order: the MVP (end of M3) and M1-M5 |
-| 6 | [docs/risks.md](docs/risks.md) | Risk register; start with the top 3 project-killing risks |
-| 7 | [docs/spikes/README.md](docs/spikes/README.md) | Risk spikes S1-S3: questions, pass checks, status |
-| 8 | [docs/plan/backlog.md](docs/plan/backlog.md) | 1-2 day tickets for M1-M3, with requirements and "learn first" notes |
-| Ref | [docs/nfr.md](docs/nfr.md) | Non-functional requirements and reference configs (REF-*) |
-| Ref | [docs/adr/](docs/adr/README.md) | Architecture decision records ADR-0001 to ADR-0022, one page per decision |
-| Ref | [docs/research/](docs/research/README.md) | **Phase 0:** the research brief, 15 domain notes, 5 engine teardowns, feasibility, recommended stack |
-| Ref | [docs/research/landscape/](docs/research/landscape/README.md) | 15 engines, 15 techniques, a learning order and proposals |
-| Ref | [docs/benchmarking.md](docs/benchmarking.md) | How every number is measured |
-| Old | [docs/requirements.md](docs/requirements.md), [docs/platform-support.md](docs/platform-support.md), [docs/roadmap.md](docs/roadmap.md) | Old drafts, superseded by the PRD and the plan |
+| Phase 0: research, decisions, PRD | From 2026-11-23 | Done; closed 2026-11-30 ([D25](docs/decisions.md)) |
+| Project base: docs, governance, process, source tree plan | 2026-11-30 | Done |
+| Development | 2026-11-30 (Mon) to 2026-12-17 (Thu), 18 days | In progress; no engine code yet |
+| Buffer | 2026-12-18 to 2026-12-19 | Planned |
+| Testing on the owner's hardware and OS matrix | 2026-12-20 to 2026-12-24 | Planned |
+| v0.1.0 go/no-go | 2026-12-24 | Planned |
 
-## Platform support (summary)
-| Tier | Platforms | What it means |
-|---|---|---|
-| Tier 1 | Linux x86-64 CPU; Linux + NVIDIA sm_75 (T4) and newer | Built and tested every release; benchmarks published |
-| Tier 2 | Linux arm64, Windows x64 and macOS arm64 CPU | Built and tested in CI; no performance claims |
-| Tier 2 | Windows + CUDA | Built in CI, not GPU-tested |
-| Tier 2 | Linux AMD ROCm (MI300X) | Once a milestone run passes |
-| Designed for | Intel GPU (SYCL), Apple Metal, Vulkan, NPUs | Interface allows them; no code in v1 |
+Daily progress: [docs/plan/status.md](docs/plan/status.md). Dated plan: [docs/plan/timeline.md](docs/plan/timeline.md).
 
-Details in [ADR-0008](docs/adr/0008-platform-support-tiers.md) and
-[docs/architecture.md](docs/architecture.md) section 9.
+## Hardware targets
+
+| Family | Build targets |
+|---|---|
+| NVIDIA | sm_75 to sm_120, plus PTX |
+| AMD | gfx90a, gfx942, gfx1030, gfx1100, gfx1151 |
+| CPU | x86-64 AVX2 and AVX-512, Arm64 NEON, chosen at run time; scalar fallback |
+| OS | Linux, Windows, macOS |
+
+Every cell starts as "untested". The owner fills it from `ulie doctor`, `ulie selftest` and
+`ulie bench` results: [compatibility matrix](docs/testing/compatibility-matrix.md). The Kaggle T4
+is only the cheap development GPU.
+
+## v0.1.0 in short
+
+Full list: [docs/plan/scope.md](docs/plan/scope.md).
+
+- **Must (by 2026-12-17):** CMake presets and CI on three OSes; core; safetensors loader;
+  Llama-layout models (Qwen3, Qwen2.5, Llama 3); tokenizer and chat template; CPU backend with
+  Qwen3-0.6B greedy output exactly matching Hugging Face; run-time device detection; CUDA and HIP
+  backends with own kernels and a fallback chain; paged KV, continuous batching, chunked prefill,
+  preemption and prefix cache; OpenAI API with SSE plus health, ready and metrics; the test kit;
+  golden and kernel-vs-CPU-twin tests.
+- **Stretch:** CUDA/HIP graphs for decode, int8 KV, n>1 with copy-on-write, logprobs, Docker
+  images, Mistral.
+- **After December:** INT4 weight-only (a v1.0 Must), GGUF, MoE, faster attention, FP8 KV,
+  multi-GPU and more: [docs/plan/roadmap.md](docs/plan/roadmap.md).
+
+18 days is aggressive. Slip rule: cut stretch first, then move chunked prefill and prefix cache to
+v0.2. Correctness tests are never cut.
+
+## Documentation
+
+Start at the [documentation home](docs/README.md).
+
+| Audience | Where |
+|---|---|
+| New readers | [Getting started](docs/getting-started/overview.md): how it works in plain words |
+| Users | [User guide](docs/user-guide/README.md): running, configuration, API, models, hardware |
+| Contributors | [Developer guide](docs/developer-guide/README.md): building, coding standards, testing, test kit |
+| Design | [Architecture v2](docs/design/README.md) and one page per module |
+| Plan | [docs/plan/](docs/plan/README.md): timeline, scope, tasks, status, roadmap |
+| Decisions | [decisions.md](docs/decisions.md) (D1-D35), [ADRs](docs/adr/README.md), [RFCs](docs/rfcs/README.md) |
+| Reference | [PRD](docs/prd/README.md), [NFRs](docs/nfr.md), [risks](docs/risks.md), [research](docs/research/README.md), [spikes](docs/spikes/README.md), [design history](docs/design-history/README.md) |
+
+## Contributing and project policies
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to propose a change; tests first; one change per PR.
+- [AGENTS.md](AGENTS.md): rules for AI coding agents.
+- [GOVERNANCE.md](GOVERNANCE.md) and [MAINTAINERS.md](MAINTAINERS.md): who decides and how.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SUPPORT.md](SUPPORT.md), [CHANGELOG.md](CHANGELOG.md), [ROADMAP.md](ROADMAP.md).
+
+Design changes go through an [RFC](docs/rfcs/README.md) first ([D35](docs/decisions.md)).
 
 ## Built with
-C++20, CMake, CUDA 13.x (12.x if needed), ROCm/HIP, cuBLAS/hipBLAS, cpp-httplib, nlohmann/json, GoogleTest.
-Python only in `tools/`, for reference outputs and charts.
+
+C++20, CMake, CUDA, ROCm/HIP, cuBLAS/hipBLAS, BLAS, cpp-httplib, nlohmann/json, GoogleTest.
+Python only in `tools/`, for reference outputs and charts. Third-party policy:
+[third_party/README.md](third_party/README.md).
 
 ## Credits
+
 Ideas from the vLLM (PagedAttention), Orca, FlashAttention, SGLang, Sarathi-Serve and KIVI papers;
 llama.cpp's CUDA/HIP backend; Karpathy's llm.c; nano-vllm. Each write-up credits what it builds on.
+See also [NOTICE](NOTICE).
 
-## Licence
-Apache-2.0.
+## Maintainer and licence
+
+Maintained by Santhosh. Licensed under Apache-2.0: [LICENSE](LICENSE).

@@ -60,7 +60,7 @@ binary as the engine (D9), so we need a C++ HTTP library and a JSON library.
 |---|---|---|
 | Official `openai` SDK test suite passes (chat, completions, streaming, usage chunk) | Automated test in CI | Phase 3 |
 | SSE output byte-compatible (`data:` lines, final usage chunk with empty `choices`, `data: [DONE]`) | Golden-file test | Phase 3 |
-| Load test at 1 / 10 / 50 / 100 concurrent streams; thread ceiling documented | Benchmark per [../benchmarking.md](../benchmarking.md) | Phase 3 |
+| Load test at 1 / 10 / 50 / 100 concurrent streams; thread ceiling documented | Benchmark per [../benchmarking.md](../design-history/benchmarking.md) | Phase 3 |
 | Invalid input returns 4xx, never a crash | Fuzz + negative tests | Phase 3 |
 
 ## Links

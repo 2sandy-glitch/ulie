@@ -217,7 +217,7 @@ useful target for ULIE's own GEMV kernels.
 
 ## 9. What ULIE should take
 
-Maps to [decisions.md](../../../decisions.md) D8-D21, [architecture.md](../../../architecture.md)
+Maps to [decisions.md](../../../decisions.md) D8-D21, [architecture.md](../../../design-history/architecture.md)
 and [recommended-stack.md](../../recommended-stack.md).
 
 **Reuse (as is)**

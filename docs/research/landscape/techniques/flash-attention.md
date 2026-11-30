@@ -285,9 +285,9 @@ Fixed by existing decisions: [D10](../../../decisions.md) /
 spike S1 passes, own FA-style prefill as a **Should** learning milestone, CPU reference for every
 op); [D12](../../../decisions.md) (CUDA first, HIP-portable); [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md)
 (CSR int32 page table shared with FlashInfer); [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md)
-(chunked prefill); [architecture 4.6](../../../architecture.md) (ops registry).
+(chunked prefill); [architecture 4.6](../../../design-history/architecture.md) (ops registry).
 Requirement: **FR-G12**, milestone **M4**, plan item **E4.7**, MFU reported per **NFR-P11**
-([functional requirements](../../../prd/functional-requirements.md), [plan](../../../plan/milestones.md)).
+([functional requirements](../../../prd/functional-requirements.md), [plan](../../../design-history/milestones.md)).
 
 ```
 ops registry key: attention.prefill  x dtype x capability

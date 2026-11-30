@@ -10,8 +10,10 @@
 [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md),
 [ADR-0005](../adr/0005-backend-abstraction.md),
 [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md),
-[ADR-0008](../adr/0008-platform-support-tiers.md); [architecture](../architecture.md) 4.6, 4.7, 9;
+[ADR-0008](../adr/0008-platform-support-tiers.md); [architecture](../design-history/architecture.md) 4.6, 4.7, 9;
 [nfr](../nfr.md) sections 3, 5, 6.
+
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). Tiers become validation status (validated by owner / built only / untested) in the [compatibility matrix](../testing/compatibility-matrix.md) ([D33](../decisions.md), [ADR-0024](../adr/0024-portable-test-kit-and-compatibility-matrix.md)). Build targets now include Radeon gfx1030, gfx1100 and gfx1151 next to gfx90a and gfx942, and NVIDIA sm_75 to sm_120 plus PTX. Features are detected at run time, with a logged fallback chain ([D23](../decisions.md), [ADR-0023](../adr/0023-generality-first.md)). The T4 is a development GPU only.
 
 This section owns the **BC-** IDs. It says which hardware ULIE runs on, how well each platform is
 supported, how the engine finds out what a machine can do, and what happens when a machine cannot
@@ -121,7 +123,7 @@ matrix (BC-25), never as supported.
 | Precision | FP32, FP16, BF16, INT8, INT4 | All five: FP32 on CPU, FP16 on T4, BF16 on L4, int8 KV, INT4 weights | FP8 compute (Later) | 6.3 below, [section 7.9](model-support.md) |
 | Formats | Safetensors, GGUF | Both | ONNX, MLX (NG-11) | FR-M31, FR-M36 |
 | Deployment | Native, Docker, Kubernetes | Archive and source build; CPU and CUDA images; Kubernetes example on kind (Should, M5) | Helm, operator (NG-21) | [section 15](deployment.md) |
-| Workloads | Single request, concurrent, long context | All three, in the stress suite and benchmark protocol | Context beyond the model's trained length | TB-19, [benchmarking.md](../benchmarking.md) |
+| Workloads | Single request, concurrent, long context | All three, in the stress suite and benchmark protocol | Context beyond the model's trained length | TB-19, [benchmarking.md](../design-history/benchmarking.md) |
 | Reliability | OOM, timeout, crash, disconnect | All four, by fault injection | None | NFR-R38, NFR-R39 |
 
 ## 6.3 Precision and features by hardware
@@ -170,7 +172,7 @@ checks use **capability flags, never GPU names**
 | AMD | `gcnArchName` (e.g. gfx942), memory, driver and runtime versions | `hipGetDeviceProperties`, `hipMemGetInfo`, `hipDriverGetVersion`; amd-smi | same |
 | Build | Compiled-in backends, CUDA arch list and PTX, ROCm targets, CPU variants, toolchain versions | Baked in at build time | NFR-SC33 |
 
-The result is one `DeviceCaps` record per device ([architecture](../architecture.md) 6.3):
+The result is one `DeviceCaps` record per device ([architecture](../design-history/architecture.md) 6.3):
 device kind, arch, warp size, `fp16` / `bf16` / `fp8` flags, ISA and memory. Everything later
 (op selection, dtype checks, memory sizing) reads this record.
 
@@ -223,10 +225,10 @@ choice is visible. Rows 1-6 change the device or lose range or precision, so the
 ### Backend interface
 | ID | Requirement | Priority | How verified | First milestone | Source |
 |---|---|---|---|---|---|
-| BC-01 | Every backend implements the two-layer contract. **Layer 1:** `Device` (caps, `alloc` by buffer kind: weights / KV / scratch / host-pinned, `Stream`, `Event`, async copy, `memory_stats()`, `last_error()`). **Layer 2:** ops registry entries keyed by op x dtype x device kind, each with `supports(caps, op_desc)`, a launch function and an `impl` tag (own / library / CPU ref). The brief's single `execute()` class is not used | Must | Unit tests run the CPU backend and a fake device through the same interface. Code review against [architecture](../architecture.md) 6.3 | M1 | [ADR-0005](../adr/0005-backend-abstraction.md), [hardware F8](../research/domains/hardware-and-accelerators.md) |
+| BC-01 | Every backend implements the two-layer contract. **Layer 1:** `Device` (caps, `alloc` by buffer kind: weights / KV / scratch / host-pinned, `Stream`, `Event`, async copy, `memory_stats()`, `last_error()`). **Layer 2:** ops registry entries keyed by op x dtype x device kind, each with `supports(caps, op_desc)`, a launch function and an `impl` tag (own / library / CPU ref). The brief's single `execute()` class is not used | Must | Unit tests run the CPU backend and a fake device through the same interface. Code review against [architecture](../design-history/architecture.md) 6.3 | M1 | [ADR-0005](../adr/0005-backend-abstraction.md), [hardware F8](../research/domains/hardware-and-accelerators.md) |
 | BC-02 | The `Device` interface carries an `api_version`. A backend built against another version is refused at registration with a clear message. This keeps the later move to loadable backends (BC-26) a packaging change, not a redesign | Should | Unit test registers a fake backend with a wrong version and expects the refusal | M1 | [ADR-0005](../adr/0005-backend-abstraction.md), [recommended-stack](../research/recommended-stack.md) section 7 |
 | BC-03 | Kernels and dtype checks key off `DeviceCaps` flags (arch, warp size, `fp16` / `bf16` / `fp8`, ISA), never off device-name strings | Must | CI grep: no comparisons against GPU or CPU product names outside detection code. Unit tests drive selection with fake caps | M1 | [hardware F4](../research/domains/hardware-and-accelerators.md) |
-| BC-04 | Selection runs once at model load: for each op, the highest-ranked entry whose `supports()` is true. The chosen implementation per op is logged at `info` and shown by `ulie info --model`. No per-token dispatch | Must | Registry unit tests (rank order, `supports()` false skips an entry). Snapshot of the op table on CPU; on T4 at M2 | M1 | [ADR-0005](../adr/0005-backend-abstraction.md), [architecture](../architecture.md) 4.6 |
+| BC-04 | Selection runs once at model load: for each op, the highest-ranked entry whose `supports()` is true. The chosen implementation per op is logged at `info` and shown by `ulie info --model`. No per-token dispatch | Must | Registry unit tests (rank order, `supports()` false skips an entry). Snapshot of the op table on CPU; on T4 at M2 | M1 | [ADR-0005](../adr/0005-backend-abstraction.md), [architecture](../design-history/architecture.md) 4.6 |
 | BC-05 | Library fast paths (FlashInfer, Marlin-style INT4, later CK / aiter) are separate, optional registry entries. Each op they cover also has an own or portable entry, so ULIE runs with them turned off. A build option and a run-time setting exclude library entries | Must | Model correctness suite passes with library entries off, within the same tolerance. CI build without FlashInfer | M2 | [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md), [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md), [feasibility](../research/feasibility.md) risk 3 |
 | BC-06 | **Removed:** duplicate of AR-14 (a new backend changes nothing above the ops layer; diff check at M5), which owns the rule | Removed | n/a | n/a | [ADR-0005](../adr/0005-backend-abstraction.md), [recommended-stack](../research/recommended-stack.md) "How the six goals are met" |
 

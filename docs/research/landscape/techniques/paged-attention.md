@@ -1,7 +1,7 @@
 # PagedAttention: paged KV cache memory management
 
 **Status:** researched 2026-11-25 (draft, awaiting owner review) · **Area:** KV cache and memory
-· **ULIE home:** [architecture.md section 4.4](../../../architecture.md), [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md)
+· **ULIE home:** [architecture.md section 4.4](../../../design-history/architecture.md), [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md)
 · **Builds on:** [domains/memory-and-kv-cache.md](../../domains/memory-and-kv-cache.md) (read it for prefix caching, KV quantization and offload in depth)
 
 Conventions: "(checked 2026-11-25)" means the link was opened on that day and the claim was seen
@@ -439,7 +439,7 @@ From [domains/memory-and-kv-cache.md](../../domains/memory-and-kv-cache.md) (che
 - FlashAttention repo: https://github.com/Dao-AILab/flash-attention
 - vAttention: https://arxiv.org/abs/2405.04437
 
-ULIE: [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md), [decisions D8-D21](../../../decisions.md), [architecture 4.4](../../../architecture.md), [recommended-stack section 4](../../recommended-stack.md).
+ULIE: [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md), [decisions D8-D21](../../../decisions.md), [architecture 4.4](../../../design-history/architecture.md), [recommended-stack section 4](../../recommended-stack.md).
 
 Unverified: Jenga paper details; Orca venue details were not re-opened; whether the newest vLLM
 release still runs on a T4; FlashInfer C++ use on sm75 (spike S1).

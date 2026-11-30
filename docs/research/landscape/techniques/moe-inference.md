@@ -3,7 +3,7 @@
 Status: research note, written 2026-11-25. Part of the ULIE landscape study.
 Scope: routing, grouped GEMM, memory vs compute, small-GPU strategies, expert offloading.
 Related ULIE docs: [decisions D10 and D14](../../../decisions.md),
-[architecture 4.5 and 4.6](../../../architecture.md),
+[architecture 4.5 and 4.6](../../../design-history/architecture.md),
 [recommended stack section 6](../../recommended-stack.md),
 [model-architectures F5](../../domains/model-architectures.md).
 
@@ -280,7 +280,7 @@ Main differences:
 | PCIe | T4 is PCIe 3.0 x16, ~16 GB/s peak (unverified sustained). Copying one Qwen3 expert (4.72 M x 2 B = 9.4 MB FP16) takes ~0.6 ms; 8 experts x 48 layers per token = ~3.6 GB = ~0.23 s, i.e. weight-streaming caps decode near ~4 tok/s |
 | CPU compute for experts | Laptop DDR4 ~30-40 GB/s (unverified). Q4 active experts ~1 GB/token -> ceiling ~30-40 tok/s for Qwen3-30B-A3B if all weights were in RAM |
 | Model shapes | E from 8 to 512, k from 1 to 10, optional shared expert, first-k dense layers (DeepSeek-V3: first 3) |
-| Expert parallelism | Needs fast interconnect (NVLink / InfiniBand) for all2all; out of scope for ULIE budget ([architecture](../../../architecture.md) "Multi-node, pipeline/expert/context parallelism") |
+| Expert parallelism | Needs fast interconnect (NVLink / InfiniBand) for all2all; out of scope for ULIE budget ([architecture](../../../design-history/architecture.md) "Multi-node, pipeline/expert/context parallelism") |
 
 ---
 
@@ -345,7 +345,7 @@ Grounding in ULIE decisions:
   ops registry picks the implementation at load.
 - **[ADR-0021](../../../adr/0021-testing-and-benchmarking-approach.md):** HF transformers is the
   logits oracle; tiny random-weight models in CI.
-- Expert parallelism across GPUs: out of scope on this budget ([architecture](../../../architecture.md)).
+- Expert parallelism across GPUs: out of scope on this budget ([architecture](../../../design-history/architecture.md)).
 
 Design sketch:
 
@@ -363,7 +363,7 @@ Design sketch:
  ExpertPlacement per layer: GPU | CPU-compute | CPU-store + GPU cache   (offload)
 ```
 
-Milestones (labels from [architecture](../../../architecture.md)):
+Milestones (labels from [architecture](../../../design-history/architecture.md)):
 
 | Phase | MoE work | Exit check |
 |---|---|---|

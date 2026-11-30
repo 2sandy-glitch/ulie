@@ -1,0 +1,14 @@
+# Dependabot: keeps GitHub Actions (pinned by commit SHA) up to date.
+# C++ dependencies are pinned with CMake FetchContent and updated by hand.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"
+    labels:
+      - "area/ci"
+      - "kind/dependencies"
+    open-pull-requests-limit: 5

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted, pending owner review (2026-11-26 amendment approved by the owner; D22) |
+| Status | Accepted, pending owner review (2026-11-26 amendment approved by the owner, D22; amended 2026-11-30, D28) |
 | Date | 2026-11-24 |
 | Decision record | No D-number of its own; follows [recommended-stack](../research/recommended-stack.md) section 3. Related: D17 (`EngineChannel`, one engine thread) in [../decisions.md](../decisions.md). The owner should add a D-number at review |
 | Supersedes / Amends | None. Amended 2026-11-26 (see the amendment section) |
@@ -78,6 +78,29 @@ Extra checks:
 Learn-first notes: [sglang §4.4](../research/landscape/engines/sglang.md),
 [continuous-batching §5, §8](../research/landscape/techniques/continuous-batching.md),
 [vllm §4.3](../research/landscape/engines/vllm.md) (async scheduling).
+
+## Amendment 2026-11-30 (D28): engine loop shape
+**Status:** Accepted (owner direction), Santhosh, 2026-11-30. Evidence:
+[improvements §3 item 5, §5.1, §8](../research/improvements.md). Changes the 2026-11-26 amendment above.
+
+| Change | What it means |
+|---|---|
+| Depth knob | The loop has a pipeline depth: 1 now (plan, run, read results), 2 later (plan step N+1 while the device runs step N). Depth 2 ships after December, on by default only if an interleaved A/B run is faster |
+| Output placeholders, not a future map | At depth 2, a request's next input slot holds a placeholder that the device fills with the sampled id (vLLM's async scheduler pattern). This replaces the SGLang future-token map named in the 2026-11-26 amendment, because SGLang turns overlap off for mixed chunked-prefill steps and every ULIE step is mixed |
+| State rows separate from batch slots | Each request owns a fixed row for its token buffer, sampling state and RNG counter. The batch refers to rows through an index map, so reordering or removing requests does not move state. The sampler writes into the request's row |
+| Staged block-table diffs | Block-table changes are sent to the device as diffs staged in the pinned ring (D29), not as a full table rebuild each step |
+| Preemption = finish + re-add | A preempted request frees its blocks and goes back to the waiting queue with its generated tokens as prompt. No separate swap or resume path |
+| One engine thread | Unchanged: one thread owns scheduler and KV state. The engine never calls a device-wide synchronize; it waits on events |
+| Depth-1 rule | Requests that need host state between steps (grammar masks, host-side stop strings) run at depth 1 even when depth 2 is on |
+| December scope | Depth 1 with the seams above; continuous batching, chunked prefill and recompute preemption are v0.1.0 Must; sequence groups (n>1) are stretch (D26) |
+
+Extra checks:
+| Check | Method | First milestone |
+|---|---|---|
+| Trace replay equals the spike S3 oracle step by step | Fake-runner test in CPU CI | v0.1.0 |
+| Batched output equals unbatched output exactly on CPU | Invariance test | v0.1.0 |
+| Reordering rows does not change any token | Invariance test with a shuffled index map | v0.1.0 |
+| Progress and no immediate re-preemption under a tiny pool | Property fuzz test | v0.1.0 |
 
 ## Links
 - [scheduling-and-batching](../research/domains/scheduling-and-batching.md), [vllm](../research/engines/vllm.md), [sglang](../research/engines/sglang.md), [tensorrt-llm](../research/engines/tensorrt-llm.md)

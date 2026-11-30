@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use ULIE in your work, please cite it as below."
+title: "ULIE: Universal LLM Inference Engine"
+abstract: >-
+  One readable C++ engine for LLM serving on NVIDIA, AMD and CPU,
+  with honest numbers.
+type: software
+authors:
+  - given-names: Santhosh
+license: Apache-2.0
+version: 0.1.0-dev
+keywords:
+  - large language models
+  - inference
+  - serving
+  - CUDA
+  - HIP
+  - C++

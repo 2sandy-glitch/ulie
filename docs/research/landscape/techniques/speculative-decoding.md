@@ -246,7 +246,7 @@ practical on CPU and the easiest to read for n-gram drafting.
 
 ## 9. How ULIE should do it
 
-**Milestone:** Phase 5 (after v1), as already set in [architecture](../../../architecture.md)
+**Milestone:** Phase 5 (after v1), as already set in [architecture](../../../design-history/architecture.md)
 section 4 and [feasibility](../../feasibility.md). The v1 work is only the seam: k-token steps with
 rollback ([ADR-0017](../../../adr/0017-token-budget-step-scheduler.md)). Order: **n-gram first,
 EAGLE-3 later** ([recommended-stack](../../recommended-stack.md) row "Speculative decoding").
@@ -278,7 +278,7 @@ Design points, tied to decisions:
   ~200 lines, prompt-lookup with `min_n..max_n`), later `DraftModelProposer` and `Eagle3Proposer`.
   Signature sketch: `propose(const RequestState&, int k_max) -> std::vector<int32_t>`.
 - **`ScheduledSeq` gains `std::vector<int32_t> draft_tokens`.** `num_new_tokens` already means
-  "prompt chunk, 1, or draft length" ([architecture](../../../architecture.md) section 6 structs).
+  "prompt chunk, 1, or draft length" ([architecture](../../../design-history/architecture.md) section 6 structs).
 - **Rejection sampler** is an op in the ops registry with a **CPU reference** (D10). Greedy first,
   then the exact `min(1, p/q)` + residual rule. Fused CUDA kernel only after the CPU one passes the
   statistical test.
@@ -405,4 +405,4 @@ All checked 2026-11-25 unless marked.
 - LMSYS blog, MTP in SGLang: https://www.lmsys.org/blog/2025-07-17-mtp
 - AMD ROCm blog, MTP on MI300X: https://rocm.blogs.amd.com/software-tools-optimization/mtp/README.html
 - HF Transformers generation strategies (assisted generation, prompt lookup): https://huggingface.co/docs/transformers/generation_strategies (not re-fetched)
-- ULIE: [decisions.md](../../../decisions.md) D10, D14, D17, D18, D20; [architecture.md](../../../architecture.md); [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md); [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md); [ADR-0019](../../../adr/0019-observability-metrics-and-profiling-markers.md); [ADR-0021](../../../adr/0021-testing-and-benchmarking-approach.md)
+- ULIE: [decisions.md](../../../decisions.md) D10, D14, D17, D18, D20; [architecture.md](../../../design-history/architecture.md); [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md); [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md); [ADR-0019](../../../adr/0019-observability-metrics-and-profiling-markers.md); [ADR-0021](../../../adr/0021-testing-and-benchmarking-approach.md)

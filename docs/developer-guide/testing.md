@@ -1,0 +1,76 @@
+# Testing
+
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+
+Most of ULIE's code is written by AI coding agents. Tests are how a human keeps control: they are
+written first, they are locked, and the code must pass them unchanged (D27). This page replaces the
+test strategy parts of [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md) where they differ.
+
+## 1. Test oracles (D27)
+
+| Rule | What it means |
+|---|---|
+| Tests before code | A change adds or updates tests in a separate commit before the commit that makes them pass |
+| Locked goldens | Files in `tests/golden/` (reference outputs, tolerance tables) change only with Santhosh's approval. CODEOWNERS and a pre-commit check enforce it |
+| CPU FP32 is exact | Greedy tokens on CPU FP32 match Hugging Face `transformers` exactly on the fixed prompt set, plus per-layer activation differences within the locked tolerance |
+| GPU greedy is 100% except near-ties | GPU greedy tokens match at every step, except steps recorded as near-ties (top-2 logit gap below the locked threshold) in the golden file |
+| Invariance | Output does not change with batch size, request order, chunk size, prefix-cache on/off, block placement (exact on CPU FP32; within GPU rules above) |
+| Mutation self-test | The test suite must catch deliberately broken kernels (`ulie selftest --mutants`). A suite that passes a mutant is a bug |
+| Never cut | Under schedule pressure, features are cut. Correctness tests are never cut or weakened |
+
+## 2. Levels
+
+| Level | Folder | Example | Speed |
+|---|---|---|---|
+| Unit | `tests/unit/` | block pool alloc/free, config parsing, hash stability | Seconds |
+| Kernel | `tests/kernels/` | RMSNorm GPU vs CPU twin over a shape grid, with NaN poison and canary bytes around buffers | Seconds to minutes |
+| Golden | `tests/golden/` | Qwen3-0.6B greedy tokens and per-layer diffs vs HF | Minutes |
+| Integration | `tests/integration/` | Scheduler with a fake model replays the S3 spike traces step by step; HTTP + SSE round trips | Minutes |
+| Fuzz | `tests/fuzz/` | safetensors header, JSON requests, chat template input | Short in CI, long on demand |
+
+### Kernel test rules
+
+- Every GPU kernel has a CPU twin (reference implementation) in plain C++.
+- Compare with a per-op error limit (normalised mean square error) plus a NaN/Inf check.
+- Fill output buffers with NaN before the run; put canary bytes around them and check after.
+- Shuffle physical KV block order in paged kernels.
+- Run each fallback implementation through the same grid, not only the fast one.
+
+### Golden files
+
+- Made by `tools/` scripts with Hugging Face `transformers` (Python, development only).
+- Each golden records: model id and revision hash, dtype, prompt set, tokens, near-tie steps,
+  tool versions, date.
+- Regenerating goldens is a separate PR, reviewed by Santhosh.
+
+## 3. Where tests run
+
+| Runs | CI (every push and PR) | Santhosh's machines |
+|---|---|---|
+| Unit, integration, fuzz (short) | Linux, Windows, macOS; x64 and arm64 | On demand |
+| CPU golden tests | Linux x64 at least; others when time allows | Yes |
+| Sanitizer builds (ASan/UBSan, TSan) | Linux | On demand |
+| CUDA and HIP compile + register/spill report | Yes, compile only (no GPU) | n/a |
+| GPU kernel tests and GPU golden tests | No (no GPU runners) | Yes: `ulie selftest` on each GPU |
+| Benchmarks | No | Yes: `ulie bench` |
+
+GPU checks during development run on a low-cost cloud T4. The full matrix runs on Santhosh's own
+hardware in the testing window ([test plan](../testing/test-plan-dec-20-24.md)).
+
+## 4. Running tests (planned)
+
+```sh
+ctest --preset cpu                    # all CPU tests
+ctest --preset cpu -L golden          # one label
+ulie selftest --suite full            # on a GPU machine
+ulie selftest --mutants               # mutation self-test
+```
+
+Labels: `unit`, `kernel`, `golden`, `integration`, `fuzz`, `slow`.
+
+## 5. When a test fails
+
+1. Do not edit the test or the golden to make it pass.
+2. Find whether the code or the test is wrong. If the golden is wrong, open a PR that changes only
+   the golden, with the reason, for Santhosh to approve.
+3. A wrong-output bug gets a failing test first, then the fix.

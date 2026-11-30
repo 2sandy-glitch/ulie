@@ -2,6 +2,8 @@
 
 **Status:** 🟢 v1.0 draft, 2026-11-24, accepted pending owner review · **Built from:** [deployment-and-environments](../research/domains/deployment-and-environments.md), [licensing-and-maintainability](../research/domains/licensing-and-maintainability.md), [security-and-supply-chain](../research/domains/security-and-supply-chain.md), [reliability](../research/domains/reliability.md), [recommended-stack](../research/recommended-stack.md) §12, [feasibility](../research/feasibility.md); [D18](../decisions.md), [D19](../decisions.md), [D21](../decisions.md); [ADR-0013](../adr/0013-configuration-flags-env-yaml.md), [ADR-0014](../adr/0014-deployment-and-hosting.md), [ADR-0018](../adr/0018-build-and-dependencies.md), [ADR-0008](../adr/0008-platform-support-tiers.md); [nfr.md §6](../nfr.md#6-scalability-limits-and-portability)
 
+> **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). Docker images are stretch for v0.1.0 ([plan/scope.md](../plan/scope.md)).
+
 ## 15.1 What this section is
 
 This section says **what we ship, how a user installs and configures it, and where it is hosted**.
@@ -45,7 +47,7 @@ UC-10, UC-11, UC-12 and UC-19 ([section 3](users-and-use-cases.md)).
 | Monitoring compose file (ULIE + Prometheus + Grafana) | Operators | All | Docker hosts | Owned by NFR-M20 | M3 | [observability](../research/domains/observability.md) |
 
 The `deploy/` folder holds the Dockerfiles, the Kubernetes example, the systemd unit and the
-monitoring compose file ([architecture.md](../architecture.md), repo layout).
+monitoring compose file ([architecture.md](../design-history/architecture.md), repo layout).
 
 ## 15.3 Build from source
 

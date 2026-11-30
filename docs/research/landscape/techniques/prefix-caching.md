@@ -5,7 +5,7 @@
 | Topic | Reusing the KV cache of a shared prompt start across requests |
 | Covers | Hash-chain blocks (vLLM APC), radix tree (SGLang RadixAttention, TensorRT-LLM), eviction, cache-aware routing, LMCache and other KV tiers |
 | Written | 2026-11-25 |
-| ULIE links | [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md), [ADR-0020](../../../adr/0020-security-model.md), [decisions D10, D14, D20](../../../decisions.md), [architecture 4.4 and 6.3](../../../architecture.md), [memory-and-kv-cache F4](../../domains/memory-and-kv-cache.md) |
+| ULIE links | [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md), [ADR-0020](../../../adr/0020-security-model.md), [decisions D10, D14, D20](../../../decisions.md), [architecture 4.4 and 6.3](../../../design-history/architecture.md), [memory-and-kv-cache F4](../../domains/memory-and-kv-cache.md) |
 
 Every claim with a link was checked on 2026-11-25 unless it says otherwise. "Unverified" means
 from memory or a secondary source, not re-read today.
@@ -288,7 +288,7 @@ full block, tenant salt in the first block, 64-bit fast hash plus a token compar
 behind a `PrefixIndex` interface; LRU over ref-0 blocks; radix tree only if measured. Requirements:
 FR-K06, NFR-P18 (cached TTFT ≤ 20% of uncached, Qwen2.5-1.5B), NFR-S23 (tenant id in the hash),
 NFR-SC25 (cache per replica, no cache-aware routing in v1), NG-16 (radix tree later).
-**Milestone: M3 (MVP), task M3-4** ([plan/mvp.md](../../../plan/mvp.md)).
+**Milestone: M3 (MVP), task M3-4** ([plan/mvp.md](../../../design-history/mvp.md)).
 [D20](../../../decisions.md): SGLang joins the benchmarks from this milestone.
 
 **Design sketch (C++, engine thread only, no locks):**

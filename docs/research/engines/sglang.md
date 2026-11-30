@@ -177,7 +177,7 @@ Both are good. The PRD's FR-K3 already describes vLLM's design. The tree is the 
 Our own laptop (6-core CPU without AMX, likely) cannot run SGLang's CPU path usefully (**unverified**: CPU model not checked). Benchmarks against SGLang (R13) must run on a cloud GPU.
 
 ### F11. Hands-on
-**Not run in this session** (no GPU here). Plan, following the [benchmark protocol](../../benchmarking.md):
+**Not run in this session** (no GPU here). Plan, following the [benchmark protocol](../../design-history/benchmarking.md):
 1. Kaggle or Colab T4. Check `nvidia-smi` driver version first. If it supports CUDA 13, install current SGLang; if not, use v0.5.19 (`cu129`, last CUDA 12 build) and record the version.
 2. Model: Qwen2.5-0.5B-Instruct or 1.5B (fits T4 in fp16).
 3. Workloads: (a) random prompts; (b) shared-prefix (1,000-token system prompt + short questions) with radix cache on and off (`--disable-radix-cache`); (c) overlap on/off (`--disable-overlap-schedule`).

@@ -1,0 +1,33 @@
+ULIE - Universal LLM Inference Engine
+Copyright 2026 Santhosh
+
+This product is licensed under the Apache License, Version 2.0 (the "License").
+You may not use this product except in compliance with the License.
+A copy of the License is in the LICENSE file.
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+
+ULIE is an independent project. It is not affiliated with or endorsed by
+NVIDIA, AMD, Hugging Face, or the authors of any model it can run.
+
+-------------------------------------------------------------------------
+Third-party components
+-------------------------------------------------------------------------
+
+No third-party code is included yet. Dependencies are pinned with CMake
+FetchContent (see third_party/README.md). When a component is added or
+bundled in a release artefact, its name, version, copyright and license
+are listed here.
+
+Planned (to be confirmed when added):
+  - cpp-httplib            MIT
+  - nlohmann/json          MIT
+  - CLI11                  BSD-3-Clause
+  - spdlog / fmt           MIT
+  - GoogleTest             BSD-3-Clause (tests only)
+  - Hugging Face tokenizers (Rust, via C shim)  Apache-2.0
+
+Design credits: ideas from vLLM (paged attention, token-budget scheduler),
+llama.cpp and other open projects are credited in docs/research/.

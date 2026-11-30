@@ -5,7 +5,7 @@
 | Topic | Continuous batching: Orca, in-flight batching, token budgets, chunked prefill, Sarathi-Serve |
 | Written | 2026-11-25 |
 | For | ULIE owner (learning inference engineering) |
-| Related ULIE docs | [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md), [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [scheduling-and-batching](../../domains/scheduling-and-batching.md), [recommended-stack](../../recommended-stack.md) section 3, [architecture](../../../architecture.md) 4.3, [milestones](../../../plan/milestones.md) (S3, E3.2) |
+| Related ULIE docs | [ADR-0017](../../../adr/0017-token-budget-step-scheduler.md), [ADR-0016](../../../adr/0016-paged-kv-cache-and-prefix-index.md), [scheduling-and-batching](../../domains/scheduling-and-batching.md), [recommended-stack](../../recommended-stack.md) section 3, [architecture](../../../design-history/architecture.md) 4.3, [milestones](../../../design-history/milestones.md) (S3, E3.2) |
 | Evidence rule | Claims carry a link and "(checked 2026-11-25)". "Unverified" means I could not confirm it in a primary source today. Numbers marked "estimate" are my own arithmetic |
 
 ## 1. Plain-English summary
@@ -257,7 +257,7 @@ All checked 2026-11-25 unless marked.
 | ~8x vs naive static (plain continuous batching); up to 23x with vLLM's paged KV | OPT-13B, 1x A100 40 GB, varying output lengths | [Anyscale](https://www.anyscale.com/blog/continuous-batching-llm-inference) |
 | 2.6x / 3.7x / 5.6x serving capacity vs vLLM under tail-latency SLO | Mistral-7B 1x A100 / Yi-34B 2x A100 / Falcon-180B with PP | [Sarathi-Serve](https://arxiv.org/abs/2403.02310) |
 | Up to 10x decode throughput, 1.33x end-to-end | LLaMA-13B on A6000, SARATHI | [arXiv 2308.16369](https://arxiv.org/abs/2308.16369) |
-| ULIE's own target: >= 3x one-at-a-time throughput at 32 users | Fake runner (S3) and real GPU (M3 gate) | [milestones](../../../plan/milestones.md) |
+| ULIE's own target: >= 3x one-at-a-time throughput at 32 users | Fake runner (S3) and real GPU (M3 gate) | [milestones](../../../design-history/milestones.md) |
 
 All checked 2026-11-25. Note: vLLM's baseline has since adopted chunked prefill, so Sarathi-Serve's
 gap vs *today's* vLLM is smaller (unverified by a fresh benchmark).
@@ -332,7 +332,7 @@ StepPlan Scheduler::schedule() {        // runs on the engine thread only (AR-08
 }
 ```
 
-**Milestones (from [plan/milestones.md](../../../plan/milestones.md)).**
+**Milestones (from [plan/milestones.md](../../../design-history/milestones.md)).**
 
 | When | What | Check |
 |---|---|---|

@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted, pending owner review |
+| Status | Accepted, pending owner review (amended 2026-11-30, D27, D33) |
 | Date | 2026-11-24 |
 | Decision record | D20 (engines to benchmark against) in [../decisions.md](../decisions.md); D10 (every op has a CPU reference) |
-| Supersedes / Amends | Adds rules to [../benchmarking.md](../benchmarking.md) (protocol kept) |
+| Supersedes / Amends | Adds rules to the benchmarking protocol, now [../developer-guide/benchmarking.md](../developer-guide/benchmarking.md) (protocol kept) |
 
 ## Context
 - Exact text equality is too strict on GPUs: float order changes with batch size. The industry pattern is logprob closeness on GPU and exact match only on CPU FP32 ([testing](../research/domains/testing-and-benchmarking.md) F4).
@@ -57,6 +57,31 @@
 | Equivalence on/off | A/B tests for each feature as it lands | Phase 2 (performance engine) |
 | One client, pinned | `environment.json` records client name and version; reviewed per result | Phase 2 |
 | D20 set run | vLLM + llama.cpp results in `results/<version>/` at each perf milestone | Phase 2 |
+
+## Amendment 2026-11-30 (D27, D33): test oracles and the portable test kit
+**Status:** Accepted (owner direction), Santhosh, 2026-11-30. Evidence:
+[improvements §3 item 4](../research/improvements.md). Context: AI coding agents write most of
+the code (D26), so the tests are the contract and must not be editable by the code's author.
+
+| Change | What it means |
+|---|---|
+| Locked goldens | `tests/golden/` fixtures and the tolerance tables are changed only by Santhosh. CODEOWNERS names him; a local hook blocks other edits. An agent may propose a change in its PR text, never make it |
+| Tests before code | For each feature, the tests land in a separate commit before the code |
+| CPU gate | FP32 greedy output exactly equal to HF on the fixed corpus, plus per-layer activation diffs within the tolerance table (HF activation dumps from `tools/`). Replaces "logits within about 1e-4" as the only CPU check |
+| GPU gate | 100% greedy match at every step except near-ties: steps where HF's top-2 logit gap is below the recorded threshold. Near-tie steps are listed in the fixture. Replaces "at least 99% of prompts at batch 1" |
+| Invariance tests | Same tokens when batch size, request order, chunk size, prefix cache on/off and forced preemption change. Exact on CPU; GPU at non-near-tie steps |
+| Kernel test hardening | Output and scratch buffers are filled with NaN before each kernel (poison), guard words sit around buffers (canaries), and KV pages are shuffled |
+| Mutation self-test | A small set of known bugs (off-by-one in RoPE position, wrong mask, skipped residual, stale block id) is injected behind a test-only switch. The suite must fail on each one; if it passes, the suite is broken |
+| Portable test kit | `ulie doctor`, `selftest` and `bench` write a results JSON; selftest runs the kernel twin grid and the golden check on any machine ([ADR-0024](0024-portable-test-kit-and-compatibility-matrix.md)) |
+| Performance targets | Reported as % of each device's measured roofline next to raw numbers (D23). Comparisons against vLLM and llama.cpp (D20) keep the protocol above |
+| CI vs owner machines | CI: CPU tests on Linux, Windows, macOS (x64 and arm64), CUDA and HIP compile-only. GPU runs: Santhosh's machines, recorded in the [compatibility matrix](../testing/compatibility-matrix.md). The scheduled paid GPU job is not planned for December |
+
+Extra checks:
+| Check | Method | First milestone |
+|---|---|---|
+| Edits to `tests/golden/` by anyone but Santhosh are blocked | Hook test and CODEOWNERS review rule | v0.1.0 |
+| Every injected mutant is caught | `ulie selftest --mutants` in CPU CI | v0.1.0 |
+| Qwen3-0.6B CPU greedy exactly equals HF | Golden test in CPU CI | v0.1.0 |
 
 ## Links
 - [testing-and-benchmarking](../research/domains/testing-and-benchmarking.md): F1-F7, options A-D, test plan, protocol additions

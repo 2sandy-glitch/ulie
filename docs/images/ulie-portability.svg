@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 720" width="1400" height="720" role="img" aria-labelledby="t d">
+  <title id="t">How ULIE stays portable</title>
+  <desc id="d">Left to right: one source tree; build targets for NVIDIA, AMD and CPU on Linux, Windows and macOS; run-time capability detection; a per-op fallback chain that logs each step down; and the portable test kit that writes a results JSON used to fill the compatibility matrix.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#495057"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #212529; }
+      .h1 { font-size: 28px; font-weight: 700; }
+      .h2 { font-size: 15px; fill: #495057; }
+      .lt { font-size: 16px; font-weight: 700; }
+      .ld { font-size: 12px; fill: #495057; }
+      .bt { font-size: 14px; font-weight: 700; }
+      .bs { font-size: 12px; fill: #343a40; }
+      .al { font-size: 12px; fill: #343a40; font-style: italic; }
+      .foot { font-size: 12px; fill: #6c757d; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1400" height="720" fill="#ffffff"/>
+  <text x="30" y="44" class="h1">How ULIE stays general: build once, detect, fall back, prove</text>
+  <text x="30" y="70" class="h2">Nothing is tied to one GPU. The Kaggle T4 is only a cheap development GPU.</text>
+  <rect x="30" y="100" width="244" height="560" rx="12" fill="#f1f3f5" stroke="#868e96" stroke-width="2"/>
+  <text x="152.0" y="130" class="lt" text-anchor="middle">1. One source</text>
+  <line x1="278" y1="380.0" x2="300" y2="380.0" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="304" y="100" width="244" height="560" rx="12" fill="#edf2ff" stroke="#4c6ef5" stroke-width="2"/>
+  <text x="426.0" y="130" class="lt" text-anchor="middle">2. Build targets</text>
+  <line x1="552" y1="380.0" x2="574" y2="380.0" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="578" y="100" width="244" height="560" rx="12" fill="#fff9db" stroke="#f59f00" stroke-width="2"/>
+  <text x="700.0" y="130" class="lt" text-anchor="middle">3. Detect at start-up</text>
+  <line x1="826" y1="380.0" x2="848" y2="380.0" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="852" y="100" width="244" height="560" rx="12" fill="#fff0f6" stroke="#e64980" stroke-width="2"/>
+  <text x="974.0" y="130" class="lt" text-anchor="middle">4. Fallback per op</text>
+  <line x1="1100" y1="380.0" x2="1122" y2="380.0" stroke="#495057" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="1126" y="100" width="244" height="560" rx="12" fill="#ebfbee" stroke="#2f9e44" stroke-width="2"/>
+  <text x="1248.0" y="130" class="lt" text-anchor="middle">5. Prove it</text>
+  <rect x="44" y="150" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="152.0" y="194" class="bt" text-anchor="middle">C++20 core</text>
+  <text x="152.0" y="212" class="bs" text-anchor="middle">engine, server, loader</text>
+  <text x="152.0" y="228" class="bs" text-anchor="middle">no vendor headers</text>
+  <rect x="44" y="276" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="152.0" y="320" class="bt" text-anchor="middle">CUDA C++ kernels</text>
+  <text x="152.0" y="338" class="bs" text-anchor="middle">written once</text>
+  <text x="152.0" y="354" class="bs" text-anchor="middle">built for CUDA and HIP</text>
+  <rect x="44" y="401" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="152.0" y="446" class="bt" text-anchor="middle">vendor.h</text>
+  <text x="152.0" y="462" class="bs" text-anchor="middle">the only file with</text>
+  <text x="152.0" y="480" class="bs" text-anchor="middle">CUDA/HIP differences</text>
+  <rect x="44" y="526" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="152.0" y="570" class="bt" text-anchor="middle">CPU kernels</text>
+  <text x="152.0" y="588" class="bs" text-anchor="middle">scalar reference</text>
+  <text x="152.0" y="604" class="bs" text-anchor="middle">+ SIMD variants</text>
+  <rect x="318" y="150" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="426.0" y="186" class="bt" text-anchor="middle">NVIDIA (CUDA)</text>
+  <text x="426.0" y="203" class="bs" text-anchor="middle">sm_75, 80, 86, 89</text>
+  <text x="426.0" y="220" class="bs" text-anchor="middle">sm_90, 100, 120</text>
+  <text x="426.0" y="237" class="bs" text-anchor="middle">+ PTX for newer GPUs</text>
+  <rect x="318" y="276" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="426.0" y="312" class="bt" text-anchor="middle">AMD (HIP)</text>
+  <text x="426.0" y="329" class="bs" text-anchor="middle">gfx90a, gfx942</text>
+  <text x="426.0" y="346" class="bs" text-anchor="middle">gfx1030, gfx1100</text>
+  <text x="426.0" y="363" class="bs" text-anchor="middle">gfx1151</text>
+  <rect x="318" y="401" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="426.0" y="437" class="bt" text-anchor="middle">CPU</text>
+  <text x="426.0" y="454" class="bs" text-anchor="middle">x86-64: AVX2, AVX-512</text>
+  <text x="426.0" y="471" class="bs" text-anchor="middle">arm64: NEON</text>
+  <text x="426.0" y="488" class="bs" text-anchor="middle">picked at run time</text>
+  <rect x="318" y="526" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="426.0" y="570" class="bt" text-anchor="middle">OS</text>
+  <text x="426.0" y="588" class="bs" text-anchor="middle">Linux, Windows, macOS</text>
+  <text x="426.0" y="604" class="bs" text-anchor="middle">CMake presets</text>
+  <rect x="592" y="150" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="700.0" y="186" class="bt" text-anchor="middle">GPU caps</text>
+  <text x="700.0" y="203" class="bs" text-anchor="middle">vendor + arch name</text>
+  <text x="700.0" y="220" class="bs" text-anchor="middle">warp size, memory</text>
+  <text x="700.0" y="237" class="bs" text-anchor="middle">shared memory, SMs/CUs</text>
+  <rect x="592" y="276" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="700.0" y="320" class="bt" text-anchor="middle">Number formats</text>
+  <text x="700.0" y="338" class="bs" text-anchor="middle">FP16, BF16, FP8, INT8</text>
+  <text x="700.0" y="354" class="bs" text-anchor="middle">tensor-core support</text>
+  <rect x="592" y="401" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="700.0" y="446" class="bt" text-anchor="middle">CPU caps</text>
+  <text x="700.0" y="462" class="bs" text-anchor="middle">SIMD level, cores</text>
+  <text x="700.0" y="480" class="bs" text-anchor="middle">cache sizes</text>
+  <rect x="592" y="526" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="700.0" y="570" class="bt" text-anchor="middle">Checks</text>
+  <text x="700.0" y="588" class="bs" text-anchor="middle">driver vs runtime</text>
+  <text x="700.0" y="604" class="bs" text-anchor="middle">compiled arch present</text>
+  <rect x="866" y="150" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="974.0" y="194" class="bt" text-anchor="middle">Fast path</text>
+  <text x="974.0" y="212" class="bs" text-anchor="middle">vendor or tuned kernel</text>
+  <text x="974.0" y="228" class="bs" text-anchor="middle">if caps allow</text>
+  <rect x="866" y="276" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="974.0" y="329" class="bt" text-anchor="middle">Own tuned</text>
+  <text x="974.0" y="346" class="bs" text-anchor="middle">tensor cores or SIMD</text>
+  <rect x="866" y="401" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="974.0" y="446" class="bt" text-anchor="middle">Own generic</text>
+  <text x="974.0" y="462" class="bs" text-anchor="middle">works on every target</text>
+  <text x="974.0" y="480" class="bs" text-anchor="middle">of that backend</text>
+  <rect x="866" y="526" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="974.0" y="570" class="bt" text-anchor="middle">Logged</text>
+  <text x="974.0" y="588" class="bs" text-anchor="middle">one line per step down</text>
+  <text x="974.0" y="604" class="bs" text-anchor="middle">shown by ulie doctor</text>
+  <rect x="1140" y="150" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="1248.0" y="194" class="bt" text-anchor="middle">ulie doctor</text>
+  <text x="1248.0" y="212" class="bs" text-anchor="middle">what was detected</text>
+  <text x="1248.0" y="228" class="bs" text-anchor="middle">which impl per op</text>
+  <rect x="1140" y="276" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="1248.0" y="320" class="bt" text-anchor="middle">ulie selftest</text>
+  <text x="1248.0" y="338" class="bs" text-anchor="middle">kernel vs CPU twin</text>
+  <text x="1248.0" y="354" class="bs" text-anchor="middle">tiny golden model</text>
+  <rect x="1140" y="401" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="1248.0" y="446" class="bt" text-anchor="middle">ulie bench</text>
+  <text x="1248.0" y="462" class="bs" text-anchor="middle">% of measured roofline</text>
+  <text x="1248.0" y="480" class="bs" text-anchor="middle">tokens per second</text>
+  <rect x="1140" y="526" width="216" height="114" rx="8" fill="#ffffff" stroke="#495057" stroke-width="2"/>
+  <text x="1248.0" y="570" class="bt" text-anchor="middle">results JSON</text>
+  <text x="1248.0" y="588" class="bs" text-anchor="middle">one file per machine</text>
+  <text x="1248.0" y="604" class="bs" text-anchor="middle">fills the matrix</text>
+  <text x="30" y="690" class="foot">Owner: Santhosh. Last updated 2026-11-30. Decisions D23, D31, D33 and ADR-0024. Status: planned.</text>
+</svg>

@@ -1,0 +1,66 @@
+name: Wrong output vs Hugging Face
+description: ULIE produces different tokens or text than the Hugging Face transformers reference.
+title: "[Wrong output]: "
+labels: ["kind/wrong-output", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Correctness is ULIE's first rule. Please compare with greedy decoding (temperature 0) so the result is deterministic.
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Hugging Face model id and revision (commit hash if you can), and dtype.
+      placeholder: "Qwen/Qwen3-0.6B @ <revision>, bf16"
+    validations:
+      required: true
+  - type: textarea
+    id: prompt
+    attributes:
+      label: Prompt and request
+      description: The exact prompt or the full request body, including sampling settings and chat template use.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected output (Hugging Face)
+      description: Output from transformers, with the script or command you used and its versions.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual output (ULIE)
+      description: ULIE's output. Token ids help if you have them. Note the first token that differs.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options: ["cpu", "cuda", "hip"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ULIE version or commit
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`ulie doctor` output"
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Does it happen on another backend? With a shorter prompt? Only under load (batching)?

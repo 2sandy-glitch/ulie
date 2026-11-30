@@ -267,7 +267,7 @@ every knob exposed and no extra layer.
 
 ## 9. What ULIE should take
 
-Maps to [decisions.md](../../../decisions.md) D8-D21, [architecture.md](../../../architecture.md),
+Maps to [decisions.md](../../../decisions.md) D8-D21, [architecture.md](../../../design-history/architecture.md),
 [ADRs](../../../adr/) and the PRD's NG-18 (one model per server, no hot swap:
 [goals-and-non-goals](../../../prd/goals-and-non-goals.md)).
 
