@@ -62,6 +62,22 @@ YAML ([brief](../research/brief.md)).
 | Unknown key or wrong `version:` fails start-up with a clear message | Negative test | Phase 1 |
 | A secret passed as a plain flag or YAML value is refused; secrets never appear in logs | Negative test + log scan | Phase 3 |
 
+## Amendment 2026-12-01 (pending Santhosh's review)
+Made while building task T04, under the standing rule "pick the industry-standard option and
+proceed".
+
+| Item | v0.1.0 |
+|---|---|
+| File format | **TOML**, read with CLI11's built-in reader (`CLI::ConfigTOML`). No new dependency |
+| YAML | May follow after v0.1.0 with yaml-cpp ([third_party/README.md](../../third_party/README.md)); same keys, only the reader changes |
+| Keys | Same key table as flags and env vars; file keys are the flag names (`max-num-seqs = 16`) |
+| Precedence | Unchanged: CLI > env > file > defaults |
+| File rules | Top-level `key = value` only; tables, arrays and repeated keys are errors; optional `version = 1` |
+| File location | `--config FILE`, or `ULIE_CONFIG` when no flag is given |
+
+Why: CLI11 is already pinned, so TOML costs nothing; the "Risks" row above already expected a
+TOML switch to change only the reader.
+
 ## Links
 - [deployment-and-environments](../research/domains/deployment-and-environments.md): config mechanisms, libraries, R10 options
 - [licensing-and-maintainability](../research/domains/licensing-and-maintainability.md): dependency licences

@@ -1,0 +1,417 @@
+// SPDX-License-Identifier: Apache-2.0
+// config_test.cpp: the key table, load_config() precedence, sources, errors, TOML and JSON output.
+
+#include "ulie/config.h"
+
+#include <array>
+#include <atomic>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+#include "ulie/config_keys.h"
+#include "ulie/dtype.h"
+#include "ulie/log.h"
+#include "ulie/status.h"
+
+namespace {
+
+using ulie::Config;
+using ulie::ConfigInputs;
+using ulie::ConfigSource;
+using ulie::ErrorCode;
+
+// A TOML file under the test temp dir, removed when the object goes away.
+class TempToml {
+public:
+    explicit TempToml(std::string_view content) {
+        // ctest runs every TEST in its own process, in parallel: the test name keeps paths apart.
+        static std::atomic<int> counter{0};
+        const ::testing::TestInfo* info = ::testing::UnitTest::GetInstance()->current_test_info();
+        path_ = std::filesystem::path(::testing::TempDir()) /
+                ("ulie_config_test_" + std::string(info->test_suite_name()) + "_" + info->name() +
+                 "_" + std::to_string(counter.fetch_add(1)) + ".toml");
+        std::ofstream out(path_, std::ios::binary | std::ios::trunc);
+        out << content;
+    }
+
+    TempToml(const TempToml&) = delete;
+    TempToml& operator=(const TempToml&) = delete;
+    TempToml(TempToml&&) = delete;
+    TempToml& operator=(TempToml&&) = delete;
+
+    ~TempToml() {
+        std::error_code ec;
+        std::filesystem::remove(path_, ec);
+    }
+
+    [[nodiscard]] std::string path() const { return path_.string(); }
+
+private:
+    std::filesystem::path path_;
+};
+
+// Three distinct valid values per key, for the precedence tests. Every key in the table must
+// have a row here, so a new key cannot skip the precedence test.
+const std::map<std::string, std::array<std::string, 3>>& sample_values() {
+    static const std::map<std::string, std::array<std::string, 3>> samples{
+        {"log-level", {"debug", "warn", "error"}},
+        {"log-format", {"text", "json", "text"}},
+        {"host", {"10.0.0.1", "0.0.0.0", "::1"}},
+        {"port", {"8001", "8002", "8003"}},
+        {"model", {"/models/a", "/models/b", "/models/c"}},
+        {"dtype", {"f32", "f16", "bf16"}},
+        {"max-num-seqs", {"1", "2", "3"}},
+        {"max-num-batched-tokens", {"100", "200", "300"}},
+        {"api-key-file", {"/run/a.key", "/run/b.key", "/run/c.key"}},
+    };
+    return samples;
+}
+
+std::string toml_line(std::string_view key, std::string_view value) {
+    const ulie::ConfigKeySpec* spec = ulie::find_config_key(key);
+    const bool quoted = spec == nullptr || spec->type != ulie::ConfigValueType::kInt;
+    return std::string(key) + " = " +
+           (quoted ? "\"" + std::string(value) + "\"" : std::string(value)) + "\n";
+}
+
+Config load_ok(const ConfigInputs& inputs) {
+    ulie::Result<Config> result = ulie::load_config(inputs);
+    EXPECT_TRUE(result.ok()) << result.status().to_string();
+    return result.ok() ? std::move(result).value() : Config{};
+}
+
+ulie::Status load_error(const ConfigInputs& inputs) {
+    const ulie::Result<Config> result = ulie::load_config(inputs);
+    EXPECT_FALSE(result.ok());
+    return result.status();
+}
+
+// ---- Key table --------------------------------------------------------------------------------
+
+TEST(ConfigKeys, NamesAreUniqueAndEnvNamesFollowTheRule) {
+    std::set<std::string_view> names;
+    for (const ulie::ConfigKeySpec& spec : ulie::config_keys()) {
+        EXPECT_TRUE(names.insert(spec.name).second) << spec.name;
+        std::string expected = "ULIE_";
+        for (const char c : spec.name) {
+            expected +=
+                c == '-' ? '_' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        EXPECT_EQ(spec.env, expected);
+        EXPECT_FALSE(spec.help.empty()) << spec.name;
+        EXPECT_NE(spec.apply, nullptr) << spec.name;
+        EXPECT_NE(spec.render, nullptr) << spec.name;
+        EXPECT_TRUE(ulie::validate_config_value(spec, spec.default_value).ok()) << spec.name;
+        EXPECT_EQ(ulie::find_config_key(spec.name), &spec);
+        EXPECT_EQ(ulie::find_config_key_by_env(spec.env), &spec);
+        EXPECT_TRUE(sample_values().contains(std::string(spec.name)))
+            << "add sample values for " << spec.name;
+    }
+}
+
+TEST(ConfigKeys, NearestKeySuggestsCloseNamesOnly) {
+    EXPECT_EQ(ulie::nearest_config_key("max-num-seq"), "max-num-seqs");
+    EXPECT_EQ(ulie::nearest_config_key("log-levl"), "log-level");
+    EXPECT_EQ(ulie::nearest_config_key("completely-different-thing"), "");
+}
+
+TEST(ConfigKeys, SecretValuesAreRedactedForDisplay) {
+    ulie::ConfigKeySpec spec{};
+    spec.name = "fake-secret";
+    spec.secret = true;
+    EXPECT_EQ(ulie::displayed_config_value(spec, "hunter2"), "<redacted>");
+    EXPECT_EQ(ulie::displayed_config_value(spec, ""), "");
+    spec.secret = false;
+    EXPECT_EQ(ulie::displayed_config_value(spec, "hunter2"), "hunter2");
+}
+
+// ---- Defaults and precedence ------------------------------------------------------------------
+
+TEST(LoadConfig, DefaultsComeFromTheTable) {
+    const Config config = load_ok({});
+    EXPECT_EQ(config.log_level, ulie::LogLevel::kInfo);
+    EXPECT_EQ(config.log_format, ulie::LogFormat::kJson);
+    EXPECT_EQ(config.host, "127.0.0.1");
+    EXPECT_EQ(config.port, 8000);
+    EXPECT_EQ(config.model, "");
+    EXPECT_FALSE(config.dtype.has_value());
+    EXPECT_EQ(config.max_num_seqs, 64);
+    EXPECT_EQ(config.max_num_batched_tokens, 2048);
+    EXPECT_EQ(config.api_key_file, "");
+    EXPECT_EQ(config.config_file, "");
+    ASSERT_EQ(config.entries.size(), ulie::config_keys().size());
+    for (const ulie::ConfigEntry& entry : config.entries) {
+        EXPECT_EQ(entry.source, ConfigSource::kDefault) << entry.key;
+    }
+}
+
+// For every key: file beats default, env beats file, flag beats env, and the source is tracked.
+TEST(LoadConfig, PrecedenceDefaultFileEnvFlagForEveryKey) {
+    for (const ulie::ConfigKeySpec& spec : ulie::config_keys()) {
+        SCOPED_TRACE(std::string(spec.name));
+        const auto& v = sample_values().at(std::string(spec.name));
+        const TempToml file(toml_line(spec.name, v[0]));
+        const std::string env_name(spec.env);
+
+        ConfigInputs inputs;
+        inputs.config_file = file.path();
+        Config config = load_ok(inputs);
+        ASSERT_NE(config.entry(spec.name), nullptr);
+        EXPECT_EQ(config.entry(spec.name)->value, v[0]);
+        EXPECT_EQ(config.entry(spec.name)->source, ConfigSource::kFile);
+
+        inputs.env = {{env_name, v[1]}};
+        config = load_ok(inputs);
+        EXPECT_EQ(config.entry(spec.name)->value, v[1]);
+        EXPECT_EQ(config.entry(spec.name)->source, ConfigSource::kEnv);
+
+        inputs.flags = {{std::string(spec.name), v[2]}};
+        config = load_ok(inputs);
+        EXPECT_EQ(config.entry(spec.name)->value, v[2]);
+        EXPECT_EQ(config.entry(spec.name)->source, ConfigSource::kFlag);
+
+        // Flag without env or file, and env without file.
+        config = load_ok({.config_file = "", .env = {}, .flags = {{std::string(spec.name), v[2]}}});
+        EXPECT_EQ(config.entry(spec.name)->source, ConfigSource::kFlag);
+        config = load_ok({.config_file = "", .env = {{env_name, v[1]}}, .flags = {}});
+        EXPECT_EQ(config.entry(spec.name)->value, v[1]);
+        EXPECT_EQ(config.entry(spec.name)->source, ConfigSource::kEnv);
+
+        // Other keys keep their defaults.
+        for (const ulie::ConfigEntry& entry : config.entries) {
+            if (entry.key != spec.name) {
+                EXPECT_EQ(entry.source, ConfigSource::kDefault) << entry.key;
+            }
+        }
+    }
+}
+
+TEST(LoadConfig, TypedFieldsFollowTheFinalValue) {
+    const TempToml file("port = 9000\ndtype = \"f16\"\nlog-level = \"debug\"\n");
+    const Config config = load_ok({.config_file = file.path(),
+                                   .env = {{"ULIE_DTYPE", "bf16"}, {"ULIE_MAX_NUM_SEQS", "7"}},
+                                   .flags = {{"log-level", "error"}, {"log-format", "text"}}});
+    EXPECT_EQ(config.port, 9000);
+    EXPECT_EQ(config.dtype, ulie::DType::kBF16);
+    EXPECT_EQ(config.max_num_seqs, 7);
+    EXPECT_EQ(config.log_level, ulie::LogLevel::kError);
+    EXPECT_EQ(config.log_format, ulie::LogFormat::kText);
+    EXPECT_EQ(config.config_file, file.path());
+}
+
+TEST(LoadConfig, LaterFlagWins) {
+    const Config config =
+        load_ok({.config_file = "", .env = {}, .flags = {{"port", "1"}, {"port", "2"}}});
+    EXPECT_EQ(config.port, 2);
+}
+
+TEST(LoadConfig, DtypeAutoIsNullopt) {
+    const Config config = load_ok({.config_file = "", .env = {}, .flags = {{"dtype", "auto"}}});
+    EXPECT_FALSE(config.dtype.has_value());
+    EXPECT_EQ(config.entry("dtype")->value, "auto");
+}
+
+TEST(LoadConfig, NonUlieEnvVarsAreIgnored) {
+    const Config config =
+        load_ok({.config_file = "",
+                 .env = {{"PATH", "/bin"}, {"ULIEX", "1"}, {"MY_ULIE_PORT", "1"}, {"HOME", ""}},
+                 .flags = {}});
+    EXPECT_EQ(config.port, 8000);
+}
+
+TEST(LoadConfig, UlieConfigEnvNamesTheFileAndFlagOverridesIt) {
+    const TempToml env_file("port = 1111\n");
+    const TempToml flag_file("port = 2222\n");
+    Config config =
+        load_ok({.config_file = "", .env = {{"ULIE_CONFIG", env_file.path()}}, .flags = {}});
+    EXPECT_EQ(config.port, 1111);
+    EXPECT_EQ(config.config_file, env_file.path());
+    config = load_ok(
+        {.config_file = flag_file.path(), .env = {{"ULIE_CONFIG", env_file.path()}}, .flags = {}});
+    EXPECT_EQ(config.port, 2222);
+    EXPECT_EQ(config.config_file, flag_file.path());
+}
+
+// ---- Unknown keys -----------------------------------------------------------------------------
+
+TEST(LoadConfig, UnknownFileKeyIsRejectedWithItsName) {
+    const TempToml file("max-num-seq = 4\n");
+    const ulie::Status s = load_error({.config_file = file.path(), .env = {}, .flags = {}});
+    EXPECT_EQ(s.code(), ErrorCode::kInvalidArgument);
+    EXPECT_NE(s.message().find("max-num-seq"), std::string_view::npos) << s.message();
+    EXPECT_NE(s.message().find("did you mean \"max-num-seqs\""), std::string_view::npos)
+        << s.message();
+    EXPECT_NE(s.message().find(file.path()), std::string_view::npos) << s.message();
+}
+
+TEST(LoadConfig, UnknownUlieEnvVarIsRejectedWithItsName) {
+    const ulie::Status s =
+        load_error({.config_file = "", .env = {{"ULIE_MAX_NUM_SEQ", "4"}}, .flags = {}});
+    EXPECT_EQ(s.code(), ErrorCode::kInvalidArgument);
+    EXPECT_NE(s.message().find("ULIE_MAX_NUM_SEQ"), std::string_view::npos) << s.message();
+    EXPECT_NE(s.message().find("ULIE_MAX_NUM_SEQS"), std::string_view::npos) << s.message();
+}
+
+TEST(LoadConfig, UnknownFlagKeyIsRejectedWithItsName) {
+    const ulie::Status s =
+        load_error({.config_file = "", .env = {}, .flags = {{"max-num-seq", "4"}}});
+    EXPECT_EQ(s.code(), ErrorCode::kInvalidArgument);
+    EXPECT_NE(s.message().find("--max-num-seq"), std::string_view::npos) << s.message();
+}
+
+// ---- Type errors ------------------------------------------------------------------------------
+
+TEST(LoadConfig, TypeErrorsNameKeyAndSource) {
+    struct Case {
+        ConfigInputs inputs;
+        std::vector<std::string> expected;
+    };
+
+    const TempToml bad_file("log-level = \"loud\"\n");
+    const std::vector<Case> cases = {
+        {{.config_file = "", .env = {{"ULIE_PORT", "abc"}}, .flags = {}},
+         {"port", "ULIE_PORT", "integer", "abc"}},
+        {{.config_file = "", .env = {}, .flags = {{"port", "70000"}}}, {"port", "--port", "65535"}},
+        {{.config_file = "", .env = {}, .flags = {{"max-num-seqs", "0"}}},
+         {"max-num-seqs", "--max-num-seqs"}},
+        {{.config_file = "", .env = {}, .flags = {{"max-num-batched-tokens", "12x"}}},
+         {"max-num-batched-tokens", "integer"}},
+        {{.config_file = "", .env = {}, .flags = {{"dtype", "i8"}}}, {"dtype", "auto, f32"}},
+        {{.config_file = "", .env = {}, .flags = {{"log-format", "xml"}}}, {"log-format", "xml"}},
+        {{.config_file = bad_file.path(), .env = {}, .flags = {}},
+         {"log-level", "config file", bad_file.path(), "loud"}},
+    };
+    for (const Case& c : cases) {
+        const ulie::Status s = load_error(c.inputs);
+        EXPECT_EQ(s.code(), ErrorCode::kInvalidArgument);
+        for (const std::string& part : c.expected) {
+            EXPECT_NE(s.message().find(part), std::string_view::npos)
+                << "missing \"" << part << "\" in: " << s.message();
+        }
+    }
+}
+
+TEST(LoadConfig, BadValueIsAnErrorEvenWhenAHigherLayerOverridesIt) {
+    // Strict: a typo in the env layer fails even if a flag sets the same key.
+    const ulie::Status s =
+        load_error({.config_file = "", .env = {{"ULIE_PORT", "abc"}}, .flags = {{"port", "1"}}});
+    EXPECT_NE(s.message().find("ULIE_PORT"), std::string_view::npos) << s.message();
+}
+
+// ---- Config file ------------------------------------------------------------------------------
+
+TEST(LoadConfig, MissingConfigFileIsNotFound) {
+    const std::string path = ::testing::TempDir() + "/ulie_no_such_config.toml";
+    const ulie::Status s = load_error({.config_file = path, .env = {}, .flags = {}});
+    EXPECT_EQ(s.code(), ErrorCode::kNotFound);
+    EXPECT_NE(s.message().find(path), std::string_view::npos) << s.message();
+}
+
+TEST(LoadConfig, TomlFileWithEveryKeyType) {
+    const TempToml file(
+        "# ULIE config\n"
+        "version = 1\n"
+        "log-level = \"warn\"      # enum\n"
+        "log-format = 'text'\n"
+        "host = \"0.0.0.0\"        # string\n"
+        "port = 8080              # int\n"
+        "model = \"/models/qwen3 0.6b\"  # path with a space\n"
+        "dtype = \"bf16\"\n"
+        "max-num-seqs = 16\n"
+        "max-num-batched-tokens = 4096\n"
+        "api-key-file = \"/run/secrets/ulie.key\"\n"
+        "\n");
+    const Config config = load_ok({.config_file = file.path(), .env = {}, .flags = {}});
+    EXPECT_EQ(config.log_level, ulie::LogLevel::kWarn);
+    EXPECT_EQ(config.log_format, ulie::LogFormat::kText);
+    EXPECT_EQ(config.host, "0.0.0.0");
+    EXPECT_EQ(config.port, 8080);
+    EXPECT_EQ(config.model, "/models/qwen3 0.6b");
+    EXPECT_EQ(config.dtype, ulie::DType::kBF16);
+    EXPECT_EQ(config.max_num_seqs, 16);
+    EXPECT_EQ(config.max_num_batched_tokens, 4096);
+    EXPECT_EQ(config.api_key_file, "/run/secrets/ulie.key");
+    for (const ulie::ConfigEntry& entry : config.entries) {
+        EXPECT_EQ(entry.source, ConfigSource::kFile) << entry.key;
+    }
+}
+
+TEST(LoadConfig, EmptyTomlFileGivesDefaults) {
+    const TempToml file("# nothing here\n");
+    const Config config = load_ok({.config_file = file.path(), .env = {}, .flags = {}});
+    EXPECT_EQ(config.port, 8000);
+    EXPECT_EQ(config.entry("port")->source, ConfigSource::kDefault);
+}
+
+TEST(LoadConfig, BadTomlShapesAreRejected) {
+    struct Case {
+        std::string content;
+        ErrorCode code;
+        std::string expected;
+    };
+
+    const std::vector<Case> cases = {
+        {"[serve]\nport = 1\n", ErrorCode::kParseError, "serve"},
+        {"port = [1, 2]\n", ErrorCode::kParseError, "port"},
+        {"port = 1\nport = 2\n", ErrorCode::kParseError, "port"},
+        {"version = 2\n", ErrorCode::kParseError, "version"},
+        {"host\n", ErrorCode::kParseError, "host"},
+    };
+    for (const Case& c : cases) {
+        const TempToml file(c.content);
+        const ulie::Status s = load_error({.config_file = file.path(), .env = {}, .flags = {}});
+        EXPECT_EQ(s.code(), c.code) << c.content << " -> " << s.to_string();
+        EXPECT_NE(s.message().find(c.expected), std::string_view::npos)
+            << c.content << " -> " << s.message();
+    }
+}
+
+// ---- JSON output ------------------------------------------------------------------------------
+
+TEST(ConfigToJson, ShowsValueAndSourcePerKey) {
+    const TempToml file("host = \"0.0.0.0\"\n");
+    const Config config = load_ok(
+        {.config_file = file.path(), .env = {{"ULIE_PORT", "9001"}}, .flags = {{"dtype", "f16"}}});
+    // ordered_json keeps the printed key order, so the order check below is meaningful.
+    const nlohmann::ordered_json j = nlohmann::ordered_json::parse(ulie::config_to_json(config));
+    EXPECT_EQ(j.at("config_file"), file.path());
+    const nlohmann::ordered_json& keys = j.at("keys");
+    ASSERT_EQ(keys.size(), ulie::config_keys().size());
+    EXPECT_EQ(keys.at("host").at("value"), "0.0.0.0");
+    EXPECT_EQ(keys.at("host").at("source"), "file");
+    EXPECT_EQ(keys.at("port").at("value"), 9001);  // a JSON number
+    EXPECT_EQ(keys.at("port").at("source"), "env");
+    EXPECT_EQ(keys.at("dtype").at("value"), "f16");
+    EXPECT_EQ(keys.at("dtype").at("source"), "flag");
+    EXPECT_EQ(keys.at("log-level").at("value"), "info");
+    EXPECT_EQ(keys.at("log-level").at("source"), "default");
+    // Keys appear in table order.
+    size_t i = 0;
+    for (const auto& [name, value] : keys.items()) {
+        EXPECT_EQ(name, ulie::config_keys()[i++].name);
+    }
+}
+
+TEST(ConfigToJson, NoConfigFileIsNull) {
+    const nlohmann::json j = nlohmann::json::parse(ulie::config_to_json(load_ok({})));
+    EXPECT_TRUE(j.at("config_file").is_null());
+}
+
+TEST(ConfigSourceName, AllNames) {
+    EXPECT_EQ(ulie::config_source_name(ConfigSource::kDefault), "default");
+    EXPECT_EQ(ulie::config_source_name(ConfigSource::kFile), "file");
+    EXPECT_EQ(ulie::config_source_name(ConfigSource::kEnv), "env");
+    EXPECT_EQ(ulie::config_source_name(ConfigSource::kFlag), "flag");
+}
+
+}  // namespace
