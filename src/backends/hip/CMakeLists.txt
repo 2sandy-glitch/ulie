@@ -1,0 +1,13 @@
+# ulie::backend_hip: the HIP build of the same GPU sources that live in src/backends/cuda/.
+# Source properties are per directory, so marking the file HIP here does not change the CUDA
+# target (llama.cpp's ggml-hip does the same).
+set(ulie_gpu_dir "${PROJECT_SOURCE_DIR}/src/backends/cuda")
+set(ulie_hip_sources "${ulie_gpu_dir}/gpu_stub.cu")
+set_source_files_properties(${ulie_hip_sources} PROPERTIES LANGUAGE HIP)
+
+ulie_add_module(backend_hip SOURCES ${ulie_hip_sources})
+target_include_directories(ulie_backend_hip PUBLIC "${ulie_gpu_dir}")
+target_compile_definitions(ulie_backend_hip
+  PUBLIC ULIE_WITH_HIP=1
+  PRIVATE ULIE_USE_HIP=1)
+target_link_libraries(ulie_backend_hip PUBLIC hip::host)
