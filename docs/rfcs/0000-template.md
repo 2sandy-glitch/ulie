@@ -46,7 +46,7 @@ D28), memory and allocation, error handling and messages.>
 |---|---|
 | Which backends and devices does it support? | <CPU / CUDA / HIP; capability needed> |
 | What is the fallback on a device without that capability? | <next implementation in the chain; log line> |
-| Any vendor calls? Only in `src/backends/` or `src/kernels/`? | <yes / no> |
+| Any vendor calls? Only in `src/backends/`? | <yes / no> |
 | Any warp-size or lane-mask assumptions? | <none / how handled> |
 | Windows, macOS, arm64 concerns? | <...> |
 

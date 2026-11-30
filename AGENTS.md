@@ -11,7 +11,7 @@ These rules apply to any AI coding agent working in this repository. The full ru
 3. **Never edit goldens.** Files in `tests/golden/` and tolerance tables are locked ([D27](docs/decisions.md)).
    Never loosen a tolerance or skip a test to get green. If a golden looks wrong, stop and report it.
 4. **Vendor isolation ([D31](docs/decisions.md)).** CUDA/HIP/vendor headers and calls only in
-   `src/backends/` and `src/kernels/`. Kernels must build with both nvcc and hipcc.
+   `src/backends/`. Kernels must build with both nvcc and hipcc.
 5. **Generality ([D23](docs/decisions.md)).** No code tied to one GPU, CPU or OS. Detect features at run
    time. Unsupported fast path: fall back to the next implementation and log it. Never crash for it.
 6. **Small changes.** One task per change, about 400 lines excluding tests. No drive-by refactors.

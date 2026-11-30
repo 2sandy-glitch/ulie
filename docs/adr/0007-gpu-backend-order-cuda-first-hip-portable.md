@@ -72,7 +72,7 @@ constant per target.
 | Warp size is a compile-time constant | `ULIE_WARP` is set per target at compile time: 32 on NVIDIA and on RDNA (gfx10xx, gfx11xx), 64 on CDNA (gfx9xx, from `__GFX9__`). Kernels use it as `constexpr`. **Replaces** the rule "warp size read from the device capability struct" above and the run-time `W` choice in the [spike S2](../spikes/s2-cuda-hip-one-source.md) plan |
 | Host check | The host reads the device's warp size and checks it equals the compiled value for that target; a mismatch fails `ulie doctor` and load, with a clear message |
 | 64-bit lane masks on HIP | A `lane_mask_t` type: 32-bit on CUDA, 64-bit on HIP. No literal `0xffffffff` masks in shared kernels |
-| Vendor calls isolated | CUDA and HIP headers and calls only in `src/backends/` and `src/kernels/`, through one `vendor.h` wrapper |
+| Vendor calls isolated | CUDA and HIP headers and calls only in `src/backends/`, through one `vendor.h` wrapper |
 | CI targets | Compile-only: CUDA sm_75, sm_80, sm_86, sm_89, sm_90, sm_100, sm_120 plus PTX; HIP gfx90a, gfx942, gfx1030, gfx1100, gfx1151. `-Werror` in kernel code |
 | Resource reports | CI prints registers and spills per kernel (`-Xptxas -v` on CUDA; the HIP resource-usage report on AMD) and fails on new spills, following llama.cpp's HIP quality check |
 | Validation | AMD and NVIDIA cards are run by Santhosh on his machines in the testing window (D26), not only "MI300X at milestones". The T4 is a development GPU (D23) |

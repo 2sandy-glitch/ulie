@@ -2,7 +2,7 @@
 
 **Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
 
-Folder: `src/kernels/` (vendor headers allowed). Part of [architecture v2](../README.md).
+Folder: `src/backends/cuda/kernels/` (vendor headers allowed). Part of [architecture v2](../README.md).
 
 ## Purpose
 
@@ -32,18 +32,18 @@ serving-specific ops (D10).
 - No inline PTX, no literal `32` for warp size, no `0xffffffff` masks.
 - Accumulate in FP32. Inputs read sizes from device memory (graph-safe, D29).
 - Each kernel file registers its entries in the [ops registry](ops-registry.md).
-- Ported ideas are credited in `src/kernels/PROVENANCE.md`.
+- Ported ideas are credited in `src/backends/cuda/kernels/PROVENANCE.md`.
 
 ## Interface sketch
 
 ```cpp
-// src/kernels/gpu/rms_norm.cu  (built by nvcc and hipcc)
+// src/backends/cuda/kernels/gpu/rms_norm.cu  (built by nvcc and hipcc)
 template <typename T>
 __global__ void rms_norm_kernel(const T* x, const T* w, T* y, const int32_t* num_rows,
                                 int hidden, float eps);
 void launch_rms_norm(const OpArgs&, Stream&);   // registered as rank-3 entry
 
-// src/kernels/cpu/rms_norm.cpp
+// src/backends/cuda/kernels/cpu/rms_norm.cpp
 void rms_norm_ref(TensorView x, TensorView w, TensorView y, float eps);  // CPU twin
 ```
 

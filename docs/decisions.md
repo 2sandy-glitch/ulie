@@ -342,7 +342,7 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 
 ## D31. Portability code rules (30 Nov 2026)
 - **Decision:** warp size is a compile-time constant per target. Lane masks are 64-bit on HIP.
-  Vendor calls appear only in `src/backends/` and `src/kernels/`. CI compiles CUDA and HIP for
+  Vendor calls appear only in `src/backends/`. CI compiles CUDA and HIP for
   every target and reports registers and spills.
 - **Why:** ROCm 7 made `warpSize` non-constexpr, and 32-bit masks drop lanes 32-63 on wave64 GPUs.
 - **Amends:** ADR-0007 (replaces "warp size read from the device at run time") and the spike S2

@@ -39,7 +39,7 @@ introduction, read [getting-started/overview.md](../getting-started/overview.md)
 | P2 | **Fall back, never crash, for lack of a fast kernel.** Each op has an ordered chain of implementations; every step down is logged | D23 |
 | P3 | **Correct before fast.** Tests and locked golden outputs come before code; only Santhosh changes goldens | D27 |
 | P4 | **Shape the loop for later speed now.** Depth knob, state rows, graph-safe inputs and a fixed KV hash are cheap now and expensive to retrofit | D28, D29, D30 |
-| P5 | **Vendor code stays in two folders.** `src/backends/` and `src/kernels/` only | D31, rule NFR-X6 |
+| P5 | **Vendor code stays in one folder.** `src/backends/` only | D31, rule NFR-X6 |
 | P6 | **Honest numbers.** Performance is reported as % of each device's measured roofline, never one GPU's absolute numbers | D23, [ADR-0021](../adr/0021-testing-and-benchmarking-approach.md) |
 | P7 | **Readable.** Small files, one job per module, interfaces named in this page | D24 |
 
@@ -125,7 +125,7 @@ Rules:
 
 | Rule | Check |
 |---|---|
-| Vendor headers (CUDA, HIP, BLAS, NVTX) only in `src/backends/` and `src/kernels/` | CI include grep |
+| Vendor headers (CUDA, HIP, BLAS, NVTX) only in `src/backends/` | CI include grep |
 | One `vendor.h` maps CUDA names to HIP names; no other file differs between the two builds | CI builds both; spike S2 pattern |
 | Warp size is a compile-time constant `ULIE_WARP` from the arch macros; run-time caps must agree | `static_assert` + doctor check |
 | Lane masks are 64-bit (`lane_mask_t`) on HIP; no literal `32` or `0xffffffff` in shared kernels | CI grep |
@@ -366,14 +366,14 @@ cmake/  scripts/  third_party/   build helpers, dev scripts, pinned dependency p
 | Tokenizer | `src/tokenizer/` | 2-5 | [tokenizer](modules/tokenizer.md) |
 | Ops registry | `src/ops/` | 2-5 | [ops-registry](modules/ops-registry.md) |
 | CPU backend | `src/backends/cpu/` | 2-5 | [backend-cpu](modules/backend-cpu.md) |
-| KV cache | `src/kv/` | 6-9 | [kv-cache](modules/kv-cache.md) |
-| Scheduler | `src/sched/` | 6-9 | [scheduler](modules/scheduler.md) |
+| KV cache | `src/kv_cache/` | 6-9 | [kv-cache](modules/kv-cache.md) |
+| Scheduler | `src/scheduler/` | 6-9 | [scheduler](modules/scheduler.md) |
 | Engine loop | `src/engine/` | 6-9 | [engine-loop](modules/engine-loop.md) |
 | Sampler | `src/sampler/` | 6-9 | [sampler](modules/sampler.md) |
 | Server and API | `src/server/` | 8-10 | [server-api](modules/server-api.md) |
-| Observability | `src/obs/` | 9-15 | [observability](modules/observability.md) |
+| Observability | `src/observability/` | 9-15 | [observability](modules/observability.md) |
 | CUDA/HIP backend | `src/backends/cuda/`, `src/backends/hip/` | 10-14 | [backend-cuda-hip](modules/backend-cuda-hip.md) |
-| Kernels | `src/kernels/` | 10-14 | [kernels](modules/kernels.md) |
+| Kernels | `src/backends/cuda/kernels/` | 10-14 | [kernels](modules/kernels.md) |
 | Test kit | `src/testkit/` | 13-15 | [test-kit](modules/test-kit.md) |
 
 Days 16-18 (2026-12-15 to 2026-12-17) are integration and fixes. Day-by-day tasks:

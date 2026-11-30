@@ -45,7 +45,7 @@
   load with a clear message, unless the user passes an explicit flag (`--allow-fallback` or
   `--dtype fp16`). A running model is never moved to CPU.
 - The effective backend, device and dtype are logged and exposed in metrics labels.
-- CUDA/HIP headers only under `src/backends/` and `src/kernels/`.
+- CUDA/HIP headers only under `src/backends/`.
 - Dynamic `.so`/`.dll` loading is deferred; the interface is designed ABI-ready. A whole-model
   `ModelBackend` kind (OpenVINO, QNN, TensorRT) may be added after v1 without touching layer 1.
 
@@ -62,7 +62,7 @@
 - Test: BF16 model on a T4 (or fake sm75 caps) refuses without the flag; with the flag it runs
   FP16 and logs it.
 - `ulie info` and `/metrics` show the effective backend, device and dtype.
-- CI grep: no CUDA/HIP includes outside `src/backends/` and `src/kernels/`.
+- CI grep: no CUDA/HIP includes outside `src/backends/`.
 
 ## Amendment 2026-11-30 (D23)
 - **Op fallback inside one device is allowed and always logged.** If a fast implementation does

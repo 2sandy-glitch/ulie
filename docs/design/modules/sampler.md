@@ -2,7 +2,7 @@
 
 **Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
 
-Folder: `src/sampler/` (host side); device kernels in `src/kernels/`. Part of
+Folder: `src/sampler/` (host side); device kernels in `src/backends/cuda/kernels/`. Part of
 [architecture v2](../README.md).
 
 ## Purpose

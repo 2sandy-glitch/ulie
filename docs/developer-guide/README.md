@@ -27,7 +27,7 @@ For people who build, test or change ULIE, including AI coding agents. Start wit
 | Rule | Source |
 |---|---|
 | Tests land before the code they test; locked goldens change only with Santhosh's approval | D27, [testing](testing.md) |
-| Vendor headers and calls (CUDA, HIP, cuBLAS, hipBLAS) only in `src/backends/` and `src/kernels/` | D31, [coding standards](coding-standards.md) |
+| Vendor headers and calls (CUDA, HIP, cuBLAS, hipBLAS) only in `src/backends/` | D31, [coding standards](coding-standards.md) |
 | Hardware features are detected at run time; a missing fast path falls back and logs | D23 |
 | Changes to an interface, a new dependency or a changed decision need an RFC | D35, [rfcs](../rfcs/README.md) |
 | No invented numbers; misses are reported | [benchmarking](benchmarking.md) |

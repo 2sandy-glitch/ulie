@@ -102,7 +102,7 @@ Columns: ID | Requirement (summary) | Priority | How verified | First milestone 
 | ID | Requirement (summary) | Priority | How verified | First milestone | Source |
 |---|---|---|---|---|---|
 | NFR-M13 | One `ULIE_RANGE` / `ULIE_MARK` macro → NVTX v3, ROCTx or no-op; covers `schedule`, `prepare_inputs`, `prefill`, `decode`, `sample`, `detokenize`; can be compiled out | Must | `nsys profile` on a Kaggle T4 shows the ranges | M2 | [observability](../research/domains/observability.md) F6, O-D; [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md) decision 5 |
-| NFR-M14 | Vendor marker and telemetry headers only under `src/backends/` and `src/kernels/` (rule AR-01) | Must | CI include check | M1 | [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md); [architecture](architecture.md) |
+| NFR-M14 | Vendor marker and telemetry headers only under `src/backends/` (rule AR-01) | Must | CI include check | M1 | [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md); [architecture](architecture.md) |
 | NFR-M15 | ROCTx markers appear in AMD profiler output | Should | HIP compile-only CI (M2); `rocprofv3` on a rented MI300X (M5) | M2 (build), M5 (run) | [observability](../research/domains/observability.md) F6 |
 | NFR-M16 | ITT (VTune) implementation of the macro for CPU profiling | Could | VTune timeline on the laptop shows the ranges | M4 | [observability](../research/domains/observability.md) F6 |
 
@@ -178,7 +178,7 @@ Columns: ID | Requirement (summary) | Priority | How verified | First milestone 
 | NFR-S13 | Who may read `/metrics` (API key when keys are set) | [nfr.md section 2](../nfr.md#2-security-and-auth); [security](security.md) |
 | NFR-R15 | Effective backend, device and dtypes in the log, `/v1/models` and `ulie_engine_info` | [nfr.md section 5](../nfr.md#5-error-handling-and-reliability); [reliability](reliability.md) |
 | NFR-R33 | Watchdog reads the `ulie_engine_last_step_timestamp_seconds` heartbeat | [nfr.md section 5](../nfr.md#5-error-handling-and-reliability) |
-| AR-01 | No vendor headers outside `src/backends/` and `src/kernels/` | [architecture](architecture.md) |
+| AR-01 | No vendor headers outside `src/backends/` | [architecture](architecture.md) |
 | Client-side TTFT/TPOT, goodput, published numbers | Benchmark metrics, not engine metrics | [nfr.md section 1](../nfr.md#1-performance); [performance](performance.md); [benchmarking](../design-history/benchmarking.md) |
 
 ## 12.6 What is observable at each milestone

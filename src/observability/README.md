@@ -1,4 +1,4 @@
-# src/obs/
+# src/observability/
 
 **Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
 

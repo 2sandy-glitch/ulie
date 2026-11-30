@@ -158,7 +158,7 @@ NFR-M01 to NFR-M04 are metrics). Read a research note's ID through this table. B
 | BC-7 | CPU feature detection | BC-07, BC-18 |
 | BC-8 (distributed-inference) | Pick one GPU with `--device cuda:N` | BC-13, NFR-SC01 |
 | NFR-X1 to NFR-X5 | Platform rows | NFR-SC26 to NFR-SC30 |
-| NFR-X6 (observability, repo rules) | Vendor headers only in `src/backends/`, `src/kernels/` | AR-01 |
+| NFR-X6 (observability, repo rules) | Vendor headers only in `src/backends/` | AR-01 |
 | NFR-X7 | Backend at build, device at start | BC-12, BC-13 |
 | FR-A5 (api-and-serving) | Disconnect cancels and frees KV | FR-A37, NFR-R09 |
 | FR-A10 (api-and-serving) | Responses API | FR-A13 |

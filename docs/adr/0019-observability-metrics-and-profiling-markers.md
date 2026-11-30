@@ -35,7 +35,7 @@
 2. **Names:** Prometheus naming rules, prefix `ulie_`, and the part after the prefix copies vLLM (for example `ulie_time_to_first_token_seconds`). TPOT = (e2e − TTFT) / (output tokens − 1); skipped when the request has 1 token or fewer (vLLM records 0; we document the difference).
 3. **Labels on every series:** `model_name`, `backend`, `device`, `worker` (constant `0` in one-process mode). Buckets start from the OTel GenAI boundaries, extended upwards for CPU.
 4. **Engine-only data:** `Backend::memory_stats()` reports weights / KV / workspace / free bytes. GPU utilisation, power and temperature come from vendor exporters (DCGM exporter, AMD Device Metrics Exporter, node_exporter).
-5. **Profiling markers:** one `ULIE_RANGE(name)` / `ULIE_MARK(name)` macro (called `TS_RANGE` in the research) that compiles to NVTX v3, ROCTx, ITT or nothing. Vendor headers stay under `src/backends/` and `src/kernels/` (repo rule NFR-X6).
+5. **Profiling markers:** one `ULIE_RANGE(name)` / `ULIE_MARK(name)` macro (called `TS_RANGE` in the research) that compiles to NVTX v3, ROCTx, ITT or nothing. Vendor headers stay under `src/backends/` (repo rule NFR-X6).
 6. **Logs:** JSON lines; one finish line per request with request id and all timestamps. No prompt text by default.
 7. **Tracing:** OpenTelemetry deferred to an optional CMake flag after v1. An opt-in Chrome/Perfetto step-trace writer is a Could.
 8. **Stack:** Prometheus 3.x + Grafana in separate containers, one dashboard JSON in `deploy/`.

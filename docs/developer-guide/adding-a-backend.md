@@ -34,7 +34,7 @@
 
 ## 3. Rules
 
-- Vendor headers only inside `src/backends/<name>/` and `src/kernels/` (D31).
+- Vendor headers only inside `src/backends/<name>/` (D31).
 - No change to the scheduler, KV pool or engine loop is needed to add a backend. If one seems
   needed, that is an interface change and goes into the RFC.
 - Multi-device work follows the process model in ADR-0025 (one process per device rank later; seams

@@ -2,7 +2,7 @@
 
 **Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
 
-Folder: `src/sched/`. Part of [architecture v2](../README.md), section 5.2.
+Folder: `src/scheduler/`. Part of [architecture v2](../README.md), section 5.2.
 
 ## Purpose
 

@@ -58,7 +58,7 @@ Never ignore a returned status. Never print a raw vendor error code to the user 
 
 | Rule | Detail |
 |---|---|
-| Vendor isolation | CUDA, HIP, cuBLAS, hipBLAS headers and calls only in `src/backends/` and `src/kernels/`. The rest of the engine sees ULIE interfaces |
+| Vendor isolation | CUDA, HIP, cuBLAS, hipBLAS headers and calls only in `src/backends/`. The rest of the engine sees ULIE interfaces |
 | One vendor header | A single `vendor.h` maps CUDA names to HIP names; kernels include only that |
 | Warp size is a compile-time constant | `ULIE_WARP` is 32 or 64, chosen per target at compile time. Never read `warpSize` at run time in kernel logic |
 | Lane masks are 64-bit on HIP | Use `lane_mask_t`; never assume 32 lanes in ballots or shuffles |

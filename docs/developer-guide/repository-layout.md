@@ -8,50 +8,85 @@ status. On 2026-11-30 all of them are "planned": no code exists yet. Module desi
 
 ## 1. Top level
 
+The layout follows common C++ project practice (the "Pitchfork" convention, LLVM and llama.cpp):
+public headers in `include/`, implementation in `src/`, executables in `apps/`, tests mirror `src/`.
+
 | Path | Contents |
 |---|---|
-| `include/ulie/` | Public headers (the stable C++ API; a C ABI comes later) |
-| `src/` | Engine source, one folder per module (below) |
-| `tests/` | All tests, by level (below) |
-| `benchmarks/` | Micro-benchmarks and bench scenario definitions |
-| `tools/` | Developer tools, for example the Python script that makes Hugging Face golden files. Never needed at run time |
+| `include/ulie/` | Small public API (engine entry points, request/output types, `Status`). A C ABI (`ulie.h`) comes later |
+| `src/` | The library, one folder per module (section 2). Private headers live next to their `.cpp` |
+| `apps/ulie/` | The `ulie` program: `main()` and the sub-commands `serve`, `generate`, `doctor`, `selftest`, `bench` |
+| `tests/` | All tests, by level; unit tests mirror `src/` (section 3) |
+| `benchmarks/` | Benchmark scenarios and micro-benchmarks |
 | `examples/` | Small client examples and sample configs |
+| `tools/` | Developer tools, for example the Python script that makes Hugging Face golden files. Never needed at run time |
+| `scripts/` | Helper scripts for CI and doc checks |
 | `cmake/` | CMake modules: toolchain checks, GPU targets, dependency pins |
-| `scripts/` | Helper scripts (CI, doc checks) |
-| `third_party/` | Policy only; dependencies are fetched and pinned by CMake |
+| `third_party/` | Dependency policy only; dependencies are fetched and pinned by CMake |
+| `docker/` | Dockerfiles for CPU, CUDA and ROCm images |
 | `docs/` | Documentation ([docs/README.md](../README.md)) |
+| `spikes/` | Phase 0 throwaway experiments; not built with the engine |
 | `.github/` | Issue forms, PR template, CI workflows, CODEOWNERS |
+| `CMakeLists.txt`, `CMakePresets.json` | Root build files (task T01) |
+
+```
+include/ulie/            public API
+src/
+  core/                  dtypes, tensor view, errors, logs, config
+  loader/                safetensors reader
+  models/                model registry and forward pass
+  tokenizer/             tokenizer shim wrapper, chat template
+  ops/                   op registry and fallback chain
+  backends/
+    cpu/                 CPU device, reference kernels, BLAS, SIMD dispatch
+    cuda/                GPU device layer (CUDA), cuBLAS
+      kernels/           own GPU kernels (.cu), also compiled by the HIP backend
+    hip/                 HIP build of the GPU sources, hipBLAS, AMD specifics
+  kv_cache/              paged KV block pool, block tables, prefix cache
+  scheduler/             token-budget scheduler, batching, chunked prefill, preemption
+  engine/                engine loop and model runner
+  sampler/               sampling and Philox RNG
+  server/                HTTP + SSE, OpenAI endpoints
+  observability/         metrics, logs, profiling markers
+  testkit/               doctor, selftest, bench
+apps/ulie/               the ulie program
+tests/{unit,kernels,golden,integration,fuzz}/
+```
 
 ## 2. `src/` modules
 
+Each module builds one static library target named `ulie::<module>` (for example `ulie::kv_cache`).
+The `apps/ulie` program links them into one binary.
+
 | Folder | Responsibility | Depends on | Design page |
 |---|---|---|---|
-| `core/` | dtypes, tensor view, errors, JSON logs, CLI and config | nothing inside ULIE | [core](../design/modules/core.md) |
+| `core/` | dtypes, tensor view, errors, JSON logs, config | nothing inside ULIE | [core](../design/modules/core.md) |
 | `loader/` | safetensors reader (mmap, sharded, strict checks) | core | [loader](../design/modules/loader.md) |
 | `models/` | config normaliser, architecture registry, Llama-layout forward | core, ops | [models](../design/modules/models.md) |
 | `tokenizer/` | C++ wrapper over the Rust shim, chat template | core | [tokenizer](../design/modules/tokenizer.md) |
 | `ops/` | operation registry and fallback chain | core | [ops-registry](../design/modules/ops-registry.md) |
 | `backends/cpu/` | CPU device, reference kernels, BLAS GEMM, SIMD dispatch | core, ops | [backend-cpu](../design/modules/backend-cpu.md) |
-| `backends/cuda/` | CUDA device layer, capability detection, cuBLAS | core, ops, kernels | [backend-cuda-hip](../design/modules/backend-cuda-hip.md) |
-| `backends/hip/` | HIP device layer (same sources where possible), hipBLAS | core, ops, kernels | [backend-cuda-hip](../design/modules/backend-cuda-hip.md) |
-| `kernels/` | Own GPU kernels in CUDA C++, built for CUDA and HIP | core | [kernels](../design/modules/kernels.md) |
-| `kv/` | Paged KV block pool, block tables, prefix hash cache | core | [kv-cache](../design/modules/kv-cache.md) |
-| `sched/` | Token-budget scheduler, continuous batching, chunked prefill, preemption | core, kv | [scheduler](../design/modules/scheduler.md) |
+| `backends/cuda/` | GPU device layer, capability detection, cuBLAS | core, ops | [backend-cuda-hip](../design/modules/backend-cuda-hip.md) |
+| `backends/cuda/kernels/` | Own GPU kernels in CUDA C++, compiled for CUDA and HIP | core | [kernels](../design/modules/kernels.md) |
+| `backends/hip/` | HIP build of the same GPU sources, hipBLAS | core, ops, backends/cuda sources | [backend-cuda-hip](../design/modules/backend-cuda-hip.md) |
+| `kv_cache/` | Paged KV block pool, block tables, prefix hash cache | core | [kv-cache](../design/modules/kv-cache.md) |
+| `scheduler/` | Token-budget scheduler, continuous batching, chunked prefill, preemption | core, kv_cache | [scheduler](../design/modules/scheduler.md) |
 | `engine/` | Engine loop (one thread), step inputs, model runner | all of the above | [engine-loop](../design/modules/engine-loop.md) |
 | `sampler/` | Greedy, temperature, top-k/top-p, Philox RNG | core, ops | [sampler](../design/modules/sampler.md) |
-| `server/` | HTTP + SSE, OpenAI endpoints, health, metrics endpoint | engine, obs | [server-api](../design/modules/server-api.md) |
-| `obs/` | Metrics, structured logs, profiling markers | core | [observability](../design/modules/observability.md) |
+| `server/` | HTTP + SSE, OpenAI endpoints, health, metrics endpoint | engine, observability | [server-api](../design/modules/server-api.md) |
+| `observability/` | Metrics, structured logs, profiling markers | core | [observability](../design/modules/observability.md) |
 | `testkit/` | `ulie doctor`, `selftest`, `bench`, results JSON | everything | [test-kit](../design/modules/test-kit.md) |
 
-Dependency rule: arrows only point down this table, except `engine`, `server` and `testkit`, which
-sit on top. A module never includes another module's private headers. Vendor headers appear only
-in `backends/` and `kernels/` (D31).
+Dependency rule: dependencies only point down this table, except `engine`, `server` and `testkit`,
+which sit on top. A module never includes another module's private headers. Vendor headers (CUDA,
+HIP, BLAS) appear only under `src/backends/` (D31). The HIP backend compiles the CUDA kernel sources
+through one `vendor.h`, as llama.cpp does with its CUDA and HIP backends.
 
 ## 3. `tests/`
 
 | Folder | Level | Runs in CI |
 |---|---|---|
-| `tests/unit/` | One class or function, no model files | Yes, all OS |
+| `tests/unit/<module>/` | One class or function, no model files; mirrors `src/` | Yes, all OS |
 | `tests/kernels/` | Each kernel vs its CPU twin over a shape grid | CPU side yes; GPU side on GPU machines |
 | `tests/golden/` | Model output vs locked Hugging Face goldens. **Protected** (D27) | Yes (CPU), GPU machines |
 | `tests/integration/` | Server, scheduler with a fake model, end-to-end requests | Yes |
@@ -63,9 +98,11 @@ Details: [testing.md](testing.md).
 
 | Item | Convention | Example |
 |---|---|---|
-| Folders | lower case, short | `kv/`, `sched/` |
+| Folders | lower case, short | `kv_cache/`, `scheduler/` |
 | Files | `snake_case.h` / `.cpp` / `.cu` | `block_pool.h` |
 | Tests | `<unit>_test.cpp` | `block_pool_test.cpp` |
-| Kernels | `<op>.cu` with a `<op>_ref.cpp` CPU twin | `rms_norm.cu`, `rms_norm_ref.cpp` |
+| Kernels | `<op>.cu` in `backends/cuda/kernels/`; CPU twin `<op>_ref.cpp` in `backends/cpu/` | `rms_norm.cu`, `rms_norm_ref.cpp` |
+| Namespaces | `ulie::<module>` | `ulie::kv_cache::BlockPool` |
+| CMake targets | `ulie::<module>` | `ulie::scheduler` |
 
 No numbered file names (except ADRs and RFCs, which are numbered by design).

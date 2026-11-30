@@ -24,7 +24,7 @@
 ## Checklist
 
 - [ ] Goldens and tolerance tables in `tests/golden/` are untouched (or this is a separate golden PR approved by the maintainer)
-- [ ] Vendor code (CUDA/HIP/vendor libraries) only in `src/backends/` or `src/kernels/`
+- [ ] Vendor code (CUDA/HIP/vendor libraries) only in `src/backends/`
 - [ ] No hard-coded device assumptions; unsupported fast paths fall back and log
 - [ ] No new dependency or interface change, or an accepted RFC is linked
 - [ ] `docs/plan/status.md` and the module page in `docs/design/` updated if needed

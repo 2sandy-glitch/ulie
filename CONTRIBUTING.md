@@ -46,7 +46,7 @@ locally before you open a PR.
    features at run time. If a fast path does not support a device, fall back to the next implementation
    and log it. Never crash for lack of a fast kernel.
 5. **Vendor isolation ([D31](docs/decisions.md)).** CUDA, HIP and vendor library headers and calls go only
-   in `src/backends/` and `src/kernels/`. Warp size is a compile-time constant; lane masks are 64-bit on HIP.
+   in `src/backends/`. Warp size is a compile-time constant; lane masks are 64-bit on HIP.
    Kernel code is written once in CUDA C++ and must also build with HIP.
 6. **Dependencies.** A new third-party dependency needs an RFC. Approved ones are pinned with FetchContent
    (see [third_party/README.md](third_party/README.md)).

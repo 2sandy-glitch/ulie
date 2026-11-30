@@ -33,7 +33,7 @@ Module names match [docs/design/modules/](../design/README.md). IDs starting wit
 |---|---|---|---|---|---|
 | T03 | Core types: dtypes, tensor view, status and errors | core | Unit tests for dtype sizes, strides, views and error codes pass on all CPU jobs; no exceptions cross the C ABI | T01 | ULIE-105 |
 | T04 | JSON Lines logger, CLI and config | core | `ulie --help` and `--print-config` work; config precedence test (default < file < env < flag) passes; every log line parses as JSON | T03 | ULIE-106, 126a, 126c (part) |
-| T05 | Guard checks: sanitizers, vendor isolation, golden lock | CI | ASan and UBSan job green; a planted CUDA include outside `src/backends` and `src/kernels` fails CI ([D31](../decisions.md)); an edit under `tests/golden/` without the owner label fails CI | T01 | ULIE-104 |
+| T05 | Guard checks: sanitizers, vendor isolation, golden lock | CI | ASan and UBSan job green; a planted CUDA include outside `src/backends/` fails CI ([D31](../decisions.md)); an edit under `tests/golden/` without the owner label fails CI | T01 | ULIE-104 |
 
 ### Day 3 · Wed 2026-12-02
 

@@ -2,7 +2,7 @@
 
 **Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
 
-Folder: `src/obs/`. Part of [architecture v2](../README.md).
+Folder: `src/observability/`. Part of [architecture v2](../README.md).
 
 ## Purpose
 
@@ -36,7 +36,7 @@ class Metrics {
 #define ULIE_RANGE(name) ::ulie::obs::Range ulie_range_##__LINE__{name}
 ```
 
-Vendor marker headers are included only from `src/backends/`; `src/obs/` calls through a
+Vendor marker headers are included only from `src/backends/`; `src/observability/` calls through a
 function pointer set by the backend.
 
 ## Depends on

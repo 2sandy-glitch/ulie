@@ -7,13 +7,13 @@ The AMD device layer, built with HIP from the same sources as the CUDA backend w
 | Item | Plan |
 |---|---|
 | Goes here | HIP-only differences (wave64, hipBLAS handles, ROCm error mapping); shared code stays in the CUDA folder and is compiled with `hipcc` |
-| Never here | A second copy of CUDA code; kernel bodies (`src/kernels/`) |
+| Never here | A second copy of CUDA code; kernel bodies (`src/backends/cuda/kernels/`) |
 | Key interfaces | `HipDevice` (same interface as `CudaDevice`), hipBLAS GEMM |
 | Depends on | core, ops, kernels; HIP runtime, hipBLAS |
 | Planned build day | Day 10, 2026-12-09 (T20, T21); compile checks for gfx90a, gfx942, gfx1030, gfx1100, gfx1151 on Day 13 (T26) |
 
 Portability rules ([D31](../../../docs/decisions.md)):
-- `src/backends/` and `src/kernels/` are the only places where vendor headers and calls (CUDA, HIP,
+- `src/backends/` is the only place where vendor headers and calls (CUDA, HIP,
   cuBLAS, hipBLAS) may appear. CI fails on a vendor include anywhere else.
 - Warp size is a compile-time constant per target (`ULIE_WARP` = 32 or 64); never read
   `warpSize` at run time in kernel logic.

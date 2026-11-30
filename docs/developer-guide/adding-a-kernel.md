@@ -21,7 +21,7 @@
 2. **Write the kernel test** in `tests/kernels/`: shape grid (include odd sizes and the edge of
    tiles), dtypes, NaN poison, canaries, shuffled KV pages for paged kernels, error limit per dtype.
    Commit it on its own.
-3. **Write the kernel** in `src/kernels/<op>.cu`, using only `vendor.h` names.
+3. **Write the kernel** in `src/backends/cuda/kernels/<op>.cu`, using only `vendor.h` names.
    - Warp size from `ULIE_WARP`; lane masks as `lane_mask_t` (64-bit on HIP).
    - No hard-coded shared-memory size or SM count; take limits from the capability struct.
    - Comment the memory access pattern and any source the design follows (with licence).
@@ -33,7 +33,7 @@
    explained in the PR.
 6. **Run:** kernel test on any GPU you have; `ulie selftest --mutants` must catch a broken copy.
 7. **Measure:** bytes moved and FLOPs per call, so `ulie bench` can report roofline %.
-8. If the code is ported or adapted from another project, record it in `src/kernels/PROVENANCE.md`
+8. If the code is ported or adapted from another project, record it in `src/backends/cuda/kernels/PROVENANCE.md`
    with source, commit and licence.
 
 ## 3. v0.1.0 kernel list

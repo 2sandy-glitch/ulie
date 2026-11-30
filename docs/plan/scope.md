@@ -31,9 +31,9 @@ Day by day: [timeline.md](timeline.md).
 | 6 | Tokenizer | HF tokenizers through the Rust C shim; chat template | `src/tokenizer` |
 | 7 | CPU backend | reference kernels and BLAS GEMM. Qwen3-0.6B greedy output exactly matches Hugging Face | `src/backends/cpu`, `src/ops` |
 | 8 | Device layer | run-time capability detection (warp size, memory, tensor cores, BF16/FP8/INT8, SIMD level) | `src/backends`, `src/ops` |
-| 9 | GPU backends | CUDA backend, and the same source built with HIP. Own kernels: embedding, RMSNorm, RoPE, SiLU-mul, residual add, paged KV write, paged decode attention, simple paged prefill, sampler. Vendor GEMM (cuBLAS, hipBLAS). Fallback chain | `src/backends/cuda`, `src/backends/hip`, `src/kernels` |
-| 10 | Serving core | paged KV block pool; token-budget scheduler ported from spike S3; continuous batching; chunked prefill; recompute preemption; hash prefix cache | `src/kv`, `src/sched`, `src/engine` |
-| 11 | API | `/v1/chat/completions` and `/v1/completions` with SSE, `/v1/models`, `/health`, `/ready`, `/metrics` | `src/server`, `src/obs` |
+| 9 | GPU backends | CUDA backend, and the same source built with HIP. Own kernels: embedding, RMSNorm, RoPE, SiLU-mul, residual add, paged KV write, paged decode attention, simple paged prefill, sampler. Vendor GEMM (cuBLAS, hipBLAS). Fallback chain | `src/backends/cuda`, `src/backends/hip`, `src/backends/cuda/kernels` |
+| 10 | Serving core | paged KV block pool; token-budget scheduler ported from spike S3; continuous batching; chunked prefill; recompute preemption; hash prefix cache | `src/kv_cache`, `src/scheduler`, `src/engine` |
+| 11 | API | `/v1/chat/completions` and `/v1/completions` with SSE, `/v1/models`, `/health`, `/ready`, `/metrics` | `src/server`, `src/observability` |
 | 12 | Test kit | `ulie doctor`, `ulie selftest`, `ulie bench`, each writing a results JSON | `src/testkit` |
 | 13 | Tests | golden tests against HF; kernel-vs-CPU-twin tests | `tests/` |
 

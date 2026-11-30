@@ -25,7 +25,7 @@ public text (D24). Rules for any AI agent: [AGENTS.md](AGENTS.md).
 ## Rules
 - **Locked goldens (D27):** only Santhosh changes `tests/golden/` and tolerances. Never loosen a
   test to get green.
-- **Vendor isolation (D31):** CUDA/HIP/vendor code only in `src/backends/` and `src/kernels/`.
+- **Vendor isolation (D31):** CUDA/HIP/vendor code only in `src/backends/`.
 - **Generality (D23):** nothing tied to one GPU, CPU or OS; detect at run time; fall back and log.
 - **Doc freeze (D25):** no PRD growth. New rules become short decisions or RFCs.
 - **RFC rule (D35):** interface change, new dependency or changed decision needs an RFC first.

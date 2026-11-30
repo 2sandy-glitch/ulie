@@ -13,7 +13,7 @@ and the reasons live in the [ADRs](../adr/README.md). This section does two thin
 
 **In short**
 - Serving, runtime and hardware backends are separate layers with small interfaces.
-- Vendor code (CUDA, HIP) stays inside two folders; the rest of the code never sees it.
+- Vendor code (CUDA, HIP) stays inside `src/backends/`; the rest of the code never sees it.
 - Every op has a CPU reference; every GPU kernel is tested against it.
 - One engine thread owns all scheduler and KV state; serving talks to it only by messages.
 - Nothing changes device or precision silently.
@@ -112,7 +112,7 @@ serving core is M3. "M1 (M5)" means first checked at M1, fully checked at M5.
 ### Layering and boundaries
 | ID | Requirement | Priority | How verified | First milestone | Source |
 |---|---|---|---|---|---|
-| AR-01 | CUDA, HIP and other vendor headers (NVTX, ROCTx, NVML, ITT) appear only under `src/backends/` and `src/kernels/`. Everything else depends only on our interfaces | Must | CI include/grep check on every PR. Marker headers also covered by NFR-M14 | M1 | [ADR-0005](../adr/0005-backend-abstraction.md), [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md) |
+| AR-01 | CUDA, HIP and other vendor headers (NVTX, ROCTx, NVML, ITT) appear only under `src/backends/`. Everything else depends only on our interfaces | Must | CI include/grep check on every PR. Marker headers also covered by NFR-M14 | M1 | [ADR-0005](../adr/0005-backend-abstraction.md), [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md) |
 | AR-02 | No Python is needed at run time. Python lives only in `tools/` and tests | Must | Release check: no interpreter in the tar/zip or Docker image; CI grep under `src/` | M1 | [ADR-0003](../adr/0003-language-cpp-core-and-server.md), [D9](../decisions.md) |
 | AR-11 | Serving and runtime talk only through `EngineChannel` (submit, stream, cancel, stats), by messages, with no shared mutable state | Must | Code review; engine tests run behind a fake channel. Detailed test owned by NFR-R23 | M2 | [ADR-0012](../adr/0012-staged-process-model.md) |
 | AR-13 | Dependencies point down the layers only: `api`/`server` → `engine` → `cache`/`models`/`weights`/`tokenizer` → `ops` → `kernels`/`backends`. `core` and `obs` may be used by all and depend on nothing above them | Must | CMake: each folder is its own target with declared links; a CI script fails on an upward or sideways link (for example `server` linking `kernels`) | M1 | [architecture §3, §7](../design-history/architecture.md), [ADR-0005](../adr/0005-backend-abstraction.md) |
@@ -127,7 +127,7 @@ serving core is M3. "M1 (M5)" means first checked at M1, fully checked at M5.
 | AR-05 | No silent change of device or precision. The device is explicit (`auto` logs its choice); a fallback needs a flag (`--allow-fallback`, `--dtype fp16`); a running model never moves to CPU. The effective backend, device and dtype are logged and in metrics labels. Detail owned by NFR-R14 and NFR-R15; the BF16-on-T4 case is owned by BC-16 | Must | Test: BF16 model on T4 caps (or fake sm75 caps) refuses without the flag; with it, runs FP16 and logs it | M1 (M2 on a real T4) | [ADR-0005](../adr/0005-backend-abstraction.md), [hardware-and-accelerators](../research/domains/hardware-and-accelerators.md) |
 | AR-06 | Backends never parse model files. Only `WeightSource` (safetensors, GGUF) reads them and hands out named tensors | Must | Code review + include check: no reader headers under `src/backends/` | M1 | [ADR-0010](../adr/0010-model-formats-safetensors-then-gguf.md) |
 | AR-07 | Shared GPU kernels compile with HIP: no inline PTX, no literal warp size 32, vendor calls only through the `gpu_compat.h` wrapper | Must | ROCm compile-only CI job + grep | M2 | [ADR-0007](../adr/0007-gpu-backend-order-cuda-first-hip-portable.md), [D12](../decisions.md) |
-| AR-14 | The backend interface has two layers: layer 1 is `Device`, `Buffer`, `Stream`, `Event` with an `api_version`; layer 2 is the ops registry. New hardware is added as a new `Device` plus registry entries, with no change above the ops layer | Must | CPU fake device runs the layer-1 test suite (M1). When the HIP backend is enabled for MI300X, the diff touches only `src/backends/`, `src/kernels/` and build files (M5) | M1 (M5) | [ADR-0005](../adr/0005-backend-abstraction.md), [hardware-and-accelerators F8](../research/domains/hardware-and-accelerators.md) |
+| AR-14 | The backend interface has two layers: layer 1 is `Device`, `Buffer`, `Stream`, `Event` with an `api_version`; layer 2 is the ops registry. New hardware is added as a new `Device` plus registry entries, with no change above the ops layer | Must | CPU fake device runs the layer-1 test suite (M1). When the HIP backend is enabled for MI300X, the diff touches only `src/backends/`, `src/backends/cuda/kernels/` and build files (M5) | M1 (M5) | [ADR-0005](../adr/0005-backend-abstraction.md), [hardware-and-accelerators F8](../research/domains/hardware-and-accelerators.md) |
 
 ### Models and memory
 | ID | Requirement | Priority | How verified | First milestone | Source |

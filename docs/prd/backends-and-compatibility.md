@@ -42,12 +42,12 @@ redefined**.
 
 | Topic | Owner ID | Where |
 |---|---|---|
-| Vendor headers only in `src/backends/` and `src/kernels/` | AR-01 | [section 5](architecture.md) |
+| Vendor headers only in `src/backends/` | AR-01 | [section 5](architecture.md) |
 | Every op has a CPU reference; GPU kernels tested against it | AR-03 | [section 5](architecture.md) |
 | Op selection fixed at load; missing op fails at load | AR-04, NFR-R16 | [section 5](architecture.md), [nfr](../nfr.md) 5 |
 | No silent change of device or precision (the principle) | AR-05, NFR-R14 | [section 5](architecture.md), [nfr](../nfr.md) 5 |
 | Shared kernels HIP-portable (no inline PTX, no literal warp 32) | AR-07 | [section 5](architecture.md) |
-| A new backend touches only `src/backends/`, `src/kernels/` and build files | AR-14 | [section 5](architecture.md) |
+| A new backend touches only `src/backends/` and build files | AR-14 | [section 5](architecture.md) |
 | Refuse unsupported setup with found / needed / fix diagnostic | NFR-R13 (failure F-12) | [nfr](../nfr.md) 5 |
 | Effective backend, device, dtypes in log, `/v1/models` and metrics | NFR-R15, NFR-LG17, NFR-LG18, `ulie_engine_info` | [nfr](../nfr.md) 3, 4, 5 |
 | `Backend::memory_stats()` feeds memory metrics | NFR-M08 | [nfr](../nfr.md) 4 |

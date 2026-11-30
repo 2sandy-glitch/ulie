@@ -7,13 +7,13 @@ The NVIDIA device layer.
 | Item | Plan |
 |---|---|
 | Goes here | Lazy driver load (CPU-only machines still start), capability detection into `DeviceCaps`, allocator, streams, events, pinned staging ring (D29), cuBLAS GEMM, error-check macros |
-| Never here | Kernel bodies (`src/kernels/`), scheduler or model logic, device numbers hard-coded for one GPU |
+| Never here | Kernel bodies (`src/backends/cuda/kernels/`), scheduler or model logic, device numbers hard-coded for one GPU |
 | Key interfaces | `CudaDevice`, `DeviceCaps`, `gpu_compat.h` / `vendor.h` (from spike S2) |
 | Depends on | core, ops, kernels; CUDA runtime, cuBLAS |
 | Planned build day | Day 10, 2026-12-09 (T20, T21) |
 
 Portability rules ([D31](../../../docs/decisions.md)):
-- `src/backends/` and `src/kernels/` are the only places where vendor headers and calls (CUDA, HIP,
+- `src/backends/` is the only place where vendor headers and calls (CUDA, HIP,
   cuBLAS, hipBLAS) may appear. CI fails on a vendor include anywhere else.
 - Warp size is a compile-time constant per target (`ULIE_WARP` = 32 or 64); never read
   `warpSize` at run time in kernel logic.
