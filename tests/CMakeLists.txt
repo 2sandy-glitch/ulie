@@ -149,6 +149,20 @@ ulie_add_gtest(ulie_kv_cache_tests
   LINK ulie::kv_cache
   LABELS unit)
 
+# Sampler (T16): Philox4x32-10 known-answer vectors, SamplingParams checks, each filter vs a
+# brute-force reference, seeded determinism and batch-order independence, chi-square goodness of
+# fit (seeded, so deterministic), NaN/Inf errors, and the stop rules (ids, max_tokens, stop
+# strings with hold-back, Unicode).
+ulie_add_gtest(ulie_sampler_tests
+  SOURCES
+    unit/sampler/philox_test.cpp
+    unit/sampler/sampling_params_test.cpp
+    unit/sampler/logit_filters_test.cpp
+    unit/sampler/sampler_test.cpp
+    unit/sampler/stop_checker_test.cpp
+  LINK ulie::sampler ulie::backend_cpu
+  LABELS unit)
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib
