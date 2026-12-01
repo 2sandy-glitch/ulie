@@ -80,6 +80,7 @@ ulie_add_gtest(ulie_models_cpu_tests
     unit/models_cpu/contiguous_kv_cache_test.cpp
     unit/models_cpu/decoder_layer_test.cpp
     unit/models_cpu/greedy_generate_test.cpp
+    unit/models_cpu/sample_generate_test.cpp
   LINK ulie::models_cpu ulie::engine
   LABELS unit)
 target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
