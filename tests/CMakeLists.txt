@@ -72,6 +72,26 @@ ulie_add_gtest(ulie_models_integration_tests
   LINK ulie::models
   LABELS integration)
 
+# Tokenizer (T09). The unit tests also call the C shim directly (ulie_tok.h) for its error paths.
+ulie_add_gtest(ulie_tokenizer_tests
+  SOURCES
+    unit/tokenizer/tokenizer_test.cpp
+    unit/tokenizer/chat_template_test.cpp
+  LINK ulie::tokenizer ulie::tok_shim nlohmann_json::nlohmann_json
+  LABELS unit)
+
+# Golden tests against tests/golden/<model>/manifest.json (D27). Tokenizer files come from the
+# Hugging Face cache at the pinned revision; without them the tests are skipped, not passed.
+ulie_add_gtest(ulie_tokenizer_golden_tests
+  SOURCES integration/tokenizer/golden_tokenizer_test.cpp
+  LINK ulie::tokenizer nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_include_directories(ulie_tokenizer_golden_tests PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer")
+target_compile_definitions(ulie_tokenizer_golden_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden"
+  ULIE_GOLDEN_MODELS_JSON="${PROJECT_SOURCE_DIR}/tools/golden/models.json")
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib

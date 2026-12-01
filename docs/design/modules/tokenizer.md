@@ -1,6 +1,6 @@
 # Module: tokenizer
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T09) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/tokenizer/` (C++ wrapper and the Rust shim crate). Part of [architecture v2](../README.md).
 
@@ -16,7 +16,7 @@ template. One wrong id is a silent error, so ULIE reuses the reference tokenizer
 | Rust C shim | A small Rust crate over Hugging Face `tokenizers` (pinned), exporting `extern "C"` functions `ulie_tok_*`. `Cargo.lock` is committed |
 | `Tokenizer` | encode, vocab size, special tokens, from `tokenizer.json` |
 | Streaming decode | `DecodeStream` from the shim turns ids into text pieces and handles split UTF-8 |
-| Chat template | Render the model's Jinja template (a C++ Jinja subset) with step, size and time caps; request-supplied templates off |
+| Chat template | Render the model's Jinja template with step, size and time caps; request-supplied templates off. Engine: minijinja in the shim, pending [RFC-0001](../../rfcs/0001-chat-template-engine.md) (the plan was a C++ Jinja subset) |
 | Stop handling help | Hold back text that might be the start of a stop string |
 
 ## Interface sketch
@@ -60,6 +60,36 @@ crosses the border (each function catches and returns an error code).
 - Template output equals `apply_chat_template` from Hugging Face for fixed message lists.
 - Streaming decode joined equals full decode for every corpus line.
 - Template caps: a template that loops forever is stopped with an error.
+
+## As built (T09, 2026-12-01)
+
+Branch `feat/T09-tokenizer`. The chat template engine is pending Santhosh's decision on
+[RFC-0001](../../rfcs/0001-chat-template-engine.md).
+
+| Part | Where | What it is |
+|---|---|---|
+| Rust shim | `src/tokenizer/shim/` (`Cargo.toml`, `Cargo.lock`, `src/*.rs`, `ulie_tok.h`) | Static library `ulie_tok_shim`. `tokenizers =0.23.2` with no default features (no onig C library, no esaxx C++, no progress bar, no http); the pure-Rust fancy-regex backend through the `unstable_wasm` switch. `minijinja =3.1.0` and `minijinja-contrib =3.1.0` (pycompat) for templates. No C or C++ code in the crate graph |
+| C API | `ulie_tok.h` | `ulie_tok_create_from_file/_bytes`, `_free`, `_encode`, `_decode`, `_token_to_id`, `_id_to_token`, `_vocab_size`, `_special_ids`, `ulie_chat_template_create/_render/_free`, `ulie_tok_last_error` (per thread), `ulie_tok_version`. Status codes, never a panic across the border (`catch_unwind`), every pointer checked, caller frees buffers with `ulie_tok_ids_free` / `ulie_tok_string_free` |
+| Build | `cmake/UlieTokShim.cmake` | A custom command runs `cargo build --release --locked --target-dir build/<preset>/cargo`; IMPORTED target `ulie::tok_shim` with the system libraries Rust needs. Configure stops with install steps when cargo is missing. `--offline` only when `CARGO_NET_OFFLINE` is set |
+| `Tokenizer` | `include/ulie/tokenizer.h`, `src/tokenizer/tokenizer.cpp` | `open(path)` / `from_json`, `encode(text, add_special)`, `decode(ids, skip_special)`, `token_to_id`, `id_to_token`, `vocab_size`, `special_ids`, `is_special`. Ids outside `[0, vocab_size)` are `InvalidArgument` (Hugging Face drops them silently) |
+| `StreamingDecoder` | same header, `src/tokenizer/streaming_decoder.cpp` | `push(id)` / `finish()`. Decodes the last released piece plus the held ids and releases text only when it does not end in U+FFFD, the method of Hugging Face's `DecodeStream`. After 16 held ids it releases anyway, so the window stays bounded. Joined output equals `decode()` |
+| `ChatTemplate` | `include/ulie/chat_template.h`, `src/tokenizer/chat_template.cpp`, `shim/src/chat.rs` | `from_model_dir` (`chat_template.jinja` first, then `tokenizer_config.json`, list form uses "default"), `from_source`, `render(messages, options)`, `render_json(messages_json, options)`. Same context as transformers 5.24: messages (reasoning fields aliased), `tools`/`documents` = null, `add_generation_prompt`, the seven named special tokens, extra variables last |
+| Limits (ADR-0020) | `ChatTemplateLimits` | `max_steps` (minijinja fuel, default 2,000,000; also refuses big allocations up front), `max_output_bytes` (default 8 MiB; checked on every write), `max_time` (default 2 s; checked on every write and at the end). All give `ResourceExhausted` |
+
+Differences from transformers that remain (none affect the golden corpus):
+
+| Item | transformers | ULIE |
+|---|---|---|
+| `strftime_now` | Local time | UTC, or a fixed clock from `ChatRenderOptions` |
+| `{{ x ~ true }}`, `x \| string` on booleans | `True` | `true` (only direct printing is Python-style) |
+| `clean_up_tokenization_spaces` | Applied for non-BPE (WordPiece) models only | Not applied; all registry models are BPE, where transformers 5 skips it too |
+| Wall-time limit | None | Checked on output writes; a silent loop is stopped by fuel |
+
+Tests: `tests/unit/tokenizer/` (42 unit tests: byte-level tokenizer built in memory, streaming of
+Tamil and emoji, FFI error paths, template behaviour and limits) and
+`tests/integration/tokenizer/golden_tokenizer_test.cpp` (17 golden tests: 4 models x encode,
+decode, chat template, streaming, plus the registry check; skipped with the download command when
+the Hugging Face cache is empty).
 
 ## Not in v0.1.0
 

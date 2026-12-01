@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "about": "Fixed golden prompt corpus (T06). Changing it means regenerating every golden file; Santhosh reviews.",
+  "template_kwargs": {
+    "add_generation_prompt": true,
+    "date_string": "26 Jul 2024",
+    "enable_thinking": true
+  },
+  "prompts": [
+    {
+      "id": "ascii",
+      "kind": "text",
+      "text": "The capital of France is"
+    },
+    {
+      "id": "chat",
+      "kind": "chat",
+      "messages": [
+        {"role": "system", "content": "You are a helpful assistant. Answer in one short sentence."},
+        {"role": "user", "content": "Why is the sky blue?"}
+      ]
+    },
+    {
+      "id": "cjk",
+      "kind": "text",
+      "text": "北京是中国的首都，东京是日本的首都。"
+    },
+    {
+      "id": "tamil",
+      "kind": "text",
+      "text": "தமிழ் உலகின் மிகப் பழமையான மொழிகளில் ஒன்று."
+    },
+    {
+      "id": "emoji",
+      "kind": "text",
+      "text": "Weather today: ☀️ then 🌧️, so take an umbrella ☂️ 👍🏽"
+    },
+    {
+      "id": "whitespace",
+      "kind": "text",
+      "text": "a  b   c\t\td\n\n\n    e\r\n  \t f      "
+    },
+    {
+      "id": "code",
+      "kind": "text",
+      "text": "def fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)\n"
+    },
+    {
+      "id": "long",
+      "kind": "text",
+      "text": "A small inference engine reads a model file, places the weights in memory and runs the network one step at a time. Each step takes the tokens seen so far, looks up their vectors, and passes them through a stack of identical layers. Every layer normalises its input, mixes information across positions with attention, normalises again and then applies a gated feed-forward block. Attention needs the keys and values of every earlier token, so the engine keeps them in a cache instead of computing them again. The cache grows with the length of the conversation, which is why long prompts use more memory than short ones. When many users send requests at once, the engine groups their tokens into one batch so that the hardware stays busy. A scheduler decides which requests run in each step, how many prompt tokens to process, and when to pause a request because memory is running low. After the last layer, a final normalisation and a large matrix multiplication turn the hidden vector into one score for every word piece in the vocabulary. The simplest decoding rule picks the piece with the highest score, appends it to the text and repeats. This rule is called greedy decoding. It is deterministic, which makes it ideal for testing: the same model, the same prompt and the same arithmetic must always give the same answer, token for token, on every run."
+    }
+  ]
+}

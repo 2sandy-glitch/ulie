@@ -1,6 +1,6 @@
 # docker/
 
-**Owner:** Santhosh · **Status:** developer image accepted (T01); runtime images planned (v0.2, December) · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** developer image accepted (T01); runtime images planned (v0.2, December) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 Container images for ULIE: one Dockerfile per variant.
 
@@ -23,6 +23,7 @@ only. The repo is mounted at `/work`; nothing is copied into the image.
 | Clang, clang-format, clang-tidy, lld | 21 | apt.llvm.org (key fingerprint checked) |
 | CMake | 4.2.3 | Kitware release, SHA-256 checked |
 | Ninja, git, python3, ccache | noble versions | noble packages |
+| Rust (cargo, rustc), minimal profile | 1.100.1, through rustup-init 1.29.3 | static.rust-lang.org, SHA-256 checked (T09 tokenizer shim) |
 
 No CUDA or ROCm. GPU compile checks use the official NVIDIA CUDA devel and ROCm dev images
 ([building.md](../docs/developer-guide/building.md#6-gpu-backends-compile-only)).

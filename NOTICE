@@ -38,9 +38,23 @@ not stored in this repository.
       MIT
       https://github.com/yhirose/cpp-httplib
 
+Rust crates of the tokenizer shim (src/tokenizer/shim, pinned by its
+Cargo.lock, linked statically into ULIE):
+
+  - Hugging Face tokenizers 0.23.2
+      Authors (Cargo.toml): Anthony MOI, Nicolas Patry; Hugging Face
+      Apache-2.0
+      https://github.com/huggingface/tokenizers
+  - minijinja 3.1.0 and minijinja-contrib 3.1.0 (pending RFC-0001)
+      Author (Cargo.toml): Armin Ronacher
+      Apache-2.0
+      https://github.com/mitsuhiko/minijinja
+  - Their dependencies (serde, serde_json, regex, fancy-regex, rayon,
+    indexmap and others) each offer MIT or Apache-2.0; unicode-ident
+    adds Unicode-3.0. See `cargo tree` in src/tokenizer/shim.
+
 Planned (to be confirmed when added):
   - spdlog / fmt           MIT
-  - Hugging Face tokenizers (Rust, via C shim)  Apache-2.0
 
 Design credits: ideas from vLLM (paged attention, token-budget scheduler),
 llama.cpp and other open projects are credited in docs/research/.

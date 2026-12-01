@@ -30,6 +30,8 @@ include(UlieTargets)
 include(UlieFuzzing)
 # Pinned third-party libraries (T02). GoogleTest only when ULIE_BUILD_TESTS is ON.
 include(UlieDependencies)
+# The Rust tokenizer shim (T09, ADR-0006): needs cargo at build time only.
+include(UlieTokShim)
 
 # GPU languages are enabled only on request, so a CPU build never needs a GPU toolchain.
 if(ULIE_BACKEND_CUDA OR ULIE_BACKEND_HIP)
@@ -45,6 +47,7 @@ endif()
 add_subdirectory(src/core)
 add_subdirectory(src/loader)
 add_subdirectory(src/models)
+add_subdirectory(src/tokenizer)
 if(ULIE_BACKEND_CUDA)
   add_subdirectory(src/backends/cuda)
 endif()
