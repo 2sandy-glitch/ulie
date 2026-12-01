@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+// config_loader.cpp: load_model_config, which reads config.json and generation_config.json.
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+#include "mapped_file.h"
+#include "ulie/loader.h"
+#include "ulie/model_config.h"
+#include "ulie/status.h"
+
+namespace ulie::models {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr uintmax_t kMaxJsonFileBytes = uintmax_t{1} << 20;
+
+// The file's text, with its size checked before reading. Errors start with the path.
+Result<std::string> read_small_file(const fs::path& path) {
+    std::error_code ec;
+    const uintmax_t size = fs::file_size(path, ec);
+    if (ec) {
+        return Status::not_found(path.string() + ": cannot read: " + ec.message());
+    }
+    if (size > kMaxJsonFileBytes) {
+        return Status::parse_error(path.string() + ": file is " + std::to_string(size) +
+                                   " bytes, over the " + std::to_string(kMaxJsonFileBytes) +
+                                   "-byte limit");
+    }
+    ULIE_ASSIGN_OR_RETURN(const loader::detail::MappedFile file,
+                          loader::detail::MappedFile::open(path, loader::MapMode::kRead));
+    const auto bytes = file.bytes();
+    return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+}
+
+Status with_path(const fs::path& path, const Status& status) {
+    return {status.code(), path.string() + ": " + std::string(status.message())};
+}
+
+}  // namespace
+
+Result<ModelConfig> load_model_config(const fs::path& dir) {
+    const fs::path config_path = dir / "config.json";
+    std::error_code ec;
+    if (!fs::is_regular_file(config_path, ec)) {
+        return Status::not_found(config_path.string() +
+                                 ": not found; a model folder needs config.json");
+    }
+    ULIE_ASSIGN_OR_RETURN(const std::string config_text, read_small_file(config_path));
+    Result<ModelConfig> config = parse_model_config(config_text);
+    if (!config.ok()) {
+        return with_path(config_path, config.status());
+    }
+
+    const fs::path generation_path = dir / "generation_config.json";
+    if (fs::is_regular_file(generation_path, ec)) {
+        ULIE_ASSIGN_OR_RETURN(const std::string text, read_small_file(generation_path));
+        Result<GenerationDefaults> generation = parse_generation_config(text);
+        if (!generation.ok()) {
+            return with_path(generation_path, generation.status());
+        }
+        config->generation = std::move(generation).value();
+    }
+    return config;
+}
+
+}  // namespace ulie::models
