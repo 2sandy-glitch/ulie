@@ -31,6 +31,27 @@ ulie_add_gtest(ulie_core_tests
 # checked_math.h is private to src/core; its unit test reaches it directly.
 target_include_directories(ulie_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/core")
 
+ulie_add_gtest(ulie_loader_tests
+  SOURCES
+    unit/loader/safetensors_parser_test.cpp
+    unit/loader/weight_source_test.cpp
+    unit/loader/integrity_test.cpp
+  LINK ulie::loader
+  LABELS unit)
+# The parser, SHA-256 and test helpers are private to src/loader; the tests reach them directly.
+target_include_directories(ulie_loader_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/loader"
+                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
+target_compile_definitions(ulie_loader_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+
+# Loads the real Qwen3-0.6B from the Hugging Face cache or ULIE_TEST_MODEL_DIR; skipped with
+# download instructions when the model is not on the machine.
+ulie_add_gtest(ulie_loader_integration_tests
+  SOURCES integration/loader/qwen3_load_test.cpp
+  LINK ulie::loader
+  LABELS integration)
+target_compile_definitions(ulie_loader_integration_tests
+  PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib
