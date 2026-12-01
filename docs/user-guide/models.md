@@ -24,7 +24,7 @@ models (GPTQ, AWQ, GGUF Q4_K) arrive in v0.3. Larger MoE models can keep some ex
 | Format | Version | Notes |
 |---|---|---|
 | Hugging Face safetensors (single file or sharded with index) | v0.1 | Memory-mapped. Every tensor name, shape and dtype is checked; unknown or missing tensors are errors |
-| `config.json`, `generation_config.json` | v0.1 | Normalised into one internal config |
+| `config.json`, `generation_config.json` | v0.1 | Normalised into one internal config. Settings ULIE has not built yet (sliding window, RoPE types other than `default` and `llama3`, activations other than SiLU, quantization) stop loading with a message naming the key. Sampling settings in `generation_config.json` are read but never applied by themselves |
 | `tokenizer.json`, chat template from `tokenizer_config.json` | v0.1 | Through the Hugging Face tokenizers library (Rust C shim) |
 | Pre-quantized INT4 checkpoints (GPTQ, AWQ) | v0.3 | Weight-only INT4 |
 | GGUF | v0.3 | Tensor types F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K |

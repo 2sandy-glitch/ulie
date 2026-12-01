@@ -36,6 +36,12 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   cap, checked arithmetic, no holes or overlaps, dtype allow-list, no duplicate keys); pickle
   checkpoints refused; own SHA-256 with `verify_file` and a pinned-revision manifest for
   Qwen3-0.6B; libFuzzer target behind the new `ULIE_BUILD_FUZZERS` option.
+- Config normaliser and architecture registry, task T08 (2026-12-01): `ulie::models::ModelConfig`
+  from `config.json` (strict, 1 MiB cap) for Qwen3, Qwen2/2.5 (QKV bias) and Llama 3 (`llama3`
+  RoPE scaling); `generation_config.json` recorded but never applied; unknown architectures,
+  Mistral (v0.2), sliding window, non-SiLU activations, unbuilt RoPE types and quantized
+  checkpoints refused naming the key; weight-name map and `validate_weights`, which lists every
+  missing, mis-shaped, wrong-dtype or unexpected tensor.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
