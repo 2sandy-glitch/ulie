@@ -1,6 +1,6 @@
 # Status
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 Where each module stands. Updated at the end of every development day (2026-11-30 to 2026-12-17), then daily during buffer and testing. Tasks: [tasks.md](tasks.md). Dates and tracks: [timeline.md](timeline.md). Scope and gates: [scope.md](scope.md).
 
@@ -15,8 +15,8 @@ Where each module stands. Updated at the end of every development day (2026-11-3
 | loader | [modules/loader.md](../design/modules/loader.md) | T07, T41-T44, T46 | not started | 2026-11-30 | |
 | models | [modules/models.md](../design/modules/models.md) | T08, T11, ST6, T39, T49, T61, T63 | not started | 2026-11-30 | |
 | tokenizer | [modules/tokenizer.md](../design/modules/tokenizer.md) | T09, T66 | not started | 2026-11-30 | |
-| ops-registry | [modules/ops-registry.md](../design/modules/ops-registry.md) | T19, T27, T48, T53 | not started | 2026-11-30 | |
-| backend-cpu | [modules/backend-cpu.md](../design/modules/backend-cpu.md) | T10, T14, T37, T42, T43, T47 | not started | 2026-11-30 | |
+| ops-registry | [modules/ops-registry.md](../design/modules/ops-registry.md) | T10, T19, T27, T48, T53 | in progress (branch feat/T10-cpu-kernels) | 2026-12-01 | T10 part: `OpKind`, `SimdLevel`, fallback chain walk `select_impl` with skip/choice log lines; full `OpsRegistry` with `DeviceCaps` is T19. Not committed |
+| backend-cpu | [modules/backend-cpu.md](../design/modules/backend-cpu.md) | T10, T14, T37, T42, T43, T47 | in progress (branch feat/T10-cpu-kernels) | 2026-12-01 | T10: CPU feature detection, scalar references for embedding, RMSNorm, RoPE (+ Llama 3 inv_freq), SiLU-mul, add, softmax, dot/axpy, argmax, BF16/FP16 convert; AVX2, AVX-512, NEON variants picked at run time and logged; `ULIE_CPU_SIMD` override; OpenBLAS or blocked GEMM; dense causal GQA attention. Done-check passes on the laptop (i5-9500, AVX2: GCC and Clang WERROR, ASan, TSan, BLAS and no-BLAS builds); AVX-512 and NEON compile but have not run on hardware; CI not yet run; not committed |
 | backend-cuda-hip | [modules/backend-cuda-hip.md](../design/modules/backend-cuda-hip.md) | T20, T21, T25, T53, T58, T59 | not started | 2026-11-30 | |
 | kernels | [modules/kernels.md](../design/modules/kernels.md) | T22, T23, T24, T38, T47, T48, T54, T60, T62 | not started | 2026-11-30 | |
 | kv-cache | [modules/kv-cache.md](../design/modules/kv-cache.md) | T12, T31, ST2, ST3, T51, T56 | not started | 2026-11-30 | |

@@ -1,6 +1,6 @@
 # Building ULIE
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 How to build ULIE from source on Linux, macOS and Windows. This page describes the build as it
 is after tasks T01 and T02 ([plan/tasks.md](../plan/tasks.md)): CMake presets, a Makefile, a
@@ -94,12 +94,37 @@ ctest --preset cpu-debug
 | `ULIE_BUILD_TESTS` | ON | Build the tests run by `ctest` |
 | `ULIE_WERROR` | OFF (ON in CI) | Treat compiler warnings as errors |
 | `ULIE_SANITIZE` | empty | Sanitizer list: `address;undefined` (set by `cpu-asan`) or `thread` (set by `cpu-tsan`). GCC and Clang only |
+| `ULIE_USE_BLAS` | ON | Use a BLAS library for the CPU GEMM when one is found (T10). Not found, or OFF: the built-in blocked C++ GEMM is used. Never a configure error |
 
 Set an option on top of a preset:
 
 ```sh
 cmake --preset cpu -DULIE_WERROR=ON
 ```
+
+### 4.1 BLAS for the CPU GEMM (T10)
+
+The CPU GEMM op calls `cblas_sgemm` from a BLAS library when the build finds one, and the plain
+blocked C++ GEMM (`gemm_blocked`) otherwise. Both give the same results within the GEMM test
+tolerance. The configure step prints which one it chose (`ULIE: BLAS for GEMM: ...` or `no BLAS
+with cblas_sgemm found`), and `ulie` logs it at start-up (`"msg":"cpu features"`, field `blas`).
+
+How the build looks: CMake's `FindBLAS` tries OpenBLAS, then Apple Accelerate, then any BLAS it
+can find (`-DBLA_VENDOR=<name>` picks one). A library is used only if it links `cblas_sgemm`; the
+reference netlib `libblas` has no CBLAS functions and is skipped. No BLAS header is needed: ULIE
+declares the one function it calls. ThreadSanitizer builds (`cpu-tsan`) never use BLAS, because
+ThreadSanitizer cannot see how OpenBLAS threads synchronise and reports false races.
+
+| OS | Install | Notes |
+|---|---|---|
+| Ubuntu / Debian | `sudo apt-get install libopenblas-dev` | The runtime package alone (`libopenblas0`) is not enough: CMake needs the `libopenblas.so` link from the `-dev` package. CI and the developer image install it |
+| Fedora | `sudo dnf install openblas-devel` | |
+| Arch | `sudo pacman -S openblas` | |
+| macOS | nothing | Accelerate ships with macOS; `brew install openblas` also works (`-DBLA_VENDOR=OpenBLAS -DCMAKE_PREFIX_PATH=$(brew --prefix openblas)`) |
+| Windows | optional | No BLAS by default; the blocked GEMM is used. With vcpkg: `vcpkg install openblas`, then configure with the vcpkg toolchain file |
+
+Without root, point CMake at an existing `libopenblas.so.0` with a folder that holds a
+`libopenblas.so` symlink: `-DCMAKE_LIBRARY_PATH=<that folder>`.
 
 ## 5. Makefile (Linux and macOS)
 
@@ -264,5 +289,5 @@ make test CMAKE_ARGS="-DFETCHCONTENT_BASE_DIR=$HOME/.cache/ulie-deps -DFETCHCONT
 
 | Topic | Task |
 |---|---|
-| BLAS selection and the Rust tokenizer shim | With the CPU backend and tokenizer tasks |
+| The Rust tokenizer shim | With the tokenizer task |
 | Runtime Docker images (CPU, CUDA, ROCm) | ST5 (v0.2) |

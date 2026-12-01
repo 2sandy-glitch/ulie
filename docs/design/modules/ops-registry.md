@@ -1,6 +1,6 @@
 # Module: ops registry
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T10 first part) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/ops/`. Part of [architecture v2](../README.md), section 4.3.
 
@@ -54,6 +54,25 @@ class OpsRegistry {
 ```
 
 The hot path calls the stored `launch` pointer. It never re-checks caps.
+
+## As built (T10 first part, branch feat/T10-cpu-kernels)
+
+T10 builds the selection walk and its logging; the `OpsRegistry` class with `DeviceCaps`,
+`OpDesc` and per-dtype entries comes with T19.
+
+| Part | Files (`src/ops/`) | Notes |
+|---|---|---|
+| Op names | `op_kind.{h,cpp}` | `OpKind`: `kEmbedding`, `kRmsNorm`, `kRope`, `kSiluMul`, `kAdd`, `kSoftmax`, `kGemm`, `kDot`, `kAxpy`, `kArgmax`; `kAllOpKinds`; `op_kind_name()` |
+| SIMD levels | `simd_level.{h,cpp}` | `SimdLevel` (`kScalar`, `kAvx2`, `kAvx512`, `kNeon`), names, `parse_simd_request()` (`""`/`auto` = none), `SimdSet` (scalar always in it) |
+| Walk | `impl_select.{h,cpp}` | `select_impl(op, chain, ctx)`: chain best first, last entry must need only scalar (`ULIE_CHECK`). Skips entries the CPU cannot run; with a forced level, also skips other wide levels, so the op runs that level or its scalar twin. A forced level the CPU lacks is ignored (`fell_back`) |
+| Logging | same | Debug line per skipped entry (`kernel skipped`: op, variant, reason); one line per choice (`kernel selected`: op, variant, wanted, reason, cpu_features) at info, or warn after a fallback |
+| Tests | `tests/unit/ops/` | Fake CPUs: best variant wins, skip reasons, forced levels, unsupported forced level warns, library entry stays first, missing scalar floor aborts |
+
+Example line (laptop, AVX2 CPU, `ULIE_CPU_SIMD=avx512`):
+
+```json
+{"ts":"...","level":"warn","module":"ops","msg":"kernel selected","op":"rms_norm","variant":"avx2","wanted":"avx512","reason":"requested avx512 is not supported by this CPU; fell back to the best supported variant","cpu_features":"avx,avx2,fma,f16c"}
+```
 
 ## Depends on
 
