@@ -11,6 +11,7 @@
 #include <hip/hip_runtime.h>
 
 #define ULIE_BACKEND_NAME "HIP"
+#define ULIE_VENDOR_NAME "AMD"
 
 // CUDA runtime names used by ULIE GPU sources, mapped to HIP. Add names as code needs them.
 #define cudaError_t hipError_t
@@ -23,6 +24,37 @@
 #define cudaMemcpyDeviceToHost hipMemcpyDeviceToHost
 #define cudaMemcpyHostToDevice hipMemcpyHostToDevice
 #define cudaDeviceSynchronize hipDeviceSynchronize
+// Device layer (T19): discovery, memory, streams, events, versions, error names.
+#define cudaDeviceProp hipDeviceProp_t
+#define cudaGetDeviceCount hipGetDeviceCount
+#define cudaGetDeviceProperties hipGetDeviceProperties
+#define cudaSetDevice hipSetDevice
+#define cudaMemGetInfo hipMemGetInfo
+#define cudaDeviceGetPCIBusId hipDeviceGetPCIBusId
+#define cudaDriverGetVersion hipDriverGetVersion
+#define cudaRuntimeGetVersion hipRuntimeGetVersion
+#define cudaGetErrorName hipGetErrorName
+#define cudaFuncAttributes hipFuncAttributes
+#define cudaFuncGetAttributes hipFuncGetAttributes
+#define cudaStream_t hipStream_t
+#define cudaStreamCreateWithFlags hipStreamCreateWithFlags
+#define cudaStreamNonBlocking hipStreamNonBlocking
+#define cudaStreamDestroy hipStreamDestroy
+#define cudaStreamSynchronize hipStreamSynchronize
+#define cudaEvent_t hipEvent_t
+#define cudaEventCreateWithFlags hipEventCreateWithFlags
+#define cudaEventDisableTiming hipEventDisableTiming
+#define cudaEventDestroy hipEventDestroy
+#define cudaEventRecord hipEventRecord
+#define cudaEventSynchronize hipEventSynchronize
+#define cudaEventQuery hipEventQuery
+#define cudaErrorNotReady hipErrorNotReady
+#define cudaErrorNoDevice hipErrorNoDevice
+#define cudaErrorInsufficientDriver hipErrorInsufficientDriver
+#define cudaErrorMemoryAllocation hipErrorOutOfMemory
+#define cudaErrorIllegalAddress hipErrorIllegalAddress
+#define cudaErrorLaunchFailure hipErrorLaunchFailure
+#define cudaErrorECCUncorrectable hipErrorECCNotCorrectable
 
 // Warp (wavefront) size is a compile-time constant per target, never warpSize at run time.
 // CDNA (gfx9: gfx90a, gfx942) runs wave64; RDNA (gfx10+) runs wave32. The host pass of a HIP
@@ -43,6 +75,7 @@ using lane_mask_t = std::uint64_t;  // ballot masks are 64-bit on HIP, even on w
 #include <cuda_runtime.h>
 
 #define ULIE_BACKEND_NAME "CUDA"
+#define ULIE_VENDOR_NAME "NVIDIA"
 #define ULIE_WARP 32  // every NVIDIA target has 32-lane warps
 
 namespace ulie {
