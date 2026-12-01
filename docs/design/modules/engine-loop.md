@@ -1,6 +1,6 @@
 # Module: engine loop
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T11 reference path; loop is T15) · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/engine/`. Part of [architecture v2](../README.md), sections 5.1-5.3.
 
@@ -71,6 +71,21 @@ class ModelRunner {
 ## Not in v0.1.0
 
 Depth 2 (overlap), CUDA/HIP graphs (v0.2), worker process mode, watchdog.
+
+## As built (T11, 2026-12-01)
+
+Not the engine loop yet: T11 adds the single-sequence reference path the loop must reproduce.
+Library `ulie::engine`, folder `src/engine/`.
+
+| Item | What it does |
+|---|---|
+| `greedy_generate(model, prompt, options, on_step)` (`engine/greedy_generate.h`) | One prefill `forward`, then one `forward` per new token on a `ContiguousKvCache` sized `prompt + max_new_tokens - 1`; `argmax` of the logits each step (first id on ties) |
+| `GreedyOptions` | `max_new_tokens`; `stop_ids` (empty = never stop, the golden mode; `ulie generate` passes the model's `stop_token_ids()` unless `--ignore-eos`); `prefill_trace` for activations |
+| `GreedyStep` callback | Step index, token and the logits it came from; a non-OK `Status` stops generation |
+| `GreedyResult` | Tokens, `stopped`, prefill and decode wall time, decode forward count |
+
+Used by `ulie generate` ([running](../../user-guide/running.md)) and the golden tests. The engine
+thread, channel, state rows and staging ring (D28, D29) are T15.
 
 ## Decisions
 

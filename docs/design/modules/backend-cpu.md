@@ -67,6 +67,16 @@ Deviations from the sketch above:
   AVX-512 and NEON compile (NEON checked with `clang --target=aarch64-linux-gnu -fsyntax-only`)
   but have not run on hardware yet; their tests skip on this laptop.
 
+### Changed by T11 (2026-12-01)
+
+The forward-pass goldens showed two numeric differences; both were fixed here, not by loosening a
+tolerance.
+
+| Kernel | Before | After | Why |
+|---|---|---|---|
+| `rope_inv_freq` | Double, rounded once | Float32 in Hugging Face's order (float exponent, power rounded to float, float `1/x`; Llama 3 scaling in float) | transformers computes `inv_freq` as float32 tensors; the double values differed in the last bit for 24 of Qwen3-0.6B's 64 frequencies. Now bit-exact except one value where torch's vector `pow` is itself 1 ulp off (test `RopeInvFreq.BitExactWithHuggingFaceFloat32`) |
+| `gemm_blocked` | Float running sum, alpha folded into A | Double accumulator per 64 x 512 block of C, C rounded once (`beta * C + alpha * sum`); loop order jc, ic, pc | A float sum over k = 3072 (no FMA in the base ISA) put Qwen3-0.6B's layer outputs 2.5x over the proposed tolerance (emoji prompt, last layer); with double sums the worst is 0.51 of the limit and all goldens pass. B panels are now packed once per 64-row block of A (slower for large m; it is the no-BLAS fallback) |
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md), [kernels](kernels.md) (CPU kernels), a BLAS

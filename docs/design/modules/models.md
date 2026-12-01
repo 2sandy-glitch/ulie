@@ -1,6 +1,6 @@
 # Module: models
 
-**Owner:** Santhosh · **Status:** in progress (T08) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T08, T11) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/models/`. Part of [architecture v2](../README.md).
 
@@ -159,6 +159,59 @@ include path (as the loader reaches `checked_math.h`).
 | `arch_registry_test.cpp` | Each entry, Mistral planned v0.2, unknown names listed |
 | `weight_validator_test.cpp` | Map shapes and switches; synthetic safetensors with missing, mis-shaped, wrong-dtype and unexpected tensors all reported at once |
 | `tests/integration/models/real_model_config_test.cpp` | `load_model_config` + `validate_weights` on Qwen3-0.6B and the three tiny models from the HF cache (skipped with a download hint when absent) |
+
+## As built (T11, 2026-12-01)
+
+Branch `feat/T11-cpu-forward` (merges T08, T09, T10). Library `ulie::models_cpu`, namespace
+`ulie::models::cpu`, folder `src/models/cpu/`. A clean FP32 reference path on the CPU: no paged KV
+(T12, T14), no scheduler (T13), greedy only (sampler T16). Headers are internal
+(`"models/cpu/<name>.h"`), like the CPU backend's; no new public header.
+
+| File | Job |
+|---|---|
+| `aligned_floats.{h,cpp}` | `AlignedFloats`: owned, zero-filled, 64-byte aligned float array (size rounded to whole cache lines) |
+| `weight_store.{h,cpp}` | `WeightStore::load(cfg, source)`: `validate_weights`, then every tensor the forward reads is widened to FP32 once (F32 copied, BF16/F16 exact); unaligned safetensors data is copied in 16K-element chunks. Tied models use the embedding as `lm_head` (a stored `lm_head.weight` is not loaded). `LlamaWeights` / `LayerWeights`: plain pointers per layer, `nullptr` for absent bias / QK-norm |
+| `contiguous_kv_cache.{h,cpp}` | `ContiguousKvCache`: per layer K and V `[capacity, kv_heads, head_dim]`; `write(layer, pos, k, v, n)`, `advance(n)`, `keys(layer)`, `values(layer)`; capacity errors are `kOutOfRange` |
+| `linear.{h,cpp}` | `linear()`: `y = x W^T (+ b)` on the table's GEMM (`trans_b`); with a bias, y is pre-filled and beta = 1 (torch `addmm` order) |
+| `decoder_layer.{h,cpp}` | `decoder_layer_forward()`: RMSNorm, q/k/v (+ bias), per-head QK RMSNorm (Qwen3), RoPE on q and k, write K/V to the cache, `attention_causal` over past + new, o_proj (+ bias), residual add, RMSNorm, SwiGLU MLP, residual add. `LayerWorkspace` holds the scratch rows |
+| `llama_cpu_model.{h,cpp}` | `LlamaCpuModel::load(dir, logger[, kernels])` (config + safetensors + `WeightStore`, logs `model loaded` with `weights_bytes` and `load_ms`), `from_parts`, `new_cache(capacity)`, `forward(ids, cache, logits, trace)`: embedding, layers, final norm on every row, LM head on the last row only. `TraceFn` sees the embedding, each layer output and the final norm (the golden hooks) |
+
+Numerics that follow Hugging Face transformers 5.24 (eager attention, float32):
+
+| Item | ULIE |
+|---|---|
+| RoPE `inv_freq` | Float32 in HF's order (`rope_inv_freq`, changed in T11; was double): bit-exact with transformers except where torch's vector `pow` is itself 1 ulp off (1 of 64 values for Qwen3-0.6B). Llama 3 scaling also in float32 |
+| RoPE angle, cos, sin | `pos * inv_freq` as a float product; cos and sin in double, rounded once (torch's float cos differs by 1 ulp on ~6% of angles; within tolerance) |
+| `rms_norm_eps`, attention scale | Rounded to float (`head_dim ** -0.5`), as torch applies python scalars to float32 tensors |
+| Greedy | `argmax`: first index on ties, as `torch.argmax` |
+
+Memory (laptop, measured): Qwen3-0.6B holds 2,384,199,680 bytes (2.38 GB) of FP32 weights;
+loading takes 2.3 s from a warm page cache. The KV cache of one sequence is
+`layers x 2 x tokens x kv_heads x head_dim x 4` bytes (Qwen3-0.6B: 112 KiB per token).
+
+Golden results (laptop i5-9500, GCC 15 Release, 2026-12-01; tolerance proposal `rtol 1e-5,
+atol 1e-6` against the tensor's own max|golden|). Greedy ids are exact for all 4 models x 8 prompts.
+Worst error over the 8 prompts, and the share of the limit it uses:
+
+| Model | GEMM | Top-20 logits | Full logits | Layer outputs | Final norm |
+|---|---|---|---|---|---|
+| Qwen3-0.6B | OpenBLAS 0.3.32 | 7.6e-5 (0.22) | 6.4e-5 (0.20) | 6.4e-3 (0.43, cjk layer 27) | 1.1e-4 (0.22) |
+| Qwen3-0.6B | blocked (double sums) | 2.1e-5 (0.08) | 5.2e-5 (0.15) | 6.8e-3 (0.51, emoji layer 27) | 1.2e-4 (0.36) |
+| tiny Qwen3 | OpenBLAS | 2.2e-8 (0.02) | 1.7e-8 (0.01) | 3.7e-6 (0.13) | 1.2e-5 (0.45) |
+| tiny Qwen2.5 | OpenBLAS | 2.8e-8 (0.02) | 1.0e-8 (0.01) | 1.4e-6 (0.05) | 3.1e-6 (0.12) |
+| tiny Llama 3.2 | OpenBLAS | 1.9e-8 (0.01) | 1.6e-8 (0.01) | 1.3e-6 (0.05) | 1.6e-6 (0.06) |
+
+The embedding is bit-exact everywhere. The tightest check is Qwen3-0.6B's last layer: the
+residual stream carries an outlier channel near 6568 from layer 2 to 26, which sets the absolute
+error, and at layer 27 the tensor's max falls to about 1330, so the scaled limit shrinks five times.
+`ULIE_GOLDEN_VERBOSE=1` prints every layer's error; `ULIE_GOLDEN_GEMM=blocked` runs the built-in
+GEMM even when BLAS is linked.
+
+Tests: `tests/unit/models_cpu/` (weight store conversion and alignment, tied embeddings, refusal;
+KV cache writes and capacity; one decoder layer vs a naive double loop with and without bias and
+QK-norm, prefill vs token-by-token; greedy on a tiny random checkpoint: KV-cache decode equals full
+recompute, stop ids, trace points, errors) and `tests/integration/models/golden_forward_test.cpp`
+(label `golden`).
 
 ## Decisions
 

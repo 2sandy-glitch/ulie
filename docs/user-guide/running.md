@@ -1,6 +1,6 @@
 # Running ULIE
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (`ulie generate` built in T11) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 > **Planned for v0.1.0.** Command names and behaviour below are the design. Flags may change until
 > the code lands; [configuration](configuration.md) is the source of truth for keys.
@@ -10,7 +10,7 @@
 | Command | What it does | Loads a model |
 |---|---|---|
 | `ulie serve` | Starts the HTTP server ([API](api.md)) | Yes |
-| `ulie generate` | Generates text for one prompt or a file of prompts, then exits. Used for correctness checks | Yes |
+| `ulie generate` | Generates text for one prompt, then exits (built in T11: CPU, FP32, greedy; a file of prompts is planned). Used for correctness checks | Yes |
 | `ulie doctor` | Reports OS, CPU, GPUs, capabilities and chosen kernels | No |
 | `ulie selftest` | Runs built-in correctness checks against locked golden outputs | Small built-in model or the given one |
 | `ulie bench` | Runs the standard micro-benchmarks and writes a results JSON | Yes |
@@ -18,6 +18,43 @@
 
 `doctor`, `selftest` and `bench` form the portable test kit: see
 [developer-guide/test-kit.md](../developer-guide/test-kit.md).
+
+## 1a. `ulie generate` (built, T11)
+
+Greedy generation for one prompt on the CPU in FP32, then exit. The reference path: one sequence,
+a contiguous KV cache, arg-max sampling (temperature, top-k and top-p come with T16).
+
+```sh
+ulie generate --model ~/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/<sha> \
+    --prompt "The capital of France is" --max-new-tokens 16
+ulie generate --model DIR --chat --prompt "Why is the sky blue?" --max-new-tokens 64
+```
+
+| Flag | Meaning | Default |
+|---|---|---|
+| `--model DIR` | Model folder with `config.json`, `*.safetensors`, `tokenizer.json` (the `model` config key, also `ULIE_MODEL`) | required |
+| `--prompt TEXT` | Prompt text. Without `--chat` it is encoded with the tokenizer's special tokens (Llama 3 adds BOS) | required |
+| `--chat` | Render the prompt as one user message with the model's chat template (`chat_template.jinja` or `tokenizer_config.json`), add the generation prompt | off |
+| `--max-new-tokens N` | Tokens to generate at most (1 .. 1048576); prompt + N must fit `max_position_embeddings` | 128 |
+| `--ignore-eos` | Keep going past the model's end-of-sequence ids (`generation_config.json` list, else `config.json`), as the golden tests do | off |
+| `--cpu-simd` | SIMD level of the CPU kernels (`auto`, `scalar`, `avx2`, `avx512`, `neon`) | auto |
+| `--dtype` | Only `auto` or `f32` today; `f16`/`bf16` exit 3 | auto |
+
+Output: the generated text on stdout, streamed as tokens arrive (a UTF-8 character split across
+tokens is held until it is whole), a newline, then one JSON summary line:
+
+```json
+{"decode_ms":...,"decode_tokens_per_s":...,"dtype":"f32","finish_reason":"length","gemm":"blas","generated_tokens":16,"prefill_ms":...,"prefill_tokens_per_s":...,"prompt_tokens":5}
+```
+
+`finish_reason` is `stop` (an end-of-sequence id, which is generated but not printed as text) or
+`length`. Logs (model loaded with its weight bytes and load time, kernels chosen) go to stderr.
+Exit codes: 0 done, 2 bad flag, 3 unsupported dtype, 4 model, weights or tokenizer cannot be
+loaded, 1 other errors.
+
+Memory: weights are widened to FP32 at load (Qwen3-0.6B: 2.4 GB), plus 112 KiB of KV cache per
+token for Qwen3-0.6B. Speed depends on the BLAS library: build with OpenBLAS
+([building](../developer-guide/building.md)); without it the built-in GEMM is much slower.
 
 ## 2. Start-up sequence (`ulie serve`)
 
@@ -50,7 +87,7 @@ The default drain timeout is decided when the server lands.
 | 1 | Runtime error |
 | 2 | Bad usage or bad setting |
 | 3 | Unsupported platform, device or dtype; also a sub-command not implemented yet in this build (T04 placeholders print `not implemented yet (task Txx)`) |
-| 4 | Model load failure |
+| 4 | Model load failure (`ulie generate` since T11) |
 | 5 | Out of memory at start |
 | 6 | Unrecoverable device error at run time (logged with the device id) |
 | 7 | `selftest` or `bench` ran, but one or more checks failed |

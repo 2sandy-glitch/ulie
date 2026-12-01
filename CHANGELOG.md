@@ -58,6 +58,13 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   argmax and BF16/FP16 conversion; AVX2, AVX-512 and NEON variants chosen at run time from CPUID
   and logged per op, with `ULIE_CPU_SIMD` (`cpu-simd`) to force a level; GEMM through OpenBLAS or
   Accelerate (`ULIE_USE_BLAS`) with a blocked C++ fallback; dense causal grouped-query attention.
+- CPU forward pass and `ulie generate`, task T11 (2026-12-01): FP32 weight store (BF16/F16 widened
+  once at load, tied embeddings), contiguous per-sequence KV cache, Llama-layout decoder layer
+  (q/k/v/o bias, Qwen3 QK-norm, RoPE with Llama 3 scaling, causal GQA, SwiGLU) on the CPU kernel
+  table, greedy generation with a per-layer trace hook, `ulie generate` (`--prompt`, `--chat`,
+  `--max-new-tokens`, `--ignore-eos`; streamed text plus a JSON speed summary; exit 4 on model load
+  failure); golden tests for Qwen3-0.6B and tiny Qwen3, Qwen2.5, Llama 3.2. RoPE `inv_freq` now in
+  float32 as transformers computes it; the built-in blocked GEMM accumulates in double.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
