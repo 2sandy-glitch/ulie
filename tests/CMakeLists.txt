@@ -114,11 +114,15 @@ target_compile_definitions(ulie_tokenizer_golden_tests PRIVATE
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden"
   ULIE_GOLDEN_MODELS_JSON="${PROJECT_SOURCE_DIR}/tools/golden/models.json")
 
-# Ops registry pieces (T10): SIMD levels, op names, the fallback chain walk.
+# Ops registry and device layer (T10, T19): SIMD levels, op names, the fallback chain walk, GPU
+# arch tables, fake devices, the device registry, ULIE_FORCE_IMPL and the dtype check at load.
 ulie_add_gtest(ulie_ops_tests
   SOURCES
     unit/ops/simd_level_test.cpp
     unit/ops/impl_select_test.cpp
+    unit/ops/gpu_arch_caps_test.cpp
+    unit/ops/ops_registry_test.cpp
+    unit/ops/device_registry_test.cpp
   LINK ulie::ops nlohmann_json::nlohmann_json
   LABELS unit)
 
@@ -131,8 +135,28 @@ ulie_add_gtest(ulie_backend_cpu_tests
     unit/backend_cpu/gemm_test.cpp
     unit/backend_cpu/attention_test.cpp
     unit/backend_cpu/dispatch_test.cpp
+    unit/backend_cpu/cpu_device_test.cpp
   LINK ulie::backend_cpu nlohmann_json::nlohmann_json
   LABELS unit)
+# The device-layer test helpers (FakeDevice, CapturedLog) live with the ops tests.
+target_include_directories(ulie_backend_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
+
+# GPU device layer (T19), only in CUDA or HIP builds: the real probe runs on any machine; with no
+# driver or no GPU it reports zero devices and a note, never a crash.
+if(ULIE_BACKEND_CUDA)
+  ulie_add_gtest(ulie_backend_gpu_tests
+    SOURCES unit/backend_gpu/gpu_probe_test.cpp
+    LINK ulie::backend_cuda ulie::backend_cpu nlohmann_json::nlohmann_json
+    LABELS unit)
+elseif(ULIE_BACKEND_HIP)
+  ulie_add_gtest(ulie_backend_gpu_tests
+    SOURCES unit/backend_gpu/gpu_probe_test.cpp
+    LINK ulie::backend_hip ulie::backend_cpu nlohmann_json::nlohmann_json
+    LABELS unit)
+endif()
+if(TARGET ulie_backend_gpu_tests)
+  target_include_directories(ulie_backend_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
+endif()
 
 # Paged KV bookkeeping (T12): block pool, block tables with copy-on-write, versioned block hash
 # with locked vectors, staged diffs, CSR export, and a seeded random-operation property test with
@@ -147,6 +171,12 @@ ulie_add_gtest(ulie_kv_cache_tests
     unit/kv_cache/kv_manager_test.cpp
     unit/kv_cache/kv_property_test.cpp
   LINK ulie::kv_cache
+  LABELS unit)
+
+# ulie doctor through run_cli (T19): the --json output parses and holds the documented sections.
+ulie_add_gtest(ulie_app_tests
+  SOURCES unit/app/doctor_test.cpp
+  LINK ulie_cli nlohmann_json::nlohmann_json
   LABELS unit)
 
 ulie_add_gtest(ulie_third_party_smoke_test
@@ -190,10 +220,21 @@ ulie_smoke_test(print_config_precedence EXIT 0 JSON
   OUTPUT "\"host\": {[^}]*\"0\\.0\\.0\\.0\",[^}]*\"file\".*\"port\": {[^}]*9002,[^}]*\"flag\".*\"max-num-seqs\": {[^}]*5,[^}]*\"env\""
   ENV ULIE_PORT=9001 ULIE_MAX_NUM_SEQS=5
   ARGS serve --config "${CMAKE_CURRENT_SOURCE_DIR}/smoke/ulie.toml" --port 9002 --print-config)
-foreach(command IN ITEMS serve doctor selftest bench)
+foreach(command IN ITEMS serve selftest bench)
   ulie_smoke_test(placeholder_${command} EXIT 3 OUTPUT "not implemented yet \\(task T[0-9]+\\)"
     ARGS ${command})
 endforeach()
+
+# ulie doctor (T19): text and JSON on any machine (CPU always usable, so exit 0); a forced kernel
+# shows up in the report; a malformed force-impl is a usage error.
+ulie_smoke_test(doctor_text EXIT 0 OUTPUT "Device cpu: usable.*kernels.*gemm" ARGS doctor)
+ulie_smoke_test(doctor_json EXIT 0 JSON OUTPUT "\"devices\".*\"verdict\"" ARGS doctor --json)
+ulie_smoke_test(doctor_forced_impl EXIT 0 JSON OUTPUT "\"impl\": \"blocked\"" ENV
+  ULIE_FORCE_IMPL=gemm:blocked ARGS doctor --json)
+ulie_smoke_test(doctor_bad_force_impl EXIT 2 OUTPUT "unknown op \"matmul\"" ARGS
+  --force-impl matmul:x doctor)
+ulie_smoke_test(doctor_unsupported_dtype EXIT 3 OUTPUT "dtype bf16 is not supported on cpu" ARGS
+  --dtype bf16 doctor)
 
 # ulie generate (T11): usage errors exit 2 before any model is read; a missing folder exits 4.
 ulie_smoke_test(generate_needs_model EXIT 2 OUTPUT "--model DIR is required" ARGS

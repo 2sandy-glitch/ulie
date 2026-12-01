@@ -44,6 +44,7 @@ struct Config {
     std::string model;           // model folder; empty: not set
     std::optional<DType> dtype;  // nullopt: "auto"
     std::string cpu_simd;        // "auto", "scalar", "avx2", "avx512" or "neon" (ULIE_CPU_SIMD)
+    std::string force_impl;  // "op:impl[,op:impl]" (ULIE_FORCE_IMPL); checked by the ops registry
     int64_t max_num_seqs = 0;
     int64_t max_num_batched_tokens = 0;
     std::string api_key_file;  // path only; the file is never read or printed here

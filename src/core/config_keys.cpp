@@ -49,7 +49,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 10> kKeys{{
+constexpr std::array<ConfigKeySpec, 11> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -133,6 +133,17 @@ constexpr std::array<ConfigKeySpec, 10> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return c.cpu_simd; }},
+    {.name = "force-impl",
+     .env = "ULIE_FORCE_IMPL",
+     .type = ConfigValueType::kString,
+     .default_value = "",
+     .help = "Force kernels per op for tests and A/B runs: op:impl[,op:impl] (e.g. gemm:blocked); "
+             "one the device cannot run falls back with a warning",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.force_impl = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.force_impl; }},
     {.name = "max-num-seqs",
      .env = "ULIE_MAX_NUM_SEQS",
      .type = ConfigValueType::kInt,

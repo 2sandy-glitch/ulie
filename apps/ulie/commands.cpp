@@ -16,7 +16,10 @@ constexpr std::array<Command, 5> kCommands{{
      .help = "Generate text for a prompt on the CPU (greedy), then exit",
      .task = "T11",
      .built = true},
-    {.name = "doctor", .help = "Report OS, CPU, GPUs and chosen kernels", .task = "T28"},
+    {.name = "doctor",
+     .help = "Report OS, CPU, GPUs, their capabilities and the kernel each op would use",
+     .task = "T19",
+     .built = true},
     {.name = "selftest", .help = "Run built-in correctness checks", .task = "T28"},
     {.name = "bench", .help = "Run the standard benchmarks", .task = "T29"},
 }};

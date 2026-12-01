@@ -15,6 +15,7 @@
 #include <CLI/CLI.hpp>
 
 #include "commands.h"
+#include "doctor_command.h"
 #include "generate_command.h"
 #include "ulie/config.h"
 #include "ulie/config_keys.h"
@@ -77,6 +78,7 @@ struct Parsed {
     std::vector<std::string> values;  // one per config key, valid where the option count > 0
     std::vector<CLI::Option*> options;
     GenerateArgs generate;
+    DoctorArgs doctor;
 };
 
 // The flags of `ulie generate`.
@@ -122,6 +124,9 @@ std::unique_ptr<CLI::App> make_app(Parsed& parsed) {
         CLI::App* sub = app->add_subcommand(std::string(command.name), std::string(command.help));
         if (command.name == "generate") {
             add_generate_flags(*sub, parsed.generate);
+        }
+        if (command.name == "doctor") {
+            sub->add_flag("--json", parsed.doctor.json, "Print one JSON object instead of text");
         }
     }
     return app;
@@ -200,6 +205,9 @@ int run(std::span<const std::string> args, const EnvVars& env, std::ostream& out
     }
     if (chosen.front()->get_name() == "generate") {
         return run_generate(*config, parsed.generate, out, err);
+    }
+    if (chosen.front()->get_name() == "doctor") {
+        return run_doctor(*config, parsed.doctor, out, err);
     }
     for (const Command& command : commands()) {
         if (chosen.front()->get_name() == command.name && !command.built) {
