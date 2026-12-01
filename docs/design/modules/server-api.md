@@ -1,6 +1,6 @@
 # Module: server and API
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T17 built on the T11 CPU path) · **Last updated:** 2026-12-02 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/server/`. Part of [architecture v2](../README.md), section 6. User-facing endpoint
 docs: [user-guide/api.md](../../user-guide/api.md).
@@ -73,6 +73,46 @@ void write_sse_chunk(SseWriter&, const ChatChunk&);
 
 Logprobs and `n` > 1 (v0.2), tools, structured outputs, reasoning split, Anthropic Messages,
 Responses API, TLS (put a reverse proxy in front).
+
+## As built (T17, 2026-12-02)
+
+Library `ulie::server` (`src/server/`), used by `ulie serve` (`apps/ulie/serve_command.cpp`).
+One job per file:
+
+| File | What it does |
+|---|---|
+| `engine_channel.h/.cpp` | The narrow engine interface (FR-A04): `submit(EngineRequest) -> RequestStream`, `cancel(id)`, `state()`, `stats()`, `begin_drain()`, `shutdown(timeout)`. `EngineEvent` = new token ids, `finish` (`stop`, `length`, `abort`, `error`), error status, completion count |
+| `serial_engine.h/.cpp` | `SerialEngine`: one engine thread, a bounded wait queue (`max-queue`; full = `kResourceExhausted`), cancel of a queued or the running request, drain and shutdown with a timeout. Runs a `SequenceRunner` |
+| `cpu_greedy_runner.h/.cpp` | `SequenceRunner` over `engine::greedy_generate` (T11). Greedy only; logs once that sampling settings are not applied |
+| `fake_runner.h/.cpp` | Deterministic fake runner (tests and `--fake-engine` only): bytes of a fixed reply, delay, EOS-after, fail-after, pause/resume |
+| `text_codec.h`, `hf_text_codec.*`, `byte_codec.*` | What the API needs from a tokenizer: `encode_prompt`, `encode_chat` (template + encode, `enable_thinking`), a streaming decoder, `vocab_size`. HF = the model's tokenizer and `ChatTemplate`; byte = one id per byte for the fake engine |
+| `request_types.h`, `request_parser.cpp` | Strict parsing of chat and completion JSON into structs; every field type- and range-checked; deny-list; unknown fields collected by name; token limits and context check; JSON depth pre-check (64) |
+| `api_error.h/.cpp` | `ApiError` and the OpenAI envelope; the status table |
+| `openai_json.h/.cpp` | Response objects, stream chunks, usage chunk, SSE framing (`data:`, `[DONE]`, `: keep-alive`); JSON dumped with invalid UTF-8 replaced |
+| `stop_matcher.h/.cpp` | Stop strings across token boundaries with hold-back of possible prefixes |
+| `auth.h/.cpp` | `constant_time_equal`; `ApiKeys` from `ULIE_API_KEY` and the key file; Bearer check against every key without early exit |
+| `http_server.h`, `httplib_server.cpp` | ULIE's `HttpServer` interface; the cpp-httplib implementation is the only file that includes `httplib.h`. Every method and path goes to one handler; library-made errors (413, bad framing) get the JSON envelope |
+| `api_server.h/.cpp` | Route table with an auth class per route (FR-A12), auth, 404/405, `/health`, `/ready`, `/v1/models`, `/v1/models/{id}`, minimal `/metrics`, request ids |
+| `generation.cpp` | Chat and completions: parse, render/tokenize, limits, admission (503 + `Retry-After`), then a plain JSON answer or an SSE stream; disconnect cancels; mid-stream failure = error event |
+
+Behaviour notes:
+
+| Topic | As built |
+|---|---|
+| Detokenize | In the server (per request `TokenDecoder` + `StopMatcher`); engine events carry token ids only, so T15 does not need the tokenizer |
+| Disconnect | Stream: a failed write or `is_writable() == false` at each 250 ms poll cancels. Plain: `is_connection_closed()` at each poll |
+| Keep-alive | `: keep-alive` after 15 s without a write |
+| Request id | `X-Request-Id` on every response; equals the response `id`; a valid client id is reused |
+| `Retry-After` | `max(1, waiting requests)` seconds |
+| Drain | SIGINT/SIGTERM: `/ready` 503, new requests 503 `draining`, admitted requests run up to `drain-timeout-s`, the rest are cancelled, the HTTP server stops, exit 0 |
+| Not yet | Sampling (T16), batching (T15), request deadline (504), connection limits, per-request finish log fields of T18, `/metrics` beyond two gauges (T18), fuzz target for request JSON |
+
+Tests: `tests/unit/server/` (parser per field and limit, envelope, SSE framing, stop strings,
+UTF-8 hold-back, constant-time compare, key loading, serial engine, and the whole API through real
+HTTP on an ephemeral port with the fake engine: auth route table, 404/405/413, queue full 503,
+keep-alive, mid-stream error, disconnect cancel, drain); smoke tests for `ulie serve` usage errors;
+`sdk.openai_fake` and `sdk.openai_tiny_qwen3` (ctest label `sdk`) run the pinned `openai` SDK
+(`tools/sdk-test/`) against `ulie serve`.
 
 ## Decisions
 

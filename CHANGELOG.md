@@ -70,6 +70,15 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   hash (SipHash-2-4, D30) with token compare on hit, staged block-table diffs (D28), CSR int32 page
   table export, scheduler-facing `KvManager` (FR-S11); invariant-checked property test and a
   libFuzzer target.
+- OpenAI-compatible server, task T17 (2026-12-02): `ulie::server` and `ulie serve` with
+  `/v1/chat/completions` and `/v1/completions` (plain and SSE with usage chunk and keep-alive),
+  `/v1/models`, `/health`, `/ready` and a minimal `/metrics`; strict request validation with
+  OpenAI-style errors; bearer API keys (`ULIE_API_KEY`, `--api-key-file`, constant-time compare,
+  every route but health and ready); input limits and a bounded queue (503 + `Retry-After`) as
+  config keys; disconnect cancels; drain on SIGINT/SIGTERM. Runs the single-sequence CPU path
+  (greedy, one request at a time) behind a narrow `EngineChannel` until T15/T16. A pinned
+  `openai` SDK test (`tools/sdk-test/`, ctest label `sdk`). The `api-key` config key is
+  environment-only; `port` 0 picks a free port.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
