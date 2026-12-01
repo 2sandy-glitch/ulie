@@ -26,7 +26,7 @@ Where each module stands. Updated at the end of every development day (2026-11-3
 | server-api | [modules/server-api.md](../design/modules/server-api.md) | T17, T33, ST3, ST4, T40, T65-T68 | not started | 2026-11-30 | |
 | observability | [modules/observability.md](../design/modules/observability.md) | T18 | not started | 2026-11-30 | |
 | test-kit | [modules/test-kit.md](../design/modules/test-kit.md) | T28, T29, T50 | not started | 2026-11-30 | |
-| Tests (golden, twin, fuzz, invariance) | [developer-guide/testing.md](../developer-guide/testing.md) | T06, T32, T33 | not started | 2026-11-30 | |
+| Tests (golden, twin, fuzz, invariance) | [developer-guide/testing.md](../developer-guide/testing.md) | T06, T32, T33 | in progress (branch feat/T06-golden-tools) | 2026-12-01 | T06: `tools/golden/` script, pinned requirements, model list (Qwen3-0.6B, tiny Qwen3, Qwen2.5, Llama 3.2 at pinned shas), prompt corpus, hash check, `make goldens`; goldens generated on the laptop (14 MB, two runs byte-identical) and left uncommitted for Santhosh to review and lock; tolerance table is a proposal; not committed |
 | User docs | [docs/README.md](../README.md) | T35 | not started | 2026-11-30 | Project base docs written 2026-11-30 |
 | Multi-GPU (layer split, TP=2) | [ADR-0025](../adr/0025-multi-device-process-model.md) | T57-T60 | not started | 2026-11-30 | Runs on Kaggle 2x T4 |
 | RFCs for new third-party code | [rfcs/README.md](../rfcs/README.md) | T45, T52, T57, T64 | not started | 2026-11-30 | Marlin-style INT4, FlashInfer, communicator, grammar engine |

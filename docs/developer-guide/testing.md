@@ -1,6 +1,6 @@
 # Testing
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Most of ULIE's code is written by AI coding agents. Tests are how a human keeps control: they are
 written first, they are locked, and the code must pass them unchanged (D27). This page replaces the
@@ -38,10 +38,31 @@ test strategy parts of [ADR-0021](../adr/0021-testing-and-benchmarking-approach.
 
 ### Golden files
 
-- Made by `tools/` scripts with Hugging Face `transformers` (Python, development only).
-- Each golden records: model id and revision hash, dtype, prompt set, tokens, near-tie steps,
-  tool versions, date.
+- Made by `tools/golden/make_goldens.py` with Hugging Face `transformers` (Python, development
+  only; details in [tools/golden/README.md](../../tools/golden/README.md)).
+- Models (T06): Qwen3-0.6B, plus tiny random-weight Qwen3, Qwen2.5 and Llama 3.2 checkpoints, each
+  pinned to a Hugging Face commit sha in `tools/golden/models.json`.
+- Prompts: `tools/golden/corpus.json` (ASCII, chat template, CJK, Tamil, emoji, whitespace, code,
+  a long paragraph).
+- Settings: CPU, FP32, eager attention, 1 thread, deterministic algorithms, greedy argmax with the
+  KV cache, EOS ignored. Two runs give byte-identical files.
+- Each model folder `tests/golden/<model>/` has one safetensors file per prompt (token ids, greedy
+  ids, top-20 logits per step, full logits for the first 2 steps on some prompts, per-layer
+  activations) and `manifest.json`: repo and revision, dtype, prompts, chat template text,
+  tokens, near-tie steps, tool versions, date, sha256 of every file.
+- `tests/golden/tolerances.json` holds the CPU FP32 tolerance table.
 - Regenerating goldens is a separate PR, reviewed by Santhosh.
+
+How goldens are made, reviewed and locked:
+
+| Step | Who | Command |
+|---|---|---|
+| 1. Make | Anyone (agent or contributor) | `make goldens` (creates `tools/golden/.venv` with uv, downloads the pinned models into the Hugging Face cache, writes `tests/golden/`, runs the hash check) |
+| 2. Check | Anyone | `make goldens-check`; run `make goldens` twice and confirm the files do not change |
+| 3. Review | Santhosh | Read each `manifest.json`: revisions, chat template text, generated text, near-ties; look at sizes |
+| 4. Lock | Santhosh only | `git add tests/golden && ULIE_GOLDEN_OK=1 git commit ...` (the pre-commit hook blocks it without the variable; CI needs the `golden-approved` label) |
+
+Agents leave generated golden files uncommitted for step 3. They never commit them.
 
 ## 3. Where tests run
 

@@ -31,6 +31,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `tests/golden/` without Santhosh's approval, D27), a CI `guards` job and `golden-approved` label,
   a pre-commit hook (`make hooks`), `make guards`, `ctest -L guards` tests; sanitizer runs stop
   at the first report (`halt_on_error=1`, `-fno-sanitize-recover=all`).
+- Golden-file tools, task T06 (2026-12-01): `tools/golden/make_goldens.py` writes Hugging Face
+  reference files (token ids, greedy ids, top-20 and full logits, per-layer activations, near-tie
+  steps) for Qwen3-0.6B and tiny random Qwen3, Qwen2.5 and Llama 3.2 models at pinned revisions;
+  `check_goldens.py` re-verifies the manifest hashes; pinned requirements; `make goldens`,
+  `make goldens-check`. The golden files themselves are committed by Santhosh after review (D27).
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
