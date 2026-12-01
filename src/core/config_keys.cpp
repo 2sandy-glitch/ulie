@@ -27,6 +27,7 @@ namespace {
 constexpr std::array<std::string_view, 5> kLogLevels = {"trace", "debug", "info", "warn", "error"};
 constexpr std::array<std::string_view, 2> kLogFormats = {"json", "text"};
 constexpr std::array<std::string_view, 4> kDTypes = {"auto", "f32", "f16", "bf16"};
+constexpr std::array<std::string_view, 5> kCpuSimd = {"auto", "scalar", "avx2", "avx512", "neon"};
 
 // Parses all of `text` as a decimal integer. from_chars takes a [first, last) range, so the
 // missing null terminator that bugprone-suspicious-stringview-data-usage warns about is fine.
@@ -48,7 +49,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 9> kKeys{{
+constexpr std::array<ConfigKeySpec, 10> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -121,6 +122,17 @@ constexpr std::array<ConfigKeySpec, 9> kKeys{{
          [](const Config& c) {
              return c.dtype ? std::string(dtype_name(*c.dtype)) : std::string("auto");
          }},
+    {.name = "cpu-simd",
+     .env = "ULIE_CPU_SIMD",
+     .type = ConfigValueType::kEnum,
+     .default_value = "auto",
+     .help = "CPU kernel SIMD level; auto picks the best this CPU runs (others are for testing)",
+     .choices = kCpuSimd,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.cpu_simd = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.cpu_simd; }},
     {.name = "max-num-seqs",
      .env = "ULIE_MAX_NUM_SEQS",
      .type = ConfigValueType::kInt,

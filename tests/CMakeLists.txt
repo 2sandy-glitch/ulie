@@ -31,6 +31,26 @@ ulie_add_gtest(ulie_core_tests
 # checked_math.h is private to src/core; its unit test reaches it directly.
 target_include_directories(ulie_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/core")
 
+# Ops registry pieces (T10): SIMD levels, op names, the fallback chain walk.
+ulie_add_gtest(ulie_ops_tests
+  SOURCES
+    unit/ops/simd_level_test.cpp
+    unit/ops/impl_select_test.cpp
+  LINK ulie::ops nlohmann_json::nlohmann_json
+  LABELS unit)
+
+# CPU kernels (T10): every SIMD variant vs its scalar reference, known values, GEMM, attention,
+# feature detection and dispatch.
+ulie_add_gtest(ulie_backend_cpu_tests
+  SOURCES
+    unit/backend_cpu/simd_variants_test.cpp
+    unit/backend_cpu/reference_kernels_test.cpp
+    unit/backend_cpu/gemm_test.cpp
+    unit/backend_cpu/attention_test.cpp
+    unit/backend_cpu/dispatch_test.cpp
+  LINK ulie::backend_cpu nlohmann_json::nlohmann_json
+  LABELS unit)
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib

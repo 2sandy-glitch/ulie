@@ -1,5 +1,5 @@
 # ULIE continuous integration (task T01, decision D36: CI only when it matters).
-# Owner: Santhosh. Last updated: 2026-12-01 (T05 guards job).
+# Owner: Santhosh. Last updated: 2026-12-01 (T05 guards job; T10 OpenBLAS for CPU GEMM).
 #
 # When it runs (never on a plain branch push, never on a schedule):
 #   - Run workflow button (workflow_dispatch): input `full` false = Linux jobs, true = Linux + Windows.
@@ -199,6 +199,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install OpenBLAS (CPU GEMM; without it the blocked C++ GEMM is used)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopenblas-dev
+
       - name: Install pinned CMake and Ninja
         run: |
           python3 -m venv "$RUNNER_TEMP/tools"
@@ -250,6 +255,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Install OpenBLAS (CPU GEMM; ASan checks it; TSan builds skip BLAS)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopenblas-dev
 
       - name: Install pinned CMake and Ninja
         run: |

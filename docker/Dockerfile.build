@@ -10,6 +10,7 @@
 #   - GCC 14 (noble universe package), set as the default gcc/g++/cc/c++
 #   - Clang, clang-format and clang-tidy 21 from apt.llvm.org (same major as the Linux laptop)
 #   - CMake 4.2.3 (official Kitware release, SHA-256 checked), Ninja, git, python3, ccache
+#   - OpenBLAS (libopenblas-dev) for the CPU GEMM (T10)
 #
 # No GPU toolchains here. CUDA and HIP compile checks use the official NVIDIA CUDA devel and
 # ROCm dev images (see docs/developer-guide/building.md).
@@ -44,6 +45,7 @@ RUN apt-get update \
       gcc-${GCC_VERSION} \
       git \
       gnupg \
+      libopenblas-dev \
       ninja-build \
       python3 \
  && rm -rf /var/lib/apt/lists/*
