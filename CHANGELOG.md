@@ -70,6 +70,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   hash (SipHash-2-4, D30) with token compare on hit, staged block-table diffs (D28), CSR int32 page
   table export, scheduler-facing `KvManager` (FR-S11); invariant-checked property test and a
   libFuzzer target.
+- Sampler and stop rules, task T16 (2026-12-01): `ulie::sampler` with an own Philox4x32-10
+  (checked against the Random123 vectors) keyed by seed, stream and position (D29); validated
+  `SamplingParams`; greedy, temperature, top-k, top-p and min-p in one documented order on FP32
+  logits; stop ids, EOS, `max_tokens` and stop strings with hold-back; `ulie generate` flags
+  `--temperature`, `--top-k`, `--top-p`, `--min-p`, `--seed` and `--stop`.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
