@@ -94,6 +94,7 @@ ctest --preset cpu-debug
 | `ULIE_BUILD_TESTS` | ON | Build the tests run by `ctest` |
 | `ULIE_WERROR` | OFF (ON in CI) | Treat compiler warnings as errors |
 | `ULIE_SANITIZE` | empty | Sanitizer list: `address;undefined` (set by `cpu-asan`) or `thread` (set by `cpu-tsan`). GCC and Clang only |
+| `ULIE_BUILD_FUZZERS` | OFF | Build the libFuzzer targets in `tests/fuzz/` (Clang only). Adds `-fsanitize=fuzzer-no-link,address,undefined` to every target; leave `ULIE_SANITIZE` empty. Example: `cmake -S . -B build/fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DULIE_BUILD_FUZZERS=ON -DULIE_BUILD_TESTS=OFF`, then `build/fuzz/tests/fuzz/safetensors_fuzz <scratch dir> tests/fuzz/corpus/safetensors -max_total_time=60` (new inputs go to the scratch dir, not the repo) |
 
 Set an option on top of a preset:
 

@@ -31,6 +31,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `tests/golden/` without Santhosh's approval, D27), a CI `guards` job and `golden-approved` label,
   a pre-commit hook (`make hooks`), `make guards`, `ctest -L guards` tests; sanitizer runs stop
   at the first report (`halt_on_error=1`, `-fno-sanitize-recover=all`).
+- Safetensors loader, task T07 (2026-12-01): `ulie::loader::WeightSource` over single or sharded
+  safetensors files, memory-mapped read-only with a read fallback; strict header checks (100 MB
+  cap, checked arithmetic, no holes or overlaps, dtype allow-list, no duplicate keys); pickle
+  checkpoints refused; own SHA-256 with `verify_file` and a pinned-revision manifest for
+  Qwen3-0.6B; libFuzzer target behind the new `ULIE_BUILD_FUZZERS` option.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

@@ -1,6 +1,6 @@
 # Module: loader
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T07) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/loader/`. Part of [architecture v2](../README.md).
 
@@ -36,6 +36,84 @@ class WeightSource {
 
 struct Placement { std::unordered_map<std::string, int> device_of; };  // world size 1 now
 ```
+
+## As built (T07, 2026-12-01)
+
+Branch `feat/T07-safetensors-reader`. Public header: [include/ulie/loader.h](../../../include/ulie/loader.h).
+
+### Public API (`ulie::loader`)
+
+| Item | What it does |
+|---|---|
+| `WeightSource::open_safetensors(path, OpenOptions)` | Opens a folder (`model.safetensors.index.json`, else `model.safetensors`, else its only `*.safetensors`), a `*.safetensors` file, or an index file. Returns `Result<std::unique_ptr<WeightSource>>` |
+| `tensors()`, `find(name)`, `bytes(info)`, `view(name)`, `files()` | Name-sorted `TensorInfo` (name, dtype, shape, absolute offset, nbytes, file index); lookup by binary search; bytes and a host `TensorView` (device -1) pointing into the mapping, no copy |
+| `OpenOptions{MapMode}` | `kMapOrRead` (default: mmap, fall back to reading the file and log `warn`) or `kRead` |
+| `sha256_file`, `verify_file(path, hex)` | Own SHA-256 (FIPS 180-4, NIST vectors in the tests); mismatch names the file and both digests |
+| `ModelManifest`, `parse_model_manifest`, `read_model_manifest`, `verify_model_files(dir, m)` | Pinned-revision manifest `{repo, revision, files:[{path, sha256, size}]}`; sizes first, then hashes |
+
+The design sketch's `bytes(const TensorInfo&)` and `tensors()` are kept; `find`, `view` and
+`files` were added. Placement and upload are later tasks (not in T07).
+
+### Files (`src/loader/`, one job per file)
+
+| File | Job |
+|---|---|
+| `mapped_file.{h,cpp}` | `MappedFile`: read-only mmap (POSIX) / `CreateFileMappingW` + `MapViewOfFile` (Windows), read fallback |
+| `header_handler.{h,cpp}` | `HeaderHandler`: nlohmann SAX handler that checks the header schema as it streams (no DOM) |
+| `safetensors_parser.{h,cpp}` | `parse_safetensors(bytes)`: length prefix, caps, NUL refusal, SAX parse, layout checks. I/O-free; the fuzz target calls it |
+| `pickle_guard.{h,cpp}` | Pickle refusal by extension and magic bytes |
+| `strict_json.{h,cpp}` | Size-, depth- and duplicate-key-checked JSON parse for the index and manifests |
+| `shard_index.{h,cpp}` | Strict `model.safetensors.index.json` parse |
+| `safetensors_weights.{h,cpp}` | `SafetensorsWeights`, the `WeightSource` implementation: path resolution, shards, index cross-checks |
+| `weight_source.cpp` | `WeightSource::open_safetensors` factory |
+| `sha256.{h,cpp}`, `file_integrity.cpp`, `model_manifest.cpp` | Integrity |
+
+`checked_math.h` (private to `src/core`) is reached through a private include path, like the core
+unit tests do. The OS wrapper lives in `src/loader/` rather than `core/` (coding standards section 5)
+because only the loader maps files today; move it if a second user appears.
+
+### Strict rules (NFR-S03, ADR-0020)
+
+| Rule | Error |
+|---|---|
+| File shorter than 8 bytes; header length 0 | `kParseError` |
+| Header length over 100 MB, or past the end of the file | `kOutOfRange` |
+| Header must start with `{`; no NUL bytes; valid UTF-8 JSON; only trailing spaces after it | `kParseError` (nlohmann treats NUL as end of input, so NUL is refused before parsing) |
+| Keys: tensor names plus optional `__metadata__` (object of strings); no duplicate names, metadata keys or fields; at most 2^20 tensors | `kParseError` / `kOutOfRange` |
+| Each tensor has exactly `dtype`, `shape`, `data_offsets`; unknown fields refused | `kParseError` |
+| dtype allow-list `F32 F16 BF16 I32 I8` (exact case); other real safetensors dtypes (`F64`, `U8`, `BOOL`, `F8_*`, ...) named as unsupported; anything else unknown | `kUnsupported` / `kParseError` |
+| Shape: rank <= 8, integer dims 0..INT64_MAX; numel and byte size overflow-checked; bytes == end - begin | `kOutOfRange` / `kParseError` |
+| `data_offsets`: two non-negative integers, begin <= end <= data size | `kParseError` / `kOutOfRange` |
+| Tensors tile the data section exactly: no overlap, no hole, no trailing bytes | `kParseError` |
+| Big-endian host | `kUnsupported` (safetensors is little-endian; ULIE does not byte-swap) |
+| Sharded: index is an object with optional `metadata` and a non-empty `weight_map` of plain `*.safetensors` file names (no `/`, `\`, `:`, leading `.`); missing shard; a tensor in two shards; an index entry absent from its shard; a shard tensor absent from the index | `kParseError` / `kNotFound` |
+| Pickle: `.bin .pt .pth .ckpt .pkl`, or magic `0x80 0x02..0x05` or zip `PK\x03\x04` (torch.save format) with no `{` at byte 8 | `kUnsupported`, with "convert it to safetensors" |
+
+Every error message starts with the file path and names the tensor. Views may be unaligned for
+their element type (the format does not promise alignment); consumers that need it must check.
+
+### Integrity data
+
+[src/models/manifests/qwen3-0.6b.json](../../../src/models/manifests/qwen3-0.6b.json):
+`Qwen/Qwen3-0.6B` at `c1899de289a04d12100db370d81485cdf75e47ca` (the `main` head on 2026-12-01).
+LFS files (`model.safetensors`, `tokenizer.json`) carry the Hub API's LFS `sha256`
+(`/api/models/Qwen/Qwen3-0.6B/tree/<rev>`). Small non-LFS files have only a git blob SHA-1 in the
+API, so their SHA-256 was computed from a download at that revision after checking that each git
+blob id matched the API.
+
+### Tests
+
+| Test | Label | What |
+|---|---|---|
+| `tests/unit/loader/safetensors_parser_test.cpp` | unit | Valid files; a 45-case malformed corpus, each with its code and message; every prefix and many byte flips of a valid file |
+| `tests/unit/loader/weight_source_test.cpp` | unit | mmap and read paths; folders; pickle by name and magic; a valid file whose length starts `0x80 0x02`; sharded success and every failure mode |
+| `tests/unit/loader/integrity_test.cpp` | unit | SHA-256 NIST vectors (empty, "abc", 448-bit, 896-bit, one million `a`), streaming, `verify_file`, manifest parse and verify |
+| `tests/integration/loader/qwen3_load_test.cpp` | integration | Real Qwen3-0.6B from the HF cache (or `ULIE_TEST_MODEL_DIR`): 311 BF16 tensors, known shapes, SHA-256 of all manifest files. Skipped with download instructions when absent |
+| `tests/fuzz/safetensors_fuzz.cpp` | fuzz | libFuzzer + ASan + UBSan on `parse_safetensors`; seed corpus in `tests/fuzz/corpus/safetensors/` (no file extensions, so `.gitignore` weight rules do not hide them) |
+
+Measured on the laptop (2026-12-01, GCC 15 Release, warm page cache): opening Qwen3-0.6B takes
+0.44 ms (header parse plus mmap; no tensor bytes read); SHA-256 of its 8 manifest files
+(1.52 GB) takes 6.0 s.
 
 ## Depends on
 
