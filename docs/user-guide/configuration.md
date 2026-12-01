@@ -43,6 +43,7 @@ Rules:
 | `model` | `ULIE_MODEL` | path | none | Local model folder (safetensors + config + tokenizer) |
 | `dtype` | `ULIE_DTYPE` | `auto`, `f32`, `f16`, `bf16` | `auto` | Weight and compute type. `auto` picks the best the device supports |
 | `cpu-simd` | `ULIE_CPU_SIMD` | `auto`, `scalar`, `avx2`, `avx512`, `neon` | `auto` | CPU kernel SIMD level. `auto` picks the best the CPU runs; a level the CPU lacks falls back to the best one and logs a warning. For testing |
+| `force-impl` | `ULIE_FORCE_IMPL` | `op:impl[,op:impl...]`, for example `gemm:blocked,rms_norm:scalar` | empty | Force the kernel of an op, for tests and A/B runs. Wins over `cpu-simd` for its op. An implementation the device cannot run, or a name the op does not have there, falls back to the best one and logs a warning; an unknown op or bad syntax is an error. Names per device: `ulie doctor` |
 | `max-num-seqs` | `ULIE_MAX_NUM_SEQS` | int, 1-1048576 | `64` | Most requests in one step |
 | `max-num-batched-tokens` | `ULIE_MAX_NUM_BATCHED_TOKENS` | int, 1-16777216 | `2048` | Token budget per step (scheduler) |
 | `api-key-file` | `ULIE_API_KEY_FILE` | path | none | File with the API key(s); enables `Authorization: Bearer` checks (T17) |

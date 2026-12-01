@@ -53,11 +53,15 @@ is logged by the [ops registry](ops-registry.md).
 
 Deviations from the sketch above:
 
-- No `CpuDevice` or `DeviceCaps` yet; those come with the device layer (T19). The kernels take raw
+- `CpuDevice` and `DeviceCaps` arrived with the device layer (T19): `cpu_device.{h,cpp}` (caps from
+  `CpuFeatures`, RAM from `/proc/meminfo`, `GlobalMemoryStatusEx` or `sysctl`, logical threads,
+  64-byte aligned host buffers, a stream that runs at once, events already done) and
+  `register_cpu_ops()`, which adds the same chains `select_cpu_kernels()` walks to the ops registry. The kernels take raw
   `float*` plus sizes, not `TensorView`, so the hot path has no checks per call; shape checks
   belong at model load (T11).
 - The forcing switch is `ULIE_CPU_SIMD=auto|scalar|avx2|avx512|neon` (also the `cpu-simd` config
-  key), not `ULIE_FORCE_IMPL`. `ULIE_FORCE_IMPL=op:impl` stays planned for T19.
+  key). Since T19 `ULIE_FORCE_IMPL=op:impl` (`force-impl`) also works here and wins over
+  `ULIE_CPU_SIMD` for its op; CPU impl names are `avx512`, `avx2`, `neon`, `scalar`, `blas`, `blocked`.
 - GEMM is one op with two variants (`blas`, `blocked`), both tagged "scalar" for the SIMD walk:
   BLAS picks its own kernels at run time, so forcing a SIMD level does not switch BLAS off.
 - ThreadSanitizer builds never link BLAS (false races inside OpenBLAS threads, seen with
