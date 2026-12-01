@@ -11,11 +11,10 @@
 #include "ops/simd_level.h"
 #include "ulie/log.h"
 
-// The small first version of the ops registry (T10). Each backend lists the variants of an op,
-// best first, and calls select_impl() once at start-up; the hot path then calls the chosen
-// function pointer and never checks features again (docs/design/modules/ops-registry.md). The
-// full OpsRegistry with DeviceCaps and per-dtype entries replaces the caller side in T19; the
-// walk and the log lines stay the same.
+// The small first version of the ops registry (T10): a CPU-only chain of SIMD variants. Since T19
+// it is an adapter over select_chain() in ops/ops_registry.h, which adds DeviceCaps, dtypes and
+// ULIE_FORCE_IMPL; new code uses that. The hot path calls the chosen function pointer and never
+// checks features again (docs/design/modules/ops-registry.md).
 
 namespace ulie::ops {
 
