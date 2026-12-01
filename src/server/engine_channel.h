@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+// server/engine_channel.h: the narrow interface between the HTTP layer and an engine (FR-A04):
+// submit a request, read its stream of output events, cancel it, read the engine state.
+//
+// Implementations: SerialEngine (one engine thread, bounded queue) with a FakeRunner (tests and
+// `ulie serve --fake-engine`) or a CpuGreedyRunner (the T11 single-sequence CPU path). The T15
+// engine loop with continuous batching implements this same interface.
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "ulie/status.h"
+
+namespace ulie::server {
+
+using RequestId = std::uint64_t;
+using TokenId = std::int32_t;
+
+// What the sampler should do. The server checks the ranges; the engine may assume them.
+struct SamplingParams {
+    double temperature = 1.0;  // 0: greedy
+    double top_p = 1.0;        // (0, 1]
+    std::int64_t top_k = 0;    // 0: off
+    std::optional<std::uint64_t> seed;
+};
+
+struct EngineRequest {
+    RequestId id = 0;              // unique per server process, picked by the server
+    std::string public_id;         // the response id ("chatcmpl-..."), for logs only
+    std::vector<TokenId> prompt;   // never empty; every id < the model's vocabulary
+    std::int64_t max_tokens = 16;  // >= 1; prompt + max_tokens fits the context
+    SamplingParams sampling;
+};
+
+enum class FinishReason : std::uint8_t {
+    kNone = 0,    // more events follow
+    kStop = 1,    // end-of-sequence id (or a stop string, decided by the server)
+    kLength = 2,  // max_tokens reached
+    kAbort = 3,   // cancelled, or the engine shut down
+    kError = 4,   // the engine failed; EngineEvent::error says why
+};
+
+// "stop", "length", "abort", "error", "" for kNone.
+std::string_view finish_reason_name(FinishReason reason) noexcept;
+
+// One step of a request's output. The last event of a request has finish != kNone.
+struct EngineEvent {
+    std::vector<TokenId> tokens;  // new ids, in order (may be empty on the last event)
+    FinishReason finish = FinishReason::kNone;
+    Status error;                        // set when finish == kError
+    std::int64_t completion_tokens = 0;  // ids generated so far, these included
+};
+
+// The per-request event queue. The engine thread pushes; one HTTP thread pops. Thread-safe.
+class RequestStream {
+public:
+    void push(EngineEvent event);
+
+    // The next event, or nullopt when none arrives within `timeout`.
+    [[nodiscard]] std::optional<EngineEvent> next(std::chrono::milliseconds timeout);
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::deque<EngineEvent> events_;
+};
+
+enum class EngineState : std::uint8_t {
+    kLoading = 0,
+    kReady = 1,
+    kDraining = 2,  // admits nothing new; running and queued work continues
+    kStopped = 3,
+};
+
+// "loading", "ready", "draining", "stopped".
+std::string_view engine_state_name(EngineState state) noexcept;
+
+struct EngineStats {
+    std::size_t waiting = 0;  // admitted, not started
+    std::size_t running = 0;
+    std::size_t max_waiting = 0;
+};
+
+class EngineChannel {
+public:
+    EngineChannel() = default;
+    EngineChannel(const EngineChannel&) = delete;
+    EngineChannel& operator=(const EngineChannel&) = delete;
+    EngineChannel(EngineChannel&&) = delete;
+    EngineChannel& operator=(EngineChannel&&) = delete;
+    virtual ~EngineChannel() = default;
+
+    // Admits a request; its events arrive on the returned stream. Errors:
+    //   kResourceExhausted  the wait queue is full (the server answers 503 + Retry-After)
+    //   kCancelled          draining or stopped (503 draining)
+    //   kInvalidArgument    a request the server should have rejected (empty prompt, ...)
+    [[nodiscard]] virtual Result<std::shared_ptr<RequestStream>> submit(EngineRequest request) = 0;
+
+    // Stops the request soon; its stream ends with kAbort. Unknown or finished ids are ignored.
+    virtual void cancel(RequestId id) = 0;
+
+    [[nodiscard]] virtual EngineState state() const = 0;
+    [[nodiscard]] virtual EngineStats stats() const = 0;
+
+    // Stops admitting new requests; admitted ones still run.
+    virtual void begin_drain() = 0;
+
+    // Drains: waits up to `timeout` for admitted work to finish, then cancels what is left and
+    // stops the engine thread. True when nothing had to be cancelled. Safe to call twice.
+    virtual bool shutdown(std::chrono::milliseconds timeout) = 0;
+};
+
+}  // namespace ulie::server
