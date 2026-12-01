@@ -1,0 +1,41 @@
+# ULIE tokenizer shim: an extern "C" API (ulie_tok.h) over Hugging Face tokenizers and, pending
+# RFC-0001, minijinja for chat templates. Built by CMake (cmake/UlieTokShim.cmake) with
+# `cargo build --release --locked`; Cargo.lock is committed. Design: docs/design/modules/tokenizer.md.
+[package]
+name = "ulie_tok_shim"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
+description = "C shim over Hugging Face tokenizers and minijinja for ULIE"
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+# Pinned to the stable 0.23 line (ADR-0006). No default features: no onig (C), no esaxx C++, no
+# progress bar, no http. `unstable_wasm` is the only switch that selects the pure-Rust fancy-regex
+# backend; on native targets it adds nothing else that is compiled in (getrandom's wasm_js feature
+# applies to wasm32 only).
+tokenizers = { version = "=0.23.2", default-features = false, features = ["unstable_wasm"] }
+# Chat templates. New dependency: pending RFC-0001 (docs/rfcs/0001-chat-template-engine.md).
+minijinja = { version = "=3.1.0", default-features = false, features = [
+    "builtins",
+    "macros",
+    "adjacent_loop_items",
+    "std_collections",
+    "loop_controls",
+    "fuel",
+    "serde",
+    "preserve_order",
+] }
+minijinja-contrib = { version = "=3.1.0", default-features = false, features = ["pycompat"] }
+serde_json = "1"
+
+[profile.release]
+# catch_unwind at the C border needs unwinding panics.
+panic = "unwind"
+opt-level = 3
+debug = false
