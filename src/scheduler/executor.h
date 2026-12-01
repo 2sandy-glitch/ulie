@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+// scheduler/executor.h: Executor, the seam that runs one StepPlan and returns sampled tokens.
+#pragma once
+
+#include <utility>
+#include <vector>
+
+#include "scheduler/request.h"
+#include "scheduler/step_plan.h"
+#include "ulie/status.h"
+
+namespace ulie::kv {
+class KvManager;
+}  // namespace ulie::kv
+
+namespace ulie::scheduler {
+
+class Scheduler;
+
+// One sampled token per request whose chunk reached the end of its known tokens this step.
+struct StepResult {
+    std::vector<std::pair<RequestId, TokenId>> sampled;
+};
+
+// ADR-0017 seam: the scheduler emits a StepPlan, an Executor runs it. The engine's model runner
+// (T15) is one; FakeExecutor is the test one. Called on the engine thread between
+// Scheduler::schedule and Scheduler::update, so the requests and block tables it reads are the
+// ones the plan was made against.
+class Executor {
+public:
+    Executor() = default;
+    Executor(const Executor&) = delete;
+    Executor& operator=(const Executor&) = delete;
+    Executor(Executor&&) = delete;
+    Executor& operator=(Executor&&) = delete;
+    virtual ~Executor() = default;
+
+    virtual Result<StepResult> execute(const StepPlan& plan, const Scheduler& scheduler,
+                                       const kv::KvManager& kv) = 0;
+};
+
+}  // namespace ulie::scheduler
