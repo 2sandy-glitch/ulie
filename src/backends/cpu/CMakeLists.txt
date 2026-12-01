@@ -4,6 +4,7 @@
 
 ulie_add_module(backend_cpu SOURCES
   cpu_features.cpp
+  cpu_device.cpp
   cpu_kernels.cpp
   attention.cpp
   embedding_ref.cpp

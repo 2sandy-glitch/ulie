@@ -6,9 +6,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 #include "ops/op_kind.h"
+#include "ops/ops_registry.h"
 #include "ulie/env.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
@@ -173,11 +175,30 @@ struct CpuKernels {
 CpuKernels select_cpu_kernels(const CpuFeatures& features, std::string_view simd_request,
                               Logger* logger);
 
+// The same with ULIE_FORCE_IMPL entries (ops::parse_force_impl). A forced impl the CPU can run is
+// used for its op and wins over simd_request there; one it cannot run, or a name the op does not
+// have on the CPU, falls back to the best variant with a warning. Never fails.
+// NOLINTBEGIN(readability-redundant-member-init): {} for GCC's -Wmissing-field-initializers
+struct CpuKernelOptions {
+    std::string_view simd_request{};
+    std::span<const ops::ForcedImpl> forced_impls{};
+    Logger* logger = nullptr;
+};
+
+// NOLINTEND(readability-redundant-member-init)
+
+CpuKernels select_cpu_kernels(const CpuFeatures& features, const CpuKernelOptions& options);
+
+// Adds the CPU's FP32 entries (the same chains select_cpu_kernels() walks) to `registry`, for
+// `ulie doctor` and the dtype check at load.
+void register_cpu_ops(ops::OpsRegistry& registry);
+
 // ULIE_CPU_SIMD from an environment snapshot; "" when unset.
 std::string_view simd_request_from_env(const EnvVars& env) noexcept;
 
-// The process-wide table: detect_cpu_features(), ULIE_CPU_SIMD from the process environment,
-// logged to global_logger(). Built on first use (thread-safe), then never changes.
+// The process-wide table: detect_cpu_features(), ULIE_CPU_SIMD and ULIE_FORCE_IMPL from the
+// process environment (a malformed ULIE_FORCE_IMPL is logged and ignored), logged to
+// global_logger(). Built on first use (thread-safe), then never changes.
 const CpuKernels& cpu_kernels();
 
 // ---- Dense causal attention (reference for one sequence) --------------------------------------
