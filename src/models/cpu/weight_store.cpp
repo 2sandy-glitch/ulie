@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: Apache-2.0
+// weight_store.cpp: loading and widening a Llama-layout model's weights to FP32.
+
+#include "models/cpu/weight_store.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "backends/cpu/cpu_kernels.h"
+#include "ulie/dtype.h"
+#include "ulie/loader.h"
+#include "ulie/model_config.h"
+#include "ulie/model_weights.h"
+#include "ulie/status.h"
+
+namespace ulie::models::cpu {
+
+namespace {
+
+// Elements widened per chunk. The 16-bit source is first copied into an aligned buffer, because
+// safetensors data may sit at an odd address.
+constexpr std::size_t kChunk = 16384;
+
+std::string layer_name(int64_t layer, std::string_view suffix) {
+    return "model.layers." + std::to_string(layer) + "." + std::string(suffix);
+}
+
+}  // namespace
+
+Status convert_tensor_to_f32(const loader::TensorInfo& info, std::span<const std::byte> bytes,
+                             std::span<float> out) {
+    const std::size_t elem = dtype_size(info.dtype);
+    if (info.dtype != DType::kF32 && info.dtype != DType::kF16 && info.dtype != DType::kBF16) {
+        return Status::unsupported(info.name + ": dtype " + std::string(dtype_name(info.dtype)) +
+                                   " cannot be converted to f32");
+    }
+    if (bytes.size() != out.size() * elem) {
+        return Status::invalid_argument(info.name + ": " + std::to_string(bytes.size()) +
+                                        " bytes do not hold " + std::to_string(out.size()) +
+                                        " elements of " + std::string(dtype_name(info.dtype)));
+    }
+    if (info.dtype == DType::kF32) {
+        if (!bytes.empty()) {
+            std::memcpy(out.data(), bytes.data(), bytes.size());
+        }
+        return {};
+    }
+    std::vector<uint16_t> chunk(std::min(kChunk, out.size()));
+    for (std::size_t done = 0; done < out.size(); done += chunk.size()) {
+        const std::size_t n = std::min(chunk.size(), out.size() - done);
+        std::memcpy(chunk.data(), bytes.data() + (done * elem), n * elem);
+        if (info.dtype == DType::kBF16) {
+            ulie::cpu::convert_bf16_to_f32(chunk.data(), out.data() + done, n);
+        } else {
+            ulie::cpu::convert_f16_to_f32(chunk.data(), out.data() + done, n);
+        }
+    }
+    return {};
+}
+
+Result<WeightStore> WeightStore::load(const ModelConfig& config,
+                                      const loader::WeightSource& source) {
+    ULIE_RETURN_IF_ERROR(validate_weights(config, source));
+    WeightStore store;
+    for (const ExpectedTensor& expected : expected_weights(config)) {
+        if (config.tie_word_embeddings && expected.name == "lm_head.weight") {
+            continue;  // tied: the embedding table is the LM head
+        }
+        const loader::TensorInfo* info = source.find(expected.name);
+        if (info == nullptr) {
+            if (expected.required) {
+                return Status::internal(expected.name + ": missing after validation");
+            }
+            continue;
+        }
+        std::size_t numel = 1;
+        for (const int64_t d : info->shape) {
+            numel *= static_cast<std::size_t>(d);
+        }
+        AlignedFloats buffer(numel);
+        ULIE_RETURN_IF_ERROR(convert_tensor_to_f32(*info, source.bytes(*info), buffer.span()));
+        store.bytes_ += numel * sizeof(float);
+        store.tensors_.emplace_back(expected.name, std::move(buffer));
+    }
+    std::ranges::sort(store.tensors_, {}, &std::pair<std::string, AlignedFloats>::first);
+
+    auto need = [&store](const std::string& name) -> Result<const float*> {
+        const float* p = store.find(name);
+        if (p == nullptr) {
+            return Status::internal(name + ": not loaded");
+        }
+        return p;
+    };
+    LlamaWeights& w = store.weights_;
+    ULIE_ASSIGN_OR_RETURN(w.embed, need("model.embed_tokens.weight"));
+    ULIE_ASSIGN_OR_RETURN(w.final_norm, need("model.norm.weight"));
+    if (config.tie_word_embeddings) {
+        w.lm_head = w.embed;
+    } else {
+        ULIE_ASSIGN_OR_RETURN(w.lm_head, need("lm_head.weight"));
+    }
+    w.layers.resize(static_cast<std::size_t>(config.num_hidden_layers));
+    for (int64_t i = 0; i < config.num_hidden_layers; ++i) {
+        LayerWeights& l = w.layers[static_cast<std::size_t>(i)];
+        ULIE_ASSIGN_OR_RETURN(l.input_norm, need(layer_name(i, "input_layernorm.weight")));
+        ULIE_ASSIGN_OR_RETURN(l.q_proj, need(layer_name(i, "self_attn.q_proj.weight")));
+        ULIE_ASSIGN_OR_RETURN(l.k_proj, need(layer_name(i, "self_attn.k_proj.weight")));
+        ULIE_ASSIGN_OR_RETURN(l.v_proj, need(layer_name(i, "self_attn.v_proj.weight")));
+        ULIE_ASSIGN_OR_RETURN(l.o_proj, need(layer_name(i, "self_attn.o_proj.weight")));
+        if (config.attention_bias) {
+            ULIE_ASSIGN_OR_RETURN(l.q_bias, need(layer_name(i, "self_attn.q_proj.bias")));
+            ULIE_ASSIGN_OR_RETURN(l.k_bias, need(layer_name(i, "self_attn.k_proj.bias")));
+            ULIE_ASSIGN_OR_RETURN(l.v_bias, need(layer_name(i, "self_attn.v_proj.bias")));
+        }
+        if (config.o_proj_bias) {
+            ULIE_ASSIGN_OR_RETURN(l.o_bias, need(layer_name(i, "self_attn.o_proj.bias")));
+        }
+        if (config.qk_norm) {
+            ULIE_ASSIGN_OR_RETURN(l.q_norm, need(layer_name(i, "self_attn.q_norm.weight")));
+            ULIE_ASSIGN_OR_RETURN(l.k_norm, need(layer_name(i, "self_attn.k_norm.weight")));
+        }
+        ULIE_ASSIGN_OR_RETURN(l.post_norm, need(layer_name(i, "post_attention_layernorm.weight")));
+        ULIE_ASSIGN_OR_RETURN(l.gate_proj, need(layer_name(i, "mlp.gate_proj.weight")));
+        ULIE_ASSIGN_OR_RETURN(l.up_proj, need(layer_name(i, "mlp.up_proj.weight")));
+        ULIE_ASSIGN_OR_RETURN(l.down_proj, need(layer_name(i, "mlp.down_proj.weight")));
+    }
+    return store;
+}
+
+const float* WeightStore::find(std::string_view name) const noexcept {
+    const auto it = std::ranges::lower_bound(
+        tensors_, name, {}, [](const auto& entry) { return std::string_view(entry.first); });
+    return it != tensors_.end() && it->first == name ? it->second.data() : nullptr;
+}
+
+}  // namespace ulie::models::cpu
