@@ -47,6 +47,7 @@ endif()
 
 add_subdirectory(src/core)
 add_subdirectory(src/kv_cache)
+add_subdirectory(src/scheduler)
 add_subdirectory(src/loader)
 add_subdirectory(src/models)
 add_subdirectory(src/tokenizer)
