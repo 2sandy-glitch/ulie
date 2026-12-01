@@ -25,7 +25,7 @@ FORMAT_FILES = git ls-files --cached --others --exclude-standard -- '*.h' '*.hpp
 
 .DEFAULT_GOAL := help
 .PHONY: help configure build test format format-check asan tsan clean build-image guards hooks \
-        goldens-venv goldens goldens-check
+        goldens-venv goldens goldens-check sdk-venv
 
 # Sanitizer run-time options for `make asan` / `make tsan` (CI sets the same): stop at the first
 # report and print a stack, so any finding fails the test. A value already in the environment wins.
@@ -47,6 +47,7 @@ help:
 	@echo "  goldens-venv  create tools/golden/.venv with uv (pinned, CPU torch)"
 	@echo "  goldens       write HF golden files into tests/golden/ (T06; Santhosh reviews and locks)"
 	@echo "  goldens-check re-verify golden file hashes against the manifests"
+	@echo "  sdk-venv      create tools/sdk-test/.venv with uv (pinned openai SDK, T17)"
 	@echo "  clean         remove build/"
 	@echo "  build-image   build the ulie-build:local developer image"
 	@echo "Variables: PRESET=$(PRESET) JOBS=$(JOBS) IN_DOCKER=$(IN_DOCKER) BUILD_DIR=$(BUILD_DIR)"
@@ -83,6 +84,13 @@ goldens: $(GOLDEN_PY)
 
 goldens-check:
 	python3 tools/golden/check_goldens.py $(GOLDEN_OUT)
+
+# The openai SDK test (T17): a pinned venv for tools/sdk-test/run_sdk_test.py (ctest -L sdk).
+SDK_VENV ?= tools/sdk-test/.venv
+
+sdk-venv:
+	uv venv --python 3.12 $(SDK_VENV)
+	VIRTUAL_ENV=$(SDK_VENV) uv pip install -r tools/sdk-test/requirements.txt
 
 # Copies the hook; never sets core.hooksPath. Refuses to overwrite a different existing hook.
 hooks:
