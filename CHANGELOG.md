@@ -53,6 +53,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `ChatTemplate` with step, output and time limits (ADR-0020). The template engine (minijinja) is
   proposed in RFC-0001 and pending Santhosh's decision. CI and the developer image install a pinned
   Rust toolchain (1.100.1).
+- CPU kernels and SIMD dispatch, task T10 (2026-12-01): scalar reference kernels for embedding,
+  RMSNorm, RoPE (with Llama 3 frequency scaling), SiLU-mul, residual add, softmax, dot/axpy,
+  argmax and BF16/FP16 conversion; AVX2, AVX-512 and NEON variants chosen at run time from CPUID
+  and logged per op, with `ULIE_CPU_SIMD` (`cpu-simd`) to force a level; GEMM through OpenBLAS or
+  Accelerate (`ULIE_USE_BLAS`) with a blocked C++ fallback; dense causal grouped-query attention.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

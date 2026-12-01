@@ -92,6 +92,26 @@ target_compile_definitions(ulie_tokenizer_golden_tests PRIVATE
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden"
   ULIE_GOLDEN_MODELS_JSON="${PROJECT_SOURCE_DIR}/tools/golden/models.json")
 
+# Ops registry pieces (T10): SIMD levels, op names, the fallback chain walk.
+ulie_add_gtest(ulie_ops_tests
+  SOURCES
+    unit/ops/simd_level_test.cpp
+    unit/ops/impl_select_test.cpp
+  LINK ulie::ops nlohmann_json::nlohmann_json
+  LABELS unit)
+
+# CPU kernels (T10): every SIMD variant vs its scalar reference, known values, GEMM, attention,
+# feature detection and dispatch.
+ulie_add_gtest(ulie_backend_cpu_tests
+  SOURCES
+    unit/backend_cpu/simd_variants_test.cpp
+    unit/backend_cpu/reference_kernels_test.cpp
+    unit/backend_cpu/gemm_test.cpp
+    unit/backend_cpu/attention_test.cpp
+    unit/backend_cpu/dispatch_test.cpp
+  LINK ulie::backend_cpu nlohmann_json::nlohmann_json
+  LABELS unit)
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib

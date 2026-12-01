@@ -12,6 +12,7 @@
 #   - CMake 4.2.3 (official Kitware release, SHA-256 checked), Ninja, git, python3, ccache
 #   - Rust 1.100.1, minimal profile, through rustup-init 1.29.3 (SHA-256 checked), for the
 #     tokenizer shim (T09, ADR-0006)
+#   - OpenBLAS (libopenblas-dev) for the CPU GEMM (T10)
 #
 # No GPU toolchains here. CUDA and HIP compile checks use the official NVIDIA CUDA devel and
 # ROCm dev images (see docs/developer-guide/building.md).
@@ -53,6 +54,7 @@ RUN apt-get update \
       gcc-${GCC_VERSION} \
       git \
       gnupg \
+      libopenblas-dev \
       ninja-build \
       python3 \
  && rm -rf /var/lib/apt/lists/*
