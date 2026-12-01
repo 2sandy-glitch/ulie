@@ -26,6 +26,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   config file (precedence default < file < env < flag, unknown keys are errors); `ulie --help`,
   `--print-config`, `--config` and placeholder sub-commands `serve`, `generate`, `doctor`,
   `selftest`, `bench` (exit code 3 until built).
+- Guard checks, task T05 (2026-12-01): `scripts/check_vendor_isolation.sh` (no CUDA/HIP/vendor
+  include outside `src/backends/`, D31), `scripts/check_golden_lock.sh` (no change under
+  `tests/golden/` without Santhosh's approval, D27), a CI `guards` job and `golden-approved` label,
+  a pre-commit hook (`make hooks`), `make guards`, `ctest -L guards` tests; sanitizer runs stop
+  at the first report (`halt_on_error=1`, `-fno-sanitize-recover=all`).
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

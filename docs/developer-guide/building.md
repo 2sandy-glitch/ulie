@@ -115,6 +115,8 @@ The Makefile wraps the presets. `make` with no target prints the help.
 | `make format-check` | Fail if any of those files is not clang-format clean |
 | `make asan` | Build and test with the `cpu-asan` preset |
 | `make tsan` | Build and test with the `cpu-tsan` preset |
+| `make guards` | Vendor-isolation (D31) and golden-lock (D27) checks; host only, needs bash and git (T05) |
+| `make hooks` | Copy `scripts/hooks/pre-commit` into `.git/hooks/` (T05; does not change git config) |
 | `make clean` | Remove the whole `build/` folder |
 | `make build-image` | Build the developer image `ulie-build:local` |
 
@@ -201,9 +203,10 @@ CI does not run on every push. The workflow `.github/workflows/ci.yml` runs:
 
 | Job | What it checks |
 |---|---|
-| lint | clang-format diff and the vendor-isolation grep (no CUDA/HIP outside `src/backends/`) |
+| lint | clang-format diff |
+| guards | `scripts/check_vendor_isolation.sh` (no CUDA/HIP outside `src/backends/`, D31); on pull requests also `scripts/check_golden_lock.sh` (no change under `tests/golden/` without the `golden-approved` label, D27) |
 | CPU Linux x64 | GCC and Clang, `-DULIE_WERROR=ON`, build and `ctest` |
-| Sanitizers | `cpu-asan` (ASan + UBSan) and `cpu-tsan` |
+| Sanitizers | `cpu-asan` (ASan + UBSan) and `cpu-tsan`; any report fails the test (`halt_on_error=1`, `-fno-sanitize-recover=all`) |
 | Windows x64 | MSVC, build and `ctest` (full runs only) |
 | macOS, Linux arm64, Windows arm64 | **Off for now** (Santhosh, 2026-11-30: focus on Linux and Windows). Turn on later with repository variables `ULIE_MACOS_RUNNERS=true` and `ULIE_ARM_RUNNERS=true` |
 | CUDA | Compile-only in the NVIDIA CUDA devel container |
@@ -261,6 +264,5 @@ make test CMAKE_ARGS="-DFETCHCONTENT_BASE_DIR=$HOME/.cache/ulie-deps -DFETCHCONT
 
 | Topic | Task |
 |---|---|
-| Sanitizer, vendor-isolation and golden-lock guard checks | T05 |
 | BLAS selection and the Rust tokenizer shim | With the CPU backend and tokenizer tasks |
 | Runtime Docker images (CPU, CUDA, ROCm) | ST5 (v0.2) |

@@ -11,7 +11,7 @@ test strategy parts of [ADR-0021](../adr/0021-testing-and-benchmarking-approach.
 | Rule | What it means |
 |---|---|
 | Tests before code | A change adds or updates tests in a separate commit before the commit that makes them pass |
-| Locked goldens | Files in `tests/golden/` (reference outputs, tolerance tables) change only with Santhosh's approval. CODEOWNERS and a pre-commit check enforce it |
+| Locked goldens | Files in `tests/golden/` (reference outputs, tolerance tables) change only with Santhosh's approval. CODEOWNERS, the pre-commit hook and the CI guards job enforce it (section 6) |
 | CPU FP32 is exact | Greedy tokens on CPU FP32 match Hugging Face `transformers` exactly on the fixed prompt set, plus per-layer activation differences within the locked tolerance |
 | GPU greedy is 100% except near-ties | GPU greedy tokens match at every step, except steps recorded as near-ties (top-2 logit gap below the locked threshold) in the golden file |
 | Invariance | Output does not change with batch size, request order, chunk size, prefix-cache on/off, block placement (exact on CPU FP32; within GPU rules above) |
@@ -67,7 +67,8 @@ ulie selftest --mutants               # mutation self-test
 ```
 
 Labels: `unit`, `kernel`, `golden`, `integration`, `fuzz`, `slow`; also `smoke` (runs the `ulie`
-program) and `third_party` (pinned libraries build with ULIE's flags).
+program), `third_party` (pinned libraries build with ULIE's flags) and `guards` (the guard scripts,
+section 6).
 
 Unit tests use GoogleTest (pinned in T02). Each test binary is registered with
 `gtest_discover_tests(... DISCOVERY_MODE PRE_TEST)`, so every `TEST()` is its own `ctest` entry
@@ -79,3 +80,25 @@ and test binaries are never run at build time (safe for cross and sanitizer buil
 2. Find whether the code or the test is wrong. If the golden is wrong, open a PR that changes only
    the golden, with the reason, for Santhosh to approve.
 3. A wrong-output bug gets a failing test first, then the fix.
+
+## 6. Guard checks (T05)
+
+Three guards keep the rules above from depending on memory. Each fails loudly; none is skipped to
+get green.
+
+| Guard | Rule | Script or setting | Where it runs |
+|---|---|---|---|
+| Sanitizers | No memory error, leak, undefined behaviour or data race | `cpu-asan` (ASan + UBSan) and `cpu-tsan` presets; `-fno-sanitize-recover=all`; `ASAN_OPTIONS`, `UBSAN_OPTIONS`, `TSAN_OPTIONS` with `halt_on_error=1` (UBSan also `print_stacktrace=1`) | `make asan`, `make tsan`; CI `sanitizers` job |
+| Vendor isolation (D31) | No `#include` of CUDA, HIP or vendor library headers (`cuda*`, `cublas*`, `curand*`, `nvtx*`, `nccl*`, `hip/*`, `hipblas*`, `rocblas*`, `rccl*`, `roctx*`, ...) outside `src/backends/`; `spikes/` and `third_party/` are left out | `scripts/check_vendor_isolation.sh` (all files, `--staged`, or `--root DIR`) | Pre-commit hook, `make guards`, CI `guards` job |
+| Golden lock (D27) | No change under `tests/golden/` (README included) without Santhosh's approval | `scripts/check_golden_lock.sh` (`[BASE]`, `--staged`, or `--files P...`); approval is `GOLDEN_APPROVED=1` | Pre-commit hook (`ULIE_GOLDEN_OK=1`), `make guards`, CI `guards` job (`golden-approved` label), CODEOWNERS |
+
+The scripts are bash (Linux, macOS, Git Bash on Windows) and need only git, grep and sed: no Python
+at check time. Each prints what it checked and exits 0 (clean), 1 (rule broken) or 2 (usage or
+environment error).
+
+`ctest -L guards` runs seven cases from `tests/guards/guard_case.sh`: a planted `cuda_runtime.h` or
+`hip/hip_runtime.h` include outside `src/backends/` fails, the same includes inside
+`src/backends/`, `spikes/` or `third_party/` pass, and the golden lock fails without approval and
+passes with it or with no golden change. Each case works in its own temporary folder, never in the
+repo. Without bash (Windows) the cases are reported as skipped, not passed.
+

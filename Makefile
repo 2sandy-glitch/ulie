@@ -24,7 +24,13 @@ BUILD_DIR = $(BUILD_PREFIX)$(PRESET)
 FORMAT_FILES = git ls-files --cached --others --exclude-standard -- '*.h' '*.hpp' '*.cpp' '*.cu' '*.cuh'
 
 .DEFAULT_GOAL := help
-.PHONY: help configure build test format format-check asan tsan clean build-image
+.PHONY: help configure build test format format-check asan tsan clean build-image guards hooks
+
+# Sanitizer run-time options for `make asan` / `make tsan` (CI sets the same): stop at the first
+# report and print a stack, so any finding fails the test. A value already in the environment wins.
+export ASAN_OPTIONS  ?= halt_on_error=1:abort_on_error=0:detect_leaks=1
+export UBSAN_OPTIONS ?= halt_on_error=1:print_stacktrace=1
+export TSAN_OPTIONS  ?= halt_on_error=1:second_deadlock_stack=1
 
 help:
 	@echo "ULIE make targets (thin wrapper over CMakePresets.json):"
@@ -35,6 +41,8 @@ help:
 	@echo "  tsan          test with PRESET=cpu-tsan (ThreadSanitizer)"
 	@echo "  format        clang-format every tracked C++/CUDA file in place"
 	@echo "  format-check  fail if any tracked C++/CUDA file is not clang-format clean"
+	@echo "  guards        vendor isolation (D31) and golden lock (D27) checks"
+	@echo "  hooks         copy scripts/hooks/pre-commit into .git/hooks/ (no git config change)"
 	@echo "  clean         remove build/"
 	@echo "  build-image   build the ulie-build:local developer image"
 	@echo "Variables: PRESET=$(PRESET) JOBS=$(JOBS) IN_DOCKER=$(IN_DOCKER) BUILD_DIR=$(BUILD_DIR)"
@@ -43,6 +51,20 @@ help:
 
 build-image:
 	docker build -f docker/Dockerfile.build -t $(IMAGE) .
+
+# Guards run on the host in every mode: they need only bash and git.
+guards:
+	bash scripts/check_vendor_isolation.sh
+	bash scripts/check_golden_lock.sh
+
+# Copies the hook; never sets core.hooksPath. Refuses to overwrite a different existing hook.
+hooks:
+	@dest="$$(git rev-parse --git-path hooks)/pre-commit"; \
+	if [ -f "$$dest" ] && ! cmp -s scripts/hooks/pre-commit "$$dest"; then \
+		echo "$$dest exists and differs; move it away first"; exit 1; \
+	fi; \
+	mkdir -p "$$(dirname "$$dest")" && cp scripts/hooks/pre-commit "$$dest" && \
+	chmod +x "$$dest" && echo "Installed $$dest"
 
 ifeq ($(IN_DOCKER),1)
 

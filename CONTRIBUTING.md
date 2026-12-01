@@ -31,7 +31,7 @@ Do not repeat build steps here; follow the guides.
 | Source tree | [docs/developer-guide/repository-layout.md](docs/developer-guide/repository-layout.md) |
 
 Run `clang-format` on changed files (the config is [.clang-format](.clang-format)). Run the CPU test suite
-locally before you open a PR.
+locally before you open a PR. Run `make hooks` once to install the pre-commit guards (vendor isolation, golden lock, format).
 
 ## 3. Rules for changes
 

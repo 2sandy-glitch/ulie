@@ -1,12 +1,14 @@
 # ULIE continuous integration (task T01, decision D36: CI only when it matters).
-# Owner: Santhosh. Last updated: 2026-11-30.
+# Owner: Santhosh. Last updated: 2026-12-01 (T05 guards job).
 #
 # When it runs (never on a plain branch push, never on a schedule):
 #   - Run workflow button (workflow_dispatch): input `full` false = Linux jobs, true = Linux + Windows.
 #   - Pull request labelled `run-ci` (Linux jobs) or `run-ci-full` (Linux + Windows); re-runs on new
 #     commits and on reopen while the label is on. Unlabelled pull requests run nothing.
+#     Adding `golden-approved` (Santhosh only, D27) to a CI-labelled PR re-runs it, so the
+#     golden lock check sees the approval.
 #   - Release tags `v*`: full run.
-# "Linux jobs" = lint, CPU Linux, sanitizers, CUDA compile, HIP compile.
+# "Linux jobs" = lint, guards, CPU Linux, sanitizers, CUDA compile, HIP compile.
 # "Full"       = Linux jobs + CPU Windows x64.
 #
 # Current focus (Santhosh, 2026-11-30): Linux and Windows x64 only, to keep CI minutes low.
@@ -44,7 +46,8 @@ concurrency:
              || contains(github.event.pull_request.labels.*.name, 'run-ci-full'))
             && (github.event.action != 'labeled'
                 || github.event.label.name == 'run-ci'
-                || github.event.label.name == 'run-ci-full')))
+                || github.event.label.name == 'run-ci-full'
+                || github.event.label.name == 'golden-approved')))
       && 'run' || github.run_id }}
   cancel-in-progress: true
 
@@ -70,7 +73,8 @@ jobs:
            || contains(github.event.pull_request.labels.*.name, 'run-ci-full'))
           && (github.event.action != 'labeled'
               || github.event.label.name == 'run-ci'
-              || github.event.label.name == 'run-ci-full'))
+              || github.event.label.name == 'run-ci-full'
+              || github.event.label.name == 'golden-approved'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -128,7 +132,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   lint:
-    name: lint (format, vendor isolation)
+    name: lint (format)
     needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -148,20 +152,35 @@ jobs:
           clang-format --version
           make format-check
 
+
+  # Guard checks (T05): vendor isolation (D31) on every run, golden lock (D27) on pull requests.
+  # CI runs only on demand (D36), so the pre-commit hook (`make hooks`) is the everyday guard;
+  # this job is the backstop on labelled pull requests, checkpoints and tags.
+  guards:
+    name: guards (vendor isolation, golden lock)
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history, so the PR base commit is present for base...HEAD.
+          fetch-depth: 0
+
+      # No file outside src/backends/ may include a CUDA, HIP or vendor library header.
+      # spikes/ and third_party/ are not product code and are left out.
       - name: Vendor isolation (D31)
-        # No file outside src/backends/ may include a CUDA, HIP or vendor library header.
-        # spikes/ (throwaway experiments) and third_party/ (pinned upstream code) are not
-        # product code and are left out.
-        run: |
-          pattern='^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"](cuda|hip|cublas|hipblas|nvtx|roctx)'
-          if git grep -nIiE "$pattern" -- \
-              '*.h' '*.hh' '*.hpp' '*.hxx' '*.inl' '*.ipp' \
-              '*.c' '*.cc' '*.cpp' '*.cxx' '*.cu' '*.cuh' '*.hip' \
-              ':(exclude)src/backends' ':(exclude)spikes' ':(exclude)third_party'; then
-            echo "::error::Vendor headers included outside src/backends/ (D31). See the lines above."
-            exit 1
-          fi
-          echo "Vendor isolation: OK"
+        run: bash scripts/check_vendor_isolation.sh
+
+      # Fails on any change under tests/golden/ unless the PR has the `golden-approved` label,
+      # which only Santhosh adds. Adding that label re-runs CI (see the gate condition).
+      - name: Golden lock (D27)
+        if: github.event_name == 'pull_request'
+        env:
+          GOLDEN_BASE: ${{ github.event.pull_request.base.sha }}
+          GOLDEN_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'golden-approved') && '1' || '0' }}
+        run: bash scripts/check_golden_lock.sh
 
   cpu-linux:
     name: cpu linux ${{ matrix.arch }} ${{ matrix.cc }}
@@ -222,6 +241,11 @@ jobs:
     env:
       CC: clang
       CXX: clang++
+      # Any sanitizer report stops the test with a non-zero exit, so ctest fails (T05). The
+      # code is also built with -fno-sanitize-recover=all (cmake/UlieSanitizers.cmake).
+      ASAN_OPTIONS: "halt_on_error=1:abort_on_error=0:detect_leaks=1"
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+      TSAN_OPTIONS: "halt_on_error=1:second_deadlock_stack=1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
