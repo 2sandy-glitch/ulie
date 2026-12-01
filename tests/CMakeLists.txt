@@ -134,6 +134,21 @@ ulie_add_gtest(ulie_backend_cpu_tests
   LINK ulie::backend_cpu nlohmann_json::nlohmann_json
   LABELS unit)
 
+# Paged KV bookkeeping (T12): block pool, block tables with copy-on-write, versioned block hash
+# with locked vectors, staged diffs, CSR export, and a seeded random-operation property test with
+# the full invariant check after every step.
+ulie_add_gtest(ulie_kv_cache_tests
+  SOURCES
+    unit/kv_cache/block_hash_test.cpp
+    unit/kv_cache/block_pool_test.cpp
+    unit/kv_cache/block_table_test.cpp
+    unit/kv_cache/block_table_diff_test.cpp
+    unit/kv_cache/csr_page_table_test.cpp
+    unit/kv_cache/kv_manager_test.cpp
+    unit/kv_cache/kv_property_test.cpp
+  LINK ulie::kv_cache
+  LABELS unit)
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib
