@@ -149,6 +149,17 @@ ulie_add_gtest(ulie_kv_cache_tests
   LINK ulie::kv_cache
   LABELS unit)
 
+# Server and API (T17): request parsing and limits, JSON and SSE shapes, auth, the serial engine,
+# and the whole API through real HTTP on an ephemeral 127.0.0.1 port with the fake engine.
+ulie_add_gtest(ulie_server_tests
+  SOURCES
+    unit/server/request_parser_test.cpp
+    unit/server/server_parts_test.cpp
+    unit/server/serial_engine_test.cpp
+    unit/server/http_api_test.cpp
+  LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
+  LABELS unit)
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib
@@ -190,10 +201,22 @@ ulie_smoke_test(print_config_precedence EXIT 0 JSON
   OUTPUT "\"host\": {[^}]*\"0\\.0\\.0\\.0\",[^}]*\"file\".*\"port\": {[^}]*9002,[^}]*\"flag\".*\"max-num-seqs\": {[^}]*5,[^}]*\"env\""
   ENV ULIE_PORT=9001 ULIE_MAX_NUM_SEQS=5
   ARGS serve --config "${CMAKE_CURRENT_SOURCE_DIR}/smoke/ulie.toml" --port 9002 --print-config)
-foreach(command IN ITEMS serve doctor selftest bench)
+foreach(command IN ITEMS doctor selftest bench)
   ulie_smoke_test(placeholder_${command} EXIT 3 OUTPUT "not implemented yet \\(task T[0-9]+\\)"
     ARGS ${command})
 endforeach()
+
+# ulie serve (T17): usage errors exit 2 before anything binds; a secret as a flag is refused and
+# names the env var and the key file flag (FR-A35); a missing model folder exits 4.
+ulie_smoke_test(serve_needs_model EXIT 2 OUTPUT "--model DIR is required" ARGS serve)
+ulie_smoke_test(serve_api_key_flag_refused EXIT 2 OUTPUT "ULIE_API_KEY or use --api-key-file"
+  ARGS serve --api-key abc)
+ulie_smoke_test(serve_missing_key_file EXIT 2 OUTPUT "API key file" ARGS
+  serve --fake-engine --api-key-file "${CMAKE_CURRENT_BINARY_DIR}/no-such.key")
+ulie_smoke_test(serve_missing_model EXIT 4 OUTPUT "config.json" ARGS
+  serve --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model")
+ulie_smoke_test(print_config_redacts_api_key EXIT 0 JSON OUTPUT "\"api-key\": {[^}]*<redacted>"
+  ENV ULIE_API_KEY=very-secret ARGS --print-config)
 
 # ulie generate (T11): usage errors exit 2 before any model is read; a missing folder exits 4.
 ulie_smoke_test(generate_needs_model EXIT 2 OUTPUT "--model DIR is required" ARGS
@@ -206,6 +229,28 @@ ulie_smoke_test(generate_missing_model EXIT 4 OUTPUT "config.json" ARGS
   generate --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model" --prompt hi)
 ulie_smoke_test(generate_unsupported_dtype EXIT 3 OUTPUT "f32 only" ARGS
   generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --dtype bf16)
+
+# Official openai Python SDK test (T17, FR-A02) against `ulie serve --fake-engine` on a free port.
+# Label sdk. Skipped (not passed) when uv or Python 3.12 is missing; see tools/sdk-test/README.md.
+add_test(NAME sdk.openai_fake
+  COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> "-DSDK_DIR=${PROJECT_SOURCE_DIR}/tools/sdk-test"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
+set_tests_properties(sdk.openai_fake PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
+  TIMEOUT 300)
+# The same against the real tiny random Qwen3 on the CPU path (the T11 engine behind the server).
+if(DEFINED ENV{HF_HUB_CACHE})
+  set(ulie_hf_hub "$ENV{HF_HUB_CACHE}")
+elseif(DEFINED ENV{HF_HOME})
+  set(ulie_hf_hub "$ENV{HF_HOME}/hub")
+else()
+  set(ulie_hf_hub "$ENV{HOME}/.cache/huggingface/hub")
+endif()
+add_test(NAME sdk.openai_tiny_qwen3
+  COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> "-DSDK_DIR=${PROJECT_SOURCE_DIR}/tools/sdk-test"
+          "-DMODEL_GLOB=${ulie_hf_hub}/models--trl-internal-testing--tiny-Qwen3ForCausalLM/snapshots/*"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
+set_tests_properties(sdk.openai_tiny_qwen3 PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
+  TIMEOUT 600)
 
 # Guard scripts (T05, D27 and D31): scripts/check_vendor_isolation.sh and check_golden_lock.sh
 # against planted files in a temporary folder (tests/guards/guard_case.sh). They need bash, so on

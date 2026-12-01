@@ -38,6 +38,10 @@ struct ConfigKeySpec {
     int64_t min_value = 0;                        // kInt only
     int64_t max_value = 0;                        // kInt only
     bool secret = false;                          // value shown as "<redacted>" by --print-config
+    // Settable only through its env var (secrets, D18): a flag or config file value is refused
+    // with a message naming the env var and `env_only_hint` (for example the file flag).
+    bool env_only = false;
+    std::string_view env_only_hint{};
     // Stores an already validated text value into the typed Config field.
     Status (*apply)(Config& config, std::string_view text) = nullptr;
     // The final value as text, for --print-config.
