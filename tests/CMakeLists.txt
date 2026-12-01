@@ -149,6 +149,19 @@ ulie_add_gtest(ulie_kv_cache_tests
   LINK ulie::kv_cache
   LABELS unit)
 
+# Token-budget step scheduler (T13): unit rules, StepPlan JSON, the fake executor, a seeded
+# random-workload property test, and the trace replay against spike S3's oracle (done-check).
+ulie_add_gtest(ulie_scheduler_tests
+  SOURCES
+    unit/scheduler/scheduler_test.cpp
+    unit/scheduler/step_plan_test.cpp
+    unit/scheduler/fake_executor_test.cpp
+    unit/scheduler/scheduler_property_test.cpp
+    unit/scheduler/trace_replay_test.cpp
+  LINK ulie::scheduler nlohmann_json::nlohmann_json
+  LABELS unit)
+target_compile_definitions(ulie_scheduler_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib
