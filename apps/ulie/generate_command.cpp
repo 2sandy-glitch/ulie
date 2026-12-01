@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // generate_command.cpp: `ulie generate` on the CPU reference path (T11): load, tokenize (optionally
-// through the chat template), greedy decode with streaming text, print a JSON summary line.
+// through the chat template), greedy or sampled decode (T16) with stop rules and streaming text,
+// print a JSON summary line.
 
 #include "generate_command.h"
 
@@ -17,8 +18,10 @@
 #include "backends/cpu/cpu_features.h"
 #include "backends/cpu/cpu_kernels.h"
 #include "commands.h"
-#include "engine/greedy_generate.h"
+#include "engine/sample_generate.h"
 #include "models/cpu/llama_cpu_model.h"
+#include "sampler/sampling_params.h"
+#include "sampler/stop_checker.h"
 #include "ulie/chat_template.h"
 #include "ulie/config.h"
 #include "ulie/dtype.h"
@@ -56,6 +59,19 @@ Result<std::vector<tokenizer::TokenId>> prompt_ids(const std::filesystem::path& 
     return tok.encode(text, /*add_special=*/false);
 }
 
+sampler::SamplingParams sampling_params(const GenerateArgs& args) {
+    sampler::SamplingParams p;
+    p.temperature = args.temperature;
+    p.top_k = args.top_k;
+    p.top_p = args.top_p;
+    p.min_p = args.min_p;
+    p.seed = args.seed;
+    p.max_tokens = args.max_new_tokens;
+    p.stop = args.stop;
+    p.ignore_eos = args.ignore_eos;
+    return p;
+}
+
 }  // namespace
 
 int run_generate(const Config& config, const GenerateArgs& args, std::ostream& out,
@@ -69,6 +85,12 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
     if (args.max_new_tokens < 1 || args.max_new_tokens > kMaxNewTokens) {
         return fail(err, kExitUsage,
                     "--max-new-tokens must be between 1 and " + std::to_string(kMaxNewTokens));
+    }
+    const sampler::SamplingParams params = sampling_params(args);
+    // Range checks before any model is read; no flag here carries a token id, so any positive
+    // vocabulary size will do.
+    if (const Status s = sampler::validate(params, /*vocab_size=*/1); !s.ok()) {
+        return fail(err, kExitUsage, std::string(s.message()));
     }
     if (config.dtype.has_value() && *config.dtype != DType::kF32) {
         return fail(err, kExitUnsupported,
@@ -105,30 +127,36 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
                         std::to_string(max_positions));
     }
 
-    engine::GreedyOptions options;
-    options.max_new_tokens = static_cast<std::size_t>(args.max_new_tokens);
-    if (!args.ignore_eos) {
-        const auto stops = model->config().stop_token_ids();
-        options.stop_ids.assign(stops.begin(), stops.end());
+    const uint64_t seed = sampler::resolve_seed(params);
+    std::vector<int32_t> eos_ids;
+    for (const int64_t id : model->config().stop_token_ids()) {
+        eos_ids.push_back(static_cast<int32_t>(id));
     }
+    sampler::StopChecker stop(params, eos_ids);
     tokenizer::StreamingDecoder decoder(*tok, /*skip_special=*/true);
-    auto result = engine::greedy_generate(
-        *model, *ids, options, [&](const engine::GreedyStep& step) -> Status {
-            ULIE_ASSIGN_OR_RETURN(const std::string piece, decoder.push(step.token));
-            out << piece << std::flush;
+    auto result = engine::sample_generate(
+        *model, *ids, params, seed, stop, [&](const engine::SampleStep& step) -> Status {
+            if (step.emit) {
+                ULIE_ASSIGN_OR_RETURN(const std::string piece, decoder.push(step.token));
+                out << stop.add_text(piece) << std::flush;
+            }
             return {};
         });
     if (!result.ok()) {
         out << '\n';
         return fail(err, kExitRuntimeError, result.status().to_string());
     }
+    // The decoder's held bytes (earlier tokens' text) go through the stop strings too, then the
+    // checker's held-back text.
     auto tail = decoder.finish();
-    out << tail.value_or(std::string()) << '\n';
+    out << stop.add_text(tail.value_or(std::string()));
+    out << stop.finish() << '\n';
 
     const nlohmann::json summary = {
         {"prompt_tokens", ids->size()},
         {"generated_tokens", result->tokens.size()},
-        {"finish_reason", result->stopped ? "stop" : "length"},
+        {"finish_reason", sampler::finish_reason_name(stop.reason())},
+        {"seed", seed},
         {"prefill_ms", result->prefill_seconds * 1000.0},
         {"prefill_tokens_per_s", per_second(ids->size(), result->prefill_seconds)},
         {"decode_ms", result->decode_seconds * 1000.0},

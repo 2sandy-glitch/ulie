@@ -222,6 +222,48 @@ ulie_smoke_test(generate_missing_model EXIT 4 OUTPUT "config.json" ARGS
 ulie_smoke_test(generate_unsupported_dtype EXIT 3 OUTPUT "f32 only" ARGS
   generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --dtype bf16)
 
+# ulie generate sampling flags (T16): range errors exit 2 before any model is read.
+ulie_smoke_test(generate_bad_temperature EXIT 2 OUTPUT "temperature = 3\\.0+ is out of range" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --temperature 3)
+ulie_smoke_test(generate_bad_top_p EXIT 2 OUTPUT "top_p = 0\\.0+ is out of range" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --top-p 0)
+string(REPEAT "x" 300 ulie_long_stop)
+ulie_smoke_test(generate_long_stop EXIT 2 OUTPUT "stop = a string of 300 bytes" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --stop ${ulie_long_stop})
+
+# Same seed twice gives the same text; a new seed differs; temperature 0 ignores the seed and the
+# filters (greedy). Runs the tiny random Qwen3 from the Hugging Face cache at the pinned golden
+# revision (tools/golden/models.json); skipped when it is not downloaded.
+file(READ "${PROJECT_SOURCE_DIR}/tools/golden/models.json" ulie_golden_models)
+string(JSON ulie_model_count LENGTH "${ulie_golden_models}" models)
+math(EXPR ulie_model_last "${ulie_model_count} - 1")
+foreach(i RANGE ${ulie_model_last})
+  string(JSON slug GET "${ulie_golden_models}" models ${i} slug)
+  if(slug STREQUAL "tiny-qwen3")
+    string(JSON ulie_tiny_repo GET "${ulie_golden_models}" models ${i} repo)
+    string(JSON ulie_tiny_rev GET "${ulie_golden_models}" models ${i} revision)
+  endif()
+endforeach()
+string(REPLACE "/" "--" ulie_tiny_folder "models--${ulie_tiny_repo}")
+function(ulie_generate_repeat_test name expect args_a args_b)
+  add_test(NAME smoke.${name}
+    COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> -DHUB_FOLDER=${ulie_tiny_folder}
+            -DREVISION=${ulie_tiny_rev} "-DARGS_A=${args_a}" "-DARGS_B=${args_b}"
+            -DEXPECT=${expect} -P "${CMAKE_CURRENT_SOURCE_DIR}/smoke/generate_repeat.cmake")
+  set_tests_properties(smoke.${name} PROPERTIES LABELS "smoke;integration"
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+endfunction()
+set(ulie_gen_common "--prompt|The capital of France is|--max-new-tokens|16")
+ulie_generate_repeat_test(generate_same_seed_same_text SAME
+  "${ulie_gen_common}|--temperature|0.8|--seed|42"
+  "${ulie_gen_common}|--temperature|0.8|--seed|42")
+ulie_generate_repeat_test(generate_new_seed_new_text DIFFERENT
+  "${ulie_gen_common}|--temperature|0.8|--seed|42|--ignore-eos"
+  "${ulie_gen_common}|--temperature|0.8|--seed|43|--ignore-eos")
+ulie_generate_repeat_test(generate_temperature_zero_is_greedy SAME
+  "${ulie_gen_common}"
+  "${ulie_gen_common}|--temperature|0|--seed|7|--top-k|3|--top-p|0.5")
+
 # Guard scripts (T05, D27 and D31): scripts/check_vendor_isolation.sh and check_golden_lock.sh
 # against planted files in a temporary folder (tests/guards/guard_case.sh). They need bash, so on
 # Windows (or with no bash) each case is reported as skipped, not passed.
