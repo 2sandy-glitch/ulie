@@ -72,6 +72,28 @@ ulie_add_gtest(ulie_models_integration_tests
   LINK ulie::models
   LABELS integration)
 
+# CPU forward pieces (T11): FP32 weight store, contiguous KV cache, one decoder layer vs a naive
+# double loop, greedy generation on a tiny random model.
+ulie_add_gtest(ulie_models_cpu_tests
+  SOURCES
+    unit/models_cpu/weight_store_test.cpp
+    unit/models_cpu/contiguous_kv_cache_test.cpp
+    unit/models_cpu/decoder_layer_test.cpp
+    unit/models_cpu/greedy_generate_test.cpp
+  LINK ulie::models_cpu ulie::engine
+  LABELS unit)
+target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
+
+# CPU FP32 forward pass and greedy generation (T11) against the locked goldens (D27): exact greedy
+# ids, top-20 and full logits, per-layer activations within tests/golden/tolerances.json. Weights
+# come from the Hugging Face cache at the pinned revision; without them each model is skipped.
+ulie_add_gtest(ulie_forward_golden_tests
+  SOURCES integration/models/golden_forward_test.cpp
+  LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_compile_definitions(ulie_forward_golden_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
 # Tokenizer (T09). The unit tests also call the C shim directly (ulie_tok.h) for its error paths.
 ulie_add_gtest(ulie_tokenizer_tests
   SOURCES
@@ -153,10 +175,22 @@ ulie_smoke_test(print_config_precedence EXIT 0 JSON
   OUTPUT "\"host\": {[^}]*\"0\\.0\\.0\\.0\",[^}]*\"file\".*\"port\": {[^}]*9002,[^}]*\"flag\".*\"max-num-seqs\": {[^}]*5,[^}]*\"env\""
   ENV ULIE_PORT=9001 ULIE_MAX_NUM_SEQS=5
   ARGS serve --config "${CMAKE_CURRENT_SOURCE_DIR}/smoke/ulie.toml" --port 9002 --print-config)
-foreach(command IN ITEMS serve generate doctor selftest bench)
+foreach(command IN ITEMS serve doctor selftest bench)
   ulie_smoke_test(placeholder_${command} EXIT 3 OUTPUT "not implemented yet \\(task T[0-9]+\\)"
     ARGS ${command})
 endforeach()
+
+# ulie generate (T11): usage errors exit 2 before any model is read; a missing folder exits 4.
+ulie_smoke_test(generate_needs_model EXIT 2 OUTPUT "--model DIR is required" ARGS
+  generate --prompt hi)
+ulie_smoke_test(generate_needs_prompt EXIT 2 OUTPUT "--prompt TEXT is required" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}")
+ulie_smoke_test(generate_bad_max_new_tokens EXIT 2 OUTPUT "--max-new-tokens must be" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --max-new-tokens 0)
+ulie_smoke_test(generate_missing_model EXIT 4 OUTPUT "config.json" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model" --prompt hi)
+ulie_smoke_test(generate_unsupported_dtype EXIT 3 OUTPUT "f32 only" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --dtype bf16)
 
 # Guard scripts (T05, D27 and D31): scripts/check_vendor_isolation.sh and check_golden_lock.sh
 # against planted files in a temporary folder (tests/guards/guard_case.sh). They need bash, so on

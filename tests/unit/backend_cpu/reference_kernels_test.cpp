@@ -94,6 +94,27 @@ TEST(RopeInvFreq, Llama3ScalingTable) {
         all_near(inv, {1.0F, 3.760603093e-02F, 5.248461610e-04F, 6.647869871e-06F}, 1e-6, 0.0));
 }
 
+TEST(RopeInvFreq, BitExactWithHuggingFaceFloat32) {
+    // Values printed by transformers' _compute_default_rope_parameters and
+    // _compute_llama3_parameters (torch 2.15.0, float32), as hex floats.
+    std::vector<float> inv(8);
+    ASSERT_TRUE(ulie::cpu::rope_inv_freq(16, 1000000.0, nullptr, inv.data()).ok());
+    const std::vector<float> want_default = {0x1.0p+0F,       0x1.6c310ep-3F,  0x1.030dc6p-5F,
+                                             0x1.708938p-8F,  0x1.0624dep-10F, 0x1.74eea6p-13F,
+                                             0x1.094564p-15F, 0x1.796182p-18F};
+    EXPECT_EQ(inv, want_default);
+    // Tiny Llama 3.2: theta 500000, head_dim 8, factor 32, low 1, high 4, original 8192.
+    const ulie::cpu::Llama3RopeScaling scaling{.factor = 32.0,
+                                               .low_freq_factor = 1.0,
+                                               .high_freq_factor = 4.0,
+                                               .original_max_position_embeddings = 8192.0};
+    std::vector<float> inv4(4);
+    ASSERT_TRUE(ulie::cpu::rope_inv_freq(8, 500000.0, &scaling, inv4.data()).ok());
+    const std::vector<float> want_llama3 = {0x1.0p+0F, 0x1.341190p-5F, 0x1.c26c40p-12F,
+                                            0x1.be2188p-20F};
+    EXPECT_EQ(inv4, want_llama3);
+}
+
 TEST(RopeInvFreq, RejectsBadParameters) {
     std::vector<float> inv(4);
     EXPECT_EQ(ulie::cpu::rope_inv_freq(7, 10000.0, nullptr, inv.data()).code(),

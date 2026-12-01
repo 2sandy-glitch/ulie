@@ -30,25 +30,41 @@ Status rope_inv_freq(size_t head_dim, double theta, const Llama3RopeScaling* sca
             "low_freq_factor < high_freq_factor");
     }
     ULIE_CHECK(inv_freq != nullptr, "rope_inv_freq: null output");
+    // Float32 arithmetic in Hugging Face's order (transformers computes these as float32 tensors,
+    // and python scalars join a float32 tensor as float32): exponent 2i/dim as a float division,
+    // base^exponent rounded once to float, then 1 / that as a float division. The power is taken
+    // in double and rounded, which matches torch's float32 pow except where torch's vector pow is
+    // itself off by one unit in the last place (1 of 64 values for Qwen3-0.6B).
     const size_t half = head_dim / 2;
-    const auto dim = static_cast<double>(head_dim);
+    const auto dim = static_cast<float>(head_dim);
+    const auto base = static_cast<float>(theta);
+    const auto two_pi = static_cast<float>(2.0 * std::numbers::pi);
     for (size_t i = 0; i < half; ++i) {
-        double f = 1.0 / std::pow(theta, static_cast<double>(2 * i) / dim);
+        const float exponent = static_cast<float>(2 * i) / dim;
+        const auto power =
+            static_cast<float>(std::pow(static_cast<double>(base), static_cast<double>(exponent)));
+        float f = 1.0F / power;
         if (scaling != nullptr) {
-            const double old_len = scaling->original_max_position_embeddings;
-            const double low_freq_wavelen = old_len / scaling->low_freq_factor;
-            const double high_freq_wavelen = old_len / scaling->high_freq_factor;
-            const double wavelen = 2.0 * std::numbers::pi / f;
-            if (wavelen > low_freq_wavelen) {
-                f /= scaling->factor;  // long wavelength: interpolate
-            } else if (!(wavelen < high_freq_wavelen)) {
-                // Between the two: blend the scaled and unscaled frequency.
-                const double smooth = (old_len / wavelen - scaling->low_freq_factor) /
-                                      (scaling->high_freq_factor - scaling->low_freq_factor);
-                f = ((1.0 - smooth) * f / scaling->factor) + (smooth * f);
-            }  // short wavelength: unchanged
+            // _compute_llama3_parameters, element by element, in float32.
+            const auto factor = static_cast<float>(scaling->factor);
+            const auto low = static_cast<float>(scaling->low_freq_factor);
+            const auto high = static_cast<float>(scaling->high_freq_factor);
+            const auto old_len = static_cast<float>(scaling->original_max_position_embeddings);
+            const auto low_freq_wavelen = static_cast<float>(
+                scaling->original_max_position_embeddings / scaling->low_freq_factor);
+            const auto high_freq_wavelen = static_cast<float>(
+                scaling->original_max_position_embeddings / scaling->high_freq_factor);
+            const float wavelen = two_pi / f;
+            const float scaled = wavelen > low_freq_wavelen ? f / factor : f;
+            if (!(wavelen < high_freq_wavelen) && !(wavelen > low_freq_wavelen)) {
+                // Between the two bands: blend the scaled and unscaled frequency.
+                const float smooth = ((old_len / wavelen) - low) / (high - low);
+                f = ((1.0F - smooth) * scaled / factor) + (smooth * scaled);
+            } else {
+                f = scaled;
+            }
         }
-        inv_freq[i] = static_cast<float>(f);
+        inv_freq[i] = f;
     }
     return {};
 }

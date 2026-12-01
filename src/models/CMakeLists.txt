@@ -15,3 +15,20 @@ ulie_add_module(models SOURCES
 # reader are the loader's private helpers, reached through a private include path.
 target_link_libraries(ulie_models PRIVATE nlohmann_json::nlohmann_json)
 target_include_directories(ulie_models PRIVATE "${PROJECT_SOURCE_DIR}/src/loader")
+
+# ulie::models_cpu: the FP32 CPU forward pass of the Llama-layout family (T11): weights widened to
+# FP32 once, a contiguous per-sequence KV cache, decoder layers on the CPU dispatch table.
+add_library(ulie_models_cpu STATIC
+  cpu/aligned_floats.cpp
+  cpu/weight_store.cpp
+  cpu/contiguous_kv_cache.cpp
+  cpu/linear.cpp
+  cpu/decoder_layer.cpp
+  cpu/llama_cpu_model.cpp)
+add_library(ulie::models_cpu ALIAS ulie_models_cpu)
+# Other modules include these headers as "models/cpu/<name>.h".
+target_include_directories(ulie_models_cpu PUBLIC "${PROJECT_SOURCE_DIR}/include"
+                                                  "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(ulie_models_cpu PUBLIC ulie::models ulie::loader ulie::backend_cpu)
+ulie_set_warnings(ulie_models_cpu)
+ulie_enable_sanitizers(ulie_models_cpu)

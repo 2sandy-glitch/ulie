@@ -15,6 +15,7 @@
 #include <CLI/CLI.hpp>
 
 #include "commands.h"
+#include "generate_command.h"
 #include "ulie/config.h"
 #include "ulie/config_keys.h"
 #include "ulie/env.h"
@@ -59,7 +60,8 @@ std::string option_help(const ConfigKeySpec& spec) {
 std::string footer() {
     std::string text =
         "Precedence: default < config file < ULIE_* env < flag. Unknown keys are errors.\n"
-        "Exit codes: 0 ok, 1 runtime error, 2 usage error, 3 not implemented.\n"
+        "Exit codes: 0 ok, 1 runtime error, 2 usage error, 3 unsupported or not implemented, "
+        "4 model load failure.\n"
         "Built backends: cpu";
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
     text += ' ';
@@ -74,7 +76,20 @@ struct Parsed {
     bool print_config = false;
     std::vector<std::string> values;  // one per config key, valid where the option count > 0
     std::vector<CLI::Option*> options;
+    GenerateArgs generate;
 };
+
+// The flags of `ulie generate`.
+void add_generate_flags(CLI::App& sub, GenerateArgs& args) {
+    sub.add_option("--prompt", args.prompt, "Prompt text")->type_name("TEXT");
+    sub.add_flag("--chat", args.chat,
+                 "Render the prompt as one user message with the model's chat template");
+    sub.add_option("--max-new-tokens", args.max_new_tokens, "Tokens to generate at most")
+        ->type_name("N")
+        ->capture_default_str();
+    sub.add_flag("--ignore-eos", args.ignore_eos,
+                 "Do not stop at the model's end-of-sequence ids (as the golden tests do)");
+}
 
 // Registers --version, --help, --config, --print-config, one option per config key and the
 // sub-commands. Extras are allowed so unknown flags get ULIE's own message with a hint.
@@ -104,7 +119,10 @@ std::unique_ptr<CLI::App> make_app(Parsed& parsed) {
         parsed.options.push_back(opt);
     }
     for (const Command& command : commands()) {
-        app->add_subcommand(std::string(command.name), std::string(command.help));
+        CLI::App* sub = app->add_subcommand(std::string(command.name), std::string(command.help));
+        if (command.name == "generate") {
+            add_generate_flags(*sub, parsed.generate);
+        }
     }
     return app;
 }
@@ -180,8 +198,11 @@ int run(std::span<const std::string> args, const EnvVars& env, std::ostream& out
         out << app->help();
         return kExitOk;
     }
+    if (chosen.front()->get_name() == "generate") {
+        return run_generate(*config, parsed.generate, out, err);
+    }
     for (const Command& command : commands()) {
-        if (chosen.front()->get_name() == command.name) {
+        if (chosen.front()->get_name() == command.name && !command.built) {
             err << "ulie " << command.name << ": not implemented yet (task " << command.task
                 << ")\n";
             return kExitNotImplemented;

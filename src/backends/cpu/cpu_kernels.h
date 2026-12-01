@@ -126,7 +126,8 @@ struct Llama3RopeScaling {
 };
 
 // inv_freq[i] = 1 / theta^(2i / head_dim) for i < head_dim / 2, then the Llama 3 scaling if
-// `scaling` is not null. Computed in double and rounded once to float.
+// `scaling` is not null. Computed in float32 in Hugging Face's operation order (T11: the goldens
+// use float32 inv_freq; a double computation differs in the last bit for about a third of them).
 // kInvalidArgument for an odd or zero head_dim, theta <= 0, or scaling with factor <= 0,
 // original_max_position_embeddings <= 0 or low_freq_factor >= high_freq_factor.
 Status rope_inv_freq(size_t head_dim, double theta, const Llama3RopeScaling* scaling,

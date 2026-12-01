@@ -12,14 +12,18 @@ constexpr int kExitOk = 0;
 constexpr int kExitRuntimeError = 1;
 constexpr int kExitUsage = 2;           // bad flag, bad setting, bad config file
 constexpr int kExitNotImplemented = 3;  // sub-command not built yet (shares the "unsupported" code)
+constexpr int kExitUnsupported = 3;     // platform, device or dtype this build cannot run
+constexpr int kExitModelLoad = 4;       // model, weights or tokenizer cannot be loaded
 
 struct Command {
     std::string_view name;
     std::string_view help;
     std::string_view task;  // task that builds it, for the placeholder message
+    bool built = false;     // false: prints the placeholder message and exits kExitNotImplemented
 };
 
-// serve, generate, doctor, selftest, bench: placeholders until their tasks land.
+// serve, generate, doctor, selftest, bench. generate is built (T11); the others are placeholders
+// until their tasks land.
 std::span<const Command> commands() noexcept;
 
 }  // namespace ulie::app
