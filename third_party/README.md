@@ -1,6 +1,6 @@
 # third_party/
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Dependency policy. No vendored source lives here: CMake fetches and pins every dependency.
 
@@ -30,12 +30,29 @@ Notes:
   `-Werror`, and only what a ULIE target links is built.
 - Offline and cached builds: [building.md](../docs/developer-guide/building.md#9-dependencies-and-offline-builds).
 
+## Rust crates (T09)
+
+The tokenizer shim `src/tokenizer/shim/` is a Rust crate. Cargo pins every crate, direct and
+indirect, in the committed `Cargo.lock` (with checksums); CMake builds it with
+`cargo build --release --locked`. Build details: [building.md](../docs/developer-guide/building.md#9a-rust-toolchain-tokenizer-shim-t09).
+
+| Crate | Version | Use | Licence | State |
+|---|---|---|---|---|
+| tokenizers (Hugging Face) | =0.23.2 | Encode and decode (ADR-0006, D11). No default features; pure-Rust fancy-regex via `unstable_wasm`; no onig, esaxx C++, progress bar or http | Apache-2.0 | Accepted (D11) |
+| minijinja | =3.1.0 | Chat templates, with fuel limits | Apache-2.0 | **Proposed, pending [RFC-0001](../docs/rfcs/0001-chat-template-engine.md)** |
+| minijinja-contrib | =3.1.0 | Python string and dict methods for templates (`pycompat` only) | Apache-2.0 | **Proposed, pending RFC-0001** |
+| serde_json | 1.x (lock: 1.0.154) | Render context JSON; already used by tokenizers | MIT OR Apache-2.0 | With tokenizers |
+
+The crate graph has 78 crates (build-time proc-macros included; checked 2026-12-01). Every one
+offers MIT or Apache-2.0 (some also Zlib, BSL-1.0, BSD-2-Clause or Unlicense as alternatives);
+unicode-ident adds Unicode-3.0. None is GPL. `cargo tree --manifest-path
+src/tokenizer/shim/Cargo.toml` lists them.
+
 ## Planned dependencies
 
 | Dependency | Use | Licence |
 |---|---|---|
 | spdlog | Logging (T04 decides) | MIT |
 | yaml-cpp | Config file (`--config`), planned after v0.1.0 (ADR-0013); not fetched in v0.1.0 | MIT |
-| HF tokenizers (Rust, via a small C shim) | Tokenizer | Apache-2.0 |
 
 System libraries, not fetched: BLAS (OpenBLAS or vendor BLAS), CUDA toolkit + cuBLAS, ROCm + hipBLAS.

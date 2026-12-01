@@ -36,6 +36,12 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   steps) for Qwen3-0.6B and tiny random Qwen3, Qwen2.5 and Llama 3.2 models at pinned revisions;
   `check_goldens.py` re-verifies the manifest hashes; pinned requirements; `make goldens`,
   `make goldens-check`. The golden files themselves are committed by Santhosh after review (D27).
+- Tokenizer and chat template, task T09 (2026-12-01): Rust C shim over Hugging Face
+  `tokenizers` 0.23.2 (`src/tokenizer/shim/`, built by cargo from CMake, `Cargo.lock` committed);
+  `ulie::tokenizer::Tokenizer`, a `StreamingDecoder` that never splits a UTF-8 character, and
+  `ChatTemplate` with step, output and time limits (ADR-0020). The template engine (minijinja) is
+  proposed in RFC-0001 and pending Santhosh's decision. CI and the developer image install a pinned
+  Rust toolchain (1.100.1).
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

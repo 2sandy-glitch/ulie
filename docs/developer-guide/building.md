@@ -1,6 +1,6 @@
 # Building ULIE
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 How to build ULIE from source on Linux, macOS and Windows. This page describes the build as it
 is after tasks T01 and T02 ([plan/tasks.md](../plan/tasks.md)): CMake presets, a Makefile, a
@@ -19,13 +19,15 @@ GoogleTest unit tests.
 | Shortcuts | `Makefile` on Linux and macOS | T01 |
 | Pinned toolchain | Developer image [docker/Dockerfile.build](../../docker/Dockerfile.build) | T01 |
 | C++ dependencies | FetchContent, pinned by release archive hash (from T02) | ADR-0018, [third_party/README.md](../../third_party/README.md) |
+| Rust (build time only) | cargo builds the tokenizer shim; crates pinned by `Cargo.lock` (from T09) | ADR-0006, section 9a |
 
 ## 2. Quick start
 
 ### Linux
 
-Needs: GCC 13+ or Clang 17+, CMake 3.28+ (4.x recommended), Ninja, git. The first configure needs
-internet access to download the pinned libraries (section 9).
+Needs: GCC 13+ or Clang 17+, CMake 3.28+ (4.x recommended), Ninja, git, and the Rust toolchain
+(cargo, section 9a). The first configure and build need internet access to download the pinned
+libraries and crates (sections 9 and 9a).
 
 ```sh
 make test                 # configure + build + ctest with the cpu preset
@@ -44,12 +46,13 @@ No local toolchain? Use the developer image: `make build-image` once, then `make
 ### macOS (Apple silicon, x86-64)
 
 Needs: Apple Clang from Xcode 15 or newer (`xcode-select --install`), CMake and Ninja
-(`brew install cmake ninja`). Same commands as Linux. macOS has the CPU backend only.
+(`brew install cmake ninja`), and Rust from [rustup.rs](https://rustup.rs). Same commands as Linux. macOS has the CPU backend only.
 
 ### Windows (x64, ARM64)
 
 Needs: Visual Studio 2022 17.10 or newer with the "Desktop development with C++" workload. It
-ships CMake and Ninja; check `cmake --version` is 3.28 or newer.
+ships CMake and Ninja; check `cmake --version` is 3.28 or newer. Also install Rust with
+`rustup-init.exe` from [rustup.rs](https://rustup.rs) (the default MSVC host toolchain).
 
 1. Open "Developer PowerShell for VS 2022" (x64), or the "ARM64 Native Tools Command Prompt" on
    ARM64. The presets use Ninja, so the compiler must come from this shell.
@@ -260,9 +263,39 @@ The Makefile passes the same options with `CMAKE_ARGS`:
 make test CMAKE_ARGS="-DFETCHCONTENT_BASE_DIR=$HOME/.cache/ulie-deps -DFETCHCONTENT_FULLY_DISCONNECTED=ON"
 ```
 
+## 9a. Rust toolchain (tokenizer shim, T09)
+
+The tokenizer is Hugging Face `tokenizers` (Rust) behind a small C shim in
+`src/tokenizer/shim/` ([ADR-0006](../adr/0006-tokenizer-hf-tokenizers-via-c-shim.md)). Rust is
+needed at build time only; the `ulie` binary links the shim statically.
+
+| Item | Value |
+|---|---|
+| Toolchain | Rust stable, minimal profile. Tested: 1.100.1 on the laptop (full build and tests) and in the developer image (`cargo build` and `cargo test` of the shim); CI pins the same version (`RUST_TOOLCHAIN` in ci.yml), not yet run in CI. The crates declare 1.85 as their minimum; older than 1.100.1 is untested |
+| Install (Linux, macOS) | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh -s -- -y --profile minimal` (installs into `~/.rustup` and `~/.cargo` for your user) |
+| Install (Windows) | `rustup-init.exe` from [rustup.rs](https://rustup.rs), MSVC host |
+| How CMake finds it | `cargo` on `PATH`, `$CARGO_HOME/bin`, `~/.cargo/bin`; or `-DULIE_CARGO=/path/to/cargo`. Without it, configure stops with these install steps |
+| Build | `cargo build --release --locked` into `build/<preset>/cargo/` (custom command in [cmake/UlieTokShim.cmake](../../cmake/UlieTokShim.cmake)); the static library is the IMPORTED target `ulie::tok_shim` |
+| Crates | Pinned by the committed `src/tokenizer/shim/Cargo.lock`; `--locked` fails if it would change. No C or C++ code in the crate graph |
+| Download | The first build downloads about 90 crates into `~/.cargo/registry` |
+| Offline | Run `cargo fetch --locked --manifest-path src/tokenizer/shim/Cargo.toml` once online, then set `CARGO_NET_OFFLINE=true` for configure and build (CMake then adds `--offline`) |
+| Sanitizers | The Rust code is not instrumented; ASan, UBSan and TSan builds link it as is and pass (2026-12-01, laptop) |
+
+Rust unit tests and lint of the shim (Python-style `tojson` floats, `strftime`,
+`{% generation %}` rewrite). `rustfmt.toml` uses the same 100 columns as `.clang-format`;
+`rustfmt` and `clippy` need `rustup component add rustfmt clippy` on a minimal install. Not run in
+CI yet.
+
+```sh
+cd src/tokenizer/shim
+cargo test --release --locked --target-dir ../../../build/cpu/cargo
+cargo fmt -- --check
+cargo clippy --release --locked --all-targets --target-dir ../../../build/cpu/cargo -- -D warnings
+```
+
 ## 10. Later tasks
 
 | Topic | Task |
 |---|---|
-| BLAS selection and the Rust tokenizer shim | With the CPU backend and tokenizer tasks |
+| BLAS selection | With the CPU backend task |
 | Runtime Docker images (CPU, CUDA, ROCm) | ST5 (v0.2) |

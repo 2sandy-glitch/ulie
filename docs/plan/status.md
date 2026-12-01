@@ -1,6 +1,6 @@
 # Status
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 Where each module stands. Updated at the end of every development day (2026-11-30 to 2026-12-17), then daily during buffer and testing. Tasks: [tasks.md](tasks.md). Dates and tracks: [timeline.md](timeline.md). Scope and gates: [scope.md](scope.md).
 
@@ -14,7 +14,7 @@ Where each module stands. Updated at the end of every development day (2026-11-3
 | core | [modules/core.md](../design/modules/core.md) | T03, T04 | in progress (branches feat/T03-core-types, feat/T04-logger-cli-config) | 2026-12-01 | T03: `Status`/`Result<T>`, `DType` with FP16/BF16 conversions, `TensorView`, checked maths; unit tests pass on the laptop (GCC, Clang, ASan, TSan); CI not yet run; not merged. T04 in progress (branch feat/T04-logger-cli-config, stacked on T03): JSON Lines logger, `ULIE_CHECK`, config key table, TOML/env/flag config loader, CLI11 `ulie` with `--print-config` and placeholder sub-commands; done-check passes on the laptop (GCC, Clang, ASan, TSan); CI not yet run; not committed |
 | loader | [modules/loader.md](../design/modules/loader.md) | T07, T41-T44, T46 | not started | 2026-11-30 | |
 | models | [modules/models.md](../design/modules/models.md) | T08, T11, ST6, T39, T49, T61, T63 | not started | 2026-11-30 | |
-| tokenizer | [modules/tokenizer.md](../design/modules/tokenizer.md) | T09, T66 | not started | 2026-11-30 | |
+| tokenizer | [modules/tokenizer.md](../design/modules/tokenizer.md) | T09, T66 | in progress (branch feat/T09-tokenizer, stacked on T06) | 2026-12-01 | T09: Rust shim over HF tokenizers 0.23.2 + C++ `Tokenizer`, `StreamingDecoder`, `ChatTemplate` with step/output/time limits. On the laptop (GCC 15 and Clang 21 with `-DULIE_WERROR=ON`, ASan+UBSan, TSan): golden ids, decode, streaming and chat template equal HF for all 4 registry models (8 prompts each); 179/179 ctest. Chat template engine (minijinja) pending Santhosh's decision on RFC-0001. Done-check item "shim builds on all CPU jobs" needs a CI run (Linux, Windows, sanitizers, CUDA, HIP jobs install pinned Rust; not yet run); goldens still uncommitted (T06); not committed |
 | ops-registry | [modules/ops-registry.md](../design/modules/ops-registry.md) | T19, T27, T48, T53 | not started | 2026-11-30 | |
 | backend-cpu | [modules/backend-cpu.md](../design/modules/backend-cpu.md) | T10, T14, T37, T42, T43, T47 | not started | 2026-11-30 | |
 | backend-cuda-hip | [modules/backend-cuda-hip.md](../design/modules/backend-cuda-hip.md) | T20, T21, T25, T53, T58, T59 | not started | 2026-11-30 | |
