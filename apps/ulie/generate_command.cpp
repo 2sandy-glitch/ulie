@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: Apache-2.0
+// generate_command.cpp: `ulie generate` on the CPU reference path (T11): load, tokenize (optionally
+// through the chat template), greedy decode with streaming text, print a JSON summary line.
+
+#include "generate_command.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <ostream>
+#include <span>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "backends/cpu/cpu_features.h"
+#include "backends/cpu/cpu_kernels.h"
+#include "commands.h"
+#include "engine/greedy_generate.h"
+#include "models/cpu/llama_cpu_model.h"
+#include "ulie/chat_template.h"
+#include "ulie/config.h"
+#include "ulie/dtype.h"
+#include "ulie/log.h"
+#include "ulie/status.h"
+#include "ulie/tokenizer.h"
+
+namespace ulie::app {
+
+namespace {
+
+double per_second(std::size_t count, double seconds) {
+    return seconds > 0.0 ? static_cast<double>(count) / seconds : 0.0;
+}
+
+int fail(std::ostream& err, int code, const std::string& message) {
+    err << "ulie generate: error: " << message << '\n';
+    return code;
+}
+
+// The prompt as token ids: plain text with the tokenizer's special tokens (BOS for Llama 3), or
+// the chat template's rendering of one user message encoded without them (as transformers does).
+Result<std::vector<tokenizer::TokenId>> prompt_ids(const std::filesystem::path& dir,
+                                                   const tokenizer::Tokenizer& tok,
+                                                   const GenerateArgs& args) {
+    if (!args.chat) {
+        return tok.encode(args.prompt, /*add_special=*/true);
+    }
+    ULIE_ASSIGN_OR_RETURN(const tokenizer::ChatTemplate tmpl,
+                          tokenizer::ChatTemplate::from_model_dir(dir));
+    const std::vector<tokenizer::ChatMessage> messages = {{.role = "user", .content = args.prompt}};
+    tokenizer::ChatRenderOptions options;
+    options.add_generation_prompt = true;
+    ULIE_ASSIGN_OR_RETURN(const std::string text, tmpl.render(messages, options));
+    return tok.encode(text, /*add_special=*/false);
+}
+
+}  // namespace
+
+int run_generate(const Config& config, const GenerateArgs& args, std::ostream& out,
+                 std::ostream& err) {
+    if (config.model.empty()) {
+        return fail(err, kExitUsage, "--model DIR is required (or ULIE_MODEL / the model key)");
+    }
+    if (args.prompt.empty()) {
+        return fail(err, kExitUsage, "--prompt TEXT is required");
+    }
+    if (args.max_new_tokens < 1 || args.max_new_tokens > kMaxNewTokens) {
+        return fail(err, kExitUsage,
+                    "--max-new-tokens must be between 1 and " + std::to_string(kMaxNewTokens));
+    }
+    if (config.dtype.has_value() && *config.dtype != DType::kF32) {
+        return fail(err, kExitUnsupported,
+                    "the CPU path runs f32 only in this build; --dtype " +
+                        std::string(dtype_name(*config.dtype)) + " arrives later");
+    }
+    Logger& log = global_logger();
+    const std::filesystem::path dir = config.model;
+
+    // Kernels: the cpu-simd setting (flag, env or file) picks the SIMD level.
+    const ulie::cpu::CpuKernels kernels =
+        ulie::cpu::select_cpu_kernels(ulie::cpu::detect_cpu_features(), config.cpu_simd, &log);
+    auto model = models::cpu::LlamaCpuModel::load(dir, &log, kernels);
+    if (!model.ok()) {
+        return fail(err, kExitModelLoad, model.status().to_string());
+    }
+    auto tok = tokenizer::Tokenizer::open(dir / "tokenizer.json");
+    if (!tok.ok()) {
+        return fail(err, kExitModelLoad, tok.status().to_string());
+    }
+    auto ids = prompt_ids(dir, *tok, args);
+    if (!ids.ok()) {
+        return fail(
+            err, ids.status().code() == ErrorCode::kNotFound ? kExitModelLoad : kExitRuntimeError,
+            ids.status().to_string());
+    }
+    const auto max_positions = model->config().max_position_embeddings;
+    const auto total = static_cast<int64_t>(ids->size()) + args.max_new_tokens;
+    if (total > max_positions) {
+        return fail(err, kExitUsage,
+                    "prompt (" + std::to_string(ids->size()) + " tokens) plus --max-new-tokens " +
+                        std::to_string(args.max_new_tokens) +
+                        " exceeds the model's max_position_embeddings " +
+                        std::to_string(max_positions));
+    }
+
+    engine::GreedyOptions options;
+    options.max_new_tokens = static_cast<std::size_t>(args.max_new_tokens);
+    if (!args.ignore_eos) {
+        const auto stops = model->config().stop_token_ids();
+        options.stop_ids.assign(stops.begin(), stops.end());
+    }
+    tokenizer::StreamingDecoder decoder(*tok, /*skip_special=*/true);
+    auto result = engine::greedy_generate(
+        *model, *ids, options, [&](const engine::GreedyStep& step) -> Status {
+            ULIE_ASSIGN_OR_RETURN(const std::string piece, decoder.push(step.token));
+            out << piece << std::flush;
+            return {};
+        });
+    if (!result.ok()) {
+        out << '\n';
+        return fail(err, kExitRuntimeError, result.status().to_string());
+    }
+    auto tail = decoder.finish();
+    out << tail.value_or(std::string()) << '\n';
+
+    const nlohmann::json summary = {
+        {"prompt_tokens", ids->size()},
+        {"generated_tokens", result->tokens.size()},
+        {"finish_reason", result->stopped ? "stop" : "length"},
+        {"prefill_ms", result->prefill_seconds * 1000.0},
+        {"prefill_tokens_per_s", per_second(ids->size(), result->prefill_seconds)},
+        {"decode_ms", result->decode_seconds * 1000.0},
+        {"decode_tokens_per_s", per_second(result->decode_forwards, result->decode_seconds)},
+        {"dtype", "f32"},
+        {"gemm", std::string(kernels.variant(ops::OpKind::kGemm))},
+    };
+    out << summary.dump() << '\n';
+    return kExitOk;
+}
+
+}  // namespace ulie::app
