@@ -44,6 +44,7 @@ endif()
 
 add_subdirectory(src/core)
 add_subdirectory(src/loader)
+add_subdirectory(src/models)
 if(ULIE_BACKEND_CUDA)
   add_subdirectory(src/backends/cuda)
 endif()

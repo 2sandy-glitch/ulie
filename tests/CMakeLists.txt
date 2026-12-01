@@ -52,6 +52,26 @@ ulie_add_gtest(ulie_loader_integration_tests
 target_compile_definitions(ulie_loader_integration_tests
   PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 
+ulie_add_gtest(ulie_models_tests
+  SOURCES
+    unit/models/model_config_test.cpp
+    unit/models/generation_config_test.cpp
+    unit/models/arch_registry_test.cpp
+    unit/models/weight_validator_test.cpp
+  LINK ulie::models nlohmann_json::nlohmann_json
+  LABELS unit)
+# Config samples live in tests/data/configs; the safetensors builders come from the loader tests.
+target_include_directories(ulie_models_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
+                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/models")
+target_compile_definitions(ulie_models_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+
+# Normalises and validates the real Qwen3-0.6B and the tiny random Qwen3, Qwen2.5 and Llama 3.2
+# from the Hugging Face cache; each is skipped with download instructions when absent.
+ulie_add_gtest(ulie_models_integration_tests
+  SOURCES integration/models/real_model_config_test.cpp
+  LINK ulie::models
+  LABELS integration)
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib
