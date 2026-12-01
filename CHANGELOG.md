@@ -65,6 +65,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `--max-new-tokens`, `--ignore-eos`; streamed text plus a JSON speed summary; exit 4 on model load
   failure); golden tests for Qwen3-0.6B and tiny Qwen3, Qwen2.5, Llama 3.2. RoPE `inv_freq` now in
   float32 as transformers computes it; the built-in blocked GEMM accumulates in double.
+- Paged KV bookkeeping, task T12 (2026-12-01): `ulie::kv_cache` block pool with ref counts and
+  LRU free/evictable lists, block tables with copy-on-write fork, deterministic versioned block
+  hash (SipHash-2-4, D30) with token compare on hit, staged block-table diffs (D28), CSR int32 page
+  table export, scheduler-facing `KvManager` (FR-S11); invariant-checked property test and a
+  libFuzzer target.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
