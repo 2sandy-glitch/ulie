@@ -41,6 +41,7 @@ The releases in order. v0.1.0 to v0.6.0 are all built in December 2026 ([D37](..
 | Hybrid linear attention | Qwen3.5 Gated DeltaNet path through the reserved state cache kind |
 | Memory tiers | CPU KV offload, block export and import |
 | Adapters | LoRA |
+| Rust router (`ulie-router`) | A separate Rust program in front of several `ulie serve` instances: load balancing, prefix-aware routing from KV events, health checks, retries. Same pattern as the Hugging Face TGI router and the SGLang router. The engine and its API stay in C++. Needs an RFC first ([D35](../decisions.md)). Santhosh, 2026-12-02 |
 
 ## 5. Where the old milestones went
 

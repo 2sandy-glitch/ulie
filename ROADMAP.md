@@ -30,6 +30,6 @@ Scope roughly triples the earlier December plan; the risk is very high ([D37](do
 |---|---|
 | v0.7+ | Anything cut or still experimental in December; optional rented-card proofs |
 | v1.0 | Production hardening |
-| v1.x | Speculative decoding, more backends, memory tiers, LoRA |
+| v1.x | Speculative decoding, more backends, memory tiers, LoRA, a Rust router in front of several engines |
 
 Details: [docs/plan/roadmap.md](docs/plan/roadmap.md). Design changes go through [RFCs](docs/rfcs/README.md).

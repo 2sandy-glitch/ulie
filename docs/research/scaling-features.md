@@ -199,7 +199,7 @@ Unknowns to record first: PCIe generation and RAM size/speed on PC-1 and PC-2, w
 - **Layer split.** One process drives several devices. Each device has a physical KV pool for its own layers, under one shared set of logical block ids. KvManager and the scheduler do not change. Hidden rows move by peer copy or a pinned host bounce.
 - **TP=2.** Single process, `ncclGroupStart/End`, KV split by kv_heads/TP. Sampling runs on rank 0 after a logits all-gather.
 - **Remote stage (v1.x).** A worker receives {StepPlan, block-table diffs, hidden rows} with one round trip per step. It binds to a private interface and uses an allowlist (ADR-0020).
-- **DP.** Emit vLLM-style BlockStored/BlockRemoved events and metric aliases. Do not write a router. Vendor figures for prefix-aware routing (Dynamo 20x TTFT vs round-robin; llm-d 57x) are upper bounds on prefix-heavy traces.
+- **DP.** Emit vLLM-style BlockStored/BlockRemoved events and metric aliases. No router in December; until ours exists, use the SGLang router or llm-d. Santhosh (2026-12-02) chose a ULIE Rust router for v1.x, modelled on the TGI and SGLang routers ([roadmap](../plan/roadmap.md#4-after-v10-v1x)). Vendor figures for prefix-aware routing (Dynamo 20x TTFT vs round-robin; llm-d 57x) are upper bounds on prefix-heavy traces.
 
 ### 6.3 Disaggregated prefill and decode
 
