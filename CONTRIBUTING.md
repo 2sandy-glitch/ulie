@@ -89,7 +89,8 @@ docs and internal refactors do not need an RFC.
 - Santhosh reviews every PR. Core code (block pool, scheduler, kernels, sampler, engine loop) gets a
   line-by-line review and a written "why" in the PR. Plumbing may merge on passing local checks plus a skim.
 - GPU jobs never run on a PR from a fork until the maintainer approves that exact commit.
-- Santhosh merges every PR; PRs are squash-merged and the branch is kept. The maintainer may close a PR that ignores this guide, duplicates other work,
+- Santhosh merges every PR; PRs are merged with a merge commit (never squashed, so each
+  small signed commit is kept) and the branch is kept. The maintainer may close a PR that ignores this guide, duplicates other work,
   or does not fit the architecture.
 
 ## 7. AI assistance

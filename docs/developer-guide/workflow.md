@@ -31,7 +31,7 @@ public or on a paid plan, "never push to `main` or `dev/dec-2026`" is a rule eve
 | 6 | AI → Santhosh | Ask: "push and open the pull request?" |
 | 7 | AI | Push the branch only after Santhosh says yes, and write the filled-in pull request description (task, what, why, real test output, hardware, ticked checklist) for him to paste. The pull request targets `dev/dec-2026` |
 | 8 | Santhosh | Decide whether CI runs for this pull request (section 5) |
-| 9 | Santhosh | Review the pull request on GitHub and press **Merge** |
+| 9 | Santhosh | Review the pull request on GitHub and press **Merge** ("Create a merge commit", never squash or rebase, so the small signed commits and stacked branches stay intact). The AI may merge only when Santhosh explicitly asks, in task order |
 | 10 | AI | Switch to `dev/dec-2026`, pull, and start the next task. The merged branch stays |
 
 ## 3. Commit messages
