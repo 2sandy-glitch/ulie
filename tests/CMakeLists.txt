@@ -1,5 +1,5 @@
 # ULIE tests: GoogleTest unit tests (found by gtest_discover_tests) and smoke tests of the ulie
-# program. Labels: unit, third_party, smoke (docs/developer-guide/testing.md).
+# program. Labels: unit, third_party, smoke, guards (docs/developer-guide/testing.md).
 
 include(GoogleTest)
 
@@ -75,4 +75,31 @@ ulie_smoke_test(print_config_precedence EXIT 0 JSON
 foreach(command IN ITEMS serve generate doctor selftest bench)
   ulie_smoke_test(placeholder_${command} EXIT 3 OUTPUT "not implemented yet \\(task T[0-9]+\\)"
     ARGS ${command})
+endforeach()
+
+# Guard scripts (T05, D27 and D31): scripts/check_vendor_isolation.sh and check_golden_lock.sh
+# against planted files in a temporary folder (tests/guards/guard_case.sh). They need bash, so on
+# Windows (or with no bash) each case is reported as skipped, not passed.
+set(ulie_guard_cases
+  vendor_planted_cuda_include_fails
+  vendor_planted_hip_include_fails
+  vendor_include_in_backends_passes
+  vendor_spikes_and_third_party_skipped
+  golden_change_without_approval_fails
+  golden_change_with_approval_passes
+  golden_no_locked_change_passes)
+if(NOT WIN32)
+  find_program(ULIE_BASH bash)
+endif()
+foreach(case IN LISTS ulie_guard_cases)
+  if(ULIE_BASH)
+    add_test(NAME guards.${case}
+      COMMAND "${ULIE_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/guards/guard_case.sh"
+              "${PROJECT_SOURCE_DIR}/scripts" ${case})
+    set_tests_properties(guards.${case} PROPERTIES LABELS guards)
+  else()
+    add_test(NAME guards.${case}
+      COMMAND "${CMAKE_COMMAND}" -E echo "SKIPPED: guard tests need bash (not run on Windows)")
+    set_tests_properties(guards.${case} PROPERTIES LABELS guards SKIP_REGULAR_EXPRESSION "SKIPPED:")
+  endif()
 endforeach()

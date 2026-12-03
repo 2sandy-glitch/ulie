@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# ULIE pre-commit hook (task T05). Owner: Santhosh. Last updated: 2026-12-01.
+#
+# Install with `make hooks` (copies this file to .git/hooks/pre-commit; git config is not
+# changed). CI runs only on demand (D36), so this hook is the everyday guard. It checks the
+# staged changes only, so it stays fast:
+#   1. vendor isolation (D31): no CUDA/HIP/vendor include outside src/backends/;
+#   2. golden lock (D27): no staged change under tests/golden/ unless Santhosh sets
+#      ULIE_GOLDEN_OK=1 for that commit;
+#   3. clang-format on staged C/C++/CUDA files (skipped with a warning if clang-format is missing).
+# The checks live in scripts/, so a pulled update takes effect without reinstalling the hook.
+
+set -u
+top=$(git rev-parse --show-toplevel) || exit 1
+cd "$top" || exit 1
+status=0
+
+bash scripts/check_vendor_isolation.sh --staged || status=1
+
+# Only ULIE_GOLDEN_OK approves here; a GOLDEN_APPROVED left in the shell does not.
+GOLDEN_APPROVED=${ULIE_GOLDEN_OK:-0} bash scripts/check_golden_lock.sh --staged || status=1
+
+# Same file set as `make format-check`, limited to staged files (working-tree content is checked).
+staged_cpp=()
+while IFS= read -r -d '' f; do
+  staged_cpp+=("$f")
+done < <(git diff --cached --name-only -z --diff-filter=ACMR -- '*.h' '*.hpp' '*.cpp' '*.cu' '*.cuh')
+if [ "${#staged_cpp[@]}" -gt 0 ]; then
+  if command -v clang-format >/dev/null 2>&1; then
+    if clang-format --dry-run --Werror "${staged_cpp[@]}"; then
+      echo "Format: OK (${#staged_cpp[@]} staged files)"
+    else
+      echo "Format: FAILED. Run 'make format' (or clang-format -i on the files above)." >&2
+      status=1
+    fi
+  else
+    echo "Format: SKIPPED, clang-format not found. Run 'make format-check' before asking to commit." >&2
+  fi
+fi
+
+if [ "$status" -ne 0 ]; then
+  echo "pre-commit: blocked. Fix the problems above and stage again." >&2
+fi
+exit "$status"
