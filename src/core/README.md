@@ -1,6 +1,6 @@
 # src/core/
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T03 types built) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Base types and plumbing every other module uses.
 

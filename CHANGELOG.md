@@ -19,6 +19,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - Pinned third-party libraries, task T02 (2026-11-30): GoogleTest 1.18.0, CLI11 2.7.2,
   nlohmann/json 3.12.0 and cpp-httplib 0.69.0 through FetchContent, each pinned by release archive
   SHA-256; unit tests moved to GoogleTest; a third-party smoke test.
+- Core types, task T03 (2026-12-01): `Status`, `Result<T>` and error codes; `DType` with FP16/BF16
+  conversions; non-owning `TensorView` with checked sizes and slice, select, transpose, reshape.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
