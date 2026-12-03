@@ -26,6 +26,8 @@ list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(UlieWarnings)
 include(UlieSanitizers)
 include(UlieTargets)
+# Pinned third-party libraries (T02). GoogleTest only when ULIE_BUILD_TESTS is ON.
+include(UlieDependencies)
 
 # GPU languages are enabled only on request, so a CPU build never needs a GPU toolchain.
 if(ULIE_BACKEND_CUDA OR ULIE_BACKEND_HIP)

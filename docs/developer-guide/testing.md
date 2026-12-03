@@ -66,7 +66,12 @@ ulie selftest --suite full            # on a GPU machine
 ulie selftest --mutants               # mutation self-test
 ```
 
-Labels: `unit`, `kernel`, `golden`, `integration`, `fuzz`, `slow`.
+Labels: `unit`, `kernel`, `golden`, `integration`, `fuzz`, `slow`; also `smoke` (runs the `ulie`
+program) and `third_party` (pinned libraries build with ULIE's flags).
+
+Unit tests use GoogleTest (pinned in T02). Each test binary is registered with
+`gtest_discover_tests(... DISCOVERY_MODE PRE_TEST)`, so every `TEST()` is its own `ctest` entry
+and test binaries are never run at build time (safe for cross and sanitizer builds).
 
 ## 5. When a test fails
 
