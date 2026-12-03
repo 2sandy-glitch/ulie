@@ -111,3 +111,6 @@
 - name: "run-ci-full"
   color: "0e8a16"
   description: "Run CI on Linux, Windows and macOS: checkpoints and releases only (D36)"
+- name: "golden-approved"
+  color: "b60205"
+  description: "Santhosh approved changes under tests/golden/ (D27)"

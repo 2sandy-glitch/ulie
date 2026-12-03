@@ -75,6 +75,7 @@ CI is not run on every commit. Every commit is checked locally before Santhosh i
 | Format | `make format-check` |
 | Build, unit and golden tests | `make test` (uses `PRESET=cpu`) |
 | Sanitizers, when the task touches memory, threads or parsers | `make asan` and `make tsan` |
+| Guards: vendor isolation (D31) and golden lock (D27) | `make guards` |
 | GPU compile, when the task touches `src/backends/` | `make build PRESET=cuda` or `make build PRESET=hip` (needs the CUDA or ROCm toolkit), or rely on CI with the `run-ci` label |
 
 Any of the CPU checks can run in the pinned developer image with `IN_DOCKER=1` (for example
@@ -82,6 +83,17 @@ Any of the CPU checks can run in the pinned developer image with `IN_DOCKER=1` (
 toolchains. On Windows, use the preset commands in [building.md](building.md#2-quick-start).
 
 The real output goes into the commit's `Verified:` line and the pull request.
+
+**Pre-commit hook.** Run `make hooks` once per clone. It copies
+[scripts/hooks/pre-commit](../../scripts/hooks/pre-commit) into `.git/hooks/` (git config is not
+changed). On every commit it checks the staged changes: vendor isolation, golden lock and
+clang-format on staged C/C++ files. Because CI runs only on demand (section 5), this hook is the
+everyday guard. A staged change under `tests/golden/` is blocked unless Santhosh commits with
+`ULIE_GOLDEN_OK=1`. AI agents never set `ULIE_GOLDEN_OK` and never use `--no-verify`.
+
+**Golden approval in CI.** The CI `guards` job fails a pull request that changes `tests/golden/`
+unless it has the `golden-approved` label. Only Santhosh adds that label; adding it to a
+CI-labelled pull request re-runs CI.
 
 ## 5. CI: only when it matters
 
@@ -96,8 +108,7 @@ cases:
 | Santhosh asks for it | **Run workflow** button (manual dispatch) |
 
 Why: private-repo CI minutes are limited (Windows runners count 2x and macOS 10x), and the local
-checks in section 4 cover the normal case. CI jobs, when they run: format and vendor-isolation
-check, Linux CPU build and tests, sanitizers, CUDA and HIP compile-only, golden tests; Windows x64 CPU builds only at checkpoints and releases.
+checks in section 4 cover the normal case. CI jobs, when they run: format check, guards (vendor isolation, golden lock), Linux CPU build and tests, sanitizers, CUDA and HIP compile-only, golden tests; Windows x64 CPU builds only at checkpoints and releases.
 For now CI covers **Linux and Windows x64 only** (Santhosh, 2026-11-30). macOS and arm64 runners are
 off until the repository variables `ULIE_MACOS_RUNNERS` / `ULIE_ARM_RUNNERS` are set to `true`.
 

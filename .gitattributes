@@ -50,3 +50,6 @@ tools/**       linguist-detectable=true
 *.cu           linguist-language=Cuda
 *.cuh          linguist-language=Cuda
 *.hip          linguist-language=C++
+
+# Hook scripts have no extension; keep them LF so they run from Git Bash too.
+scripts/hooks/* text eol=lf
