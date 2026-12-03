@@ -31,7 +31,8 @@ public text (D24). Rules for any AI agent: [AGENTS.md](AGENTS.md).
 - **RFC rule (D35):** interface change, new dependency or changed decision needs an RFC first.
 - Honest numbers only: no invented measurements; report misses ([benchmarking](docs/developer-guide/benchmarking.md)).
 - **Workflow ([workflow.md](docs/developer-guide/workflow.md)):** one branch per task
-  (`feat/T07-...`) from `main`; never push to `main`; never merge, delete a branch, tag or
+  (`feat/T07-...`) from `dev/dec-2026`, the latest code, and PRs target it; `main` gets
+  `dev/dec-2026` at each version gate. Never push to `main` or `dev/dec-2026`; never merge, delete a branch, tag or
   force-push. Ask "commit?" and "push and open the PR?" and act only on Santhosh's yes. He merges.
   Merged branches are kept.
 - **Commits:** one per task, scoped subject (`feat(loader): ...`), detailed body, `Task:` and

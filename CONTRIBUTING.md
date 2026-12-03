@@ -81,7 +81,7 @@ docs and internal refactors do not need an RFC.
 
 ## 6. Review and merge
 
-- Work happens on one branch per task (`feat/T07-...`, `fix/...`); nobody pushes to `main`. Merged
+- Work happens on one branch per task (`feat/T07-...`, `fix/...`); pull requests target `dev/dec-2026` (the latest code); nobody pushes to `main` or `dev/dec-2026`. Merged
   branches are kept. Full flow: [workflow.md](docs/developer-guide/workflow.md).
 - Every commit passes the local checks (format, build, tests). CI runs only when it matters:
   checkpoints, build/CI/backend/kernel changes (`run-ci` label), release tags, or when Santhosh

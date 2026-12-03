@@ -18,7 +18,7 @@ These rules apply to any AI coding agent working in this repository. The full ru
 7. **No new dependencies or interface changes** without an accepted RFC ([docs/rfcs/](docs/rfcs/README.md)).
 8. **No invented numbers.** Report only what you measured, with the machine. Report failures and misses.
 9. **No commits, pushes, merges, tags, branch deletions or git config changes** unless Santhosh tells
-   you to. Work on a task branch (`feat/T07-...`), never on `main`. Run the local checks before asking
+   you to. Work on a task branch (`feat/T07-...`), never on `main` or `dev/dec-2026`. Run the local checks before asking
    to commit; never start CI yourself. Flow and commit format: [workflow.md](docs/developer-guide/workflow.md).
    No `Introduced-by:` or AI attribution lines. Never store tokens or secrets.
 10. **Update [docs/plan/status.md](docs/plan/status.md)** when a task's done-check passes, and the module page

@@ -434,6 +434,19 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 - **Amends:** D26 (scope, stretch list and slip rule; the dates stand). Also moves INT4 from "after
   December" to v0.3.0; it stays a v1.0 Must (D32). Plan: [plan/README.md](plan/README.md).
 
+## D38. Integration branch `dev/dec-2026` (4 Dec 2026)
+- **Decision:**
+  - `dev/dec-2026` is the latest code for the December cycle. Task branches start from it and
+    every task pull request targets it.
+  - `main` is the stable branch. Santhosh merges `dev/dec-2026` into `main` when a version gate
+    passes; release tags come from `main`.
+  - Nobody pushes to either branch directly. Everything else in D36 stays.
+  - When a branch is pushed, the AI writes a filled-in pull request description (task, what,
+    why, real test output, hardware, ticked checklist) for Santhosh to paste.
+- **Why:** `main` stays stable while many task branches land quickly during December.
+- **Amends:** D36 ("one branch per task from `main`").
+- **Process:** [developer-guide/workflow.md](developer-guide/workflow.md).
+
 ## OPEN-1. AI-assistance disclosure in commits (open; default applies)
 - **Question:** should commits say when an AI tool helped write them (for example an
   `Assisted-by:` trailer), or should a stated policy cover it?
