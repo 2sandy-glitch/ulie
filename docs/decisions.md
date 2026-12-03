@@ -177,6 +177,8 @@ followed, and that is said below. Any of these can be overturned at review; the 
   errors; `version:` key from day one; secrets only from env or files.
 - **Format:** **YAML**, following the owner's brief (the research found no evidence either way
   between TOML and YAML).
+- **Amendment 2026-12-01 (pending Santhosh's review):** v0.1.0 reads a **TOML** file through
+  CLI11 (no new dependency); YAML may follow. Keys and precedence unchanged. See ADR-0013.
 
 ## D19. Deployment: Docker first, Kubernetes example later (settles R11)
 - **Decision:** CPU and CUDA Docker images as a Must at the first serving milestone; ROCm image when

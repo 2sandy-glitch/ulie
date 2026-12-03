@@ -21,6 +21,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   SHA-256; unit tests moved to GoogleTest; a third-party smoke test.
 - Core types, task T03 (2026-12-01): `Status`, `Result<T>` and error codes; `DType` with FP16/BF16
   conversions; non-owning `TensorView` with checked sizes and slice, select, transpose, reshape.
+- Logger, CLI and config, task T04 (2026-12-01): JSON Lines logger with levels, request id and
+  secret redaction; `ULIE_CHECK`; one config key table for flags, `ULIE_*` env vars and a TOML
+  config file (precedence default < file < env < flag, unknown keys are errors); `ulie --help`,
+  `--print-config`, `--config` and placeholder sub-commands `serve`, `generate`, `doctor`,
+  `selftest`, `bench` (exit code 3 until built).
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

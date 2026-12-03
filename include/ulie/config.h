@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+// ulie/config.h: the typed Config and load_config() (precedence default < file < env < flag).
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "ulie/dtype.h"
+#include "ulie/env.h"
+#include "ulie/log.h"
+#include "ulie/status.h"
+
+namespace ulie {
+
+// Where a final value came from. Later sources win: default < file < env < flag.
+enum class ConfigSource : uint8_t {
+    kDefault = 0,
+    kFile = 1,  // the TOML file named by --config or ULIE_CONFIG
+    kEnv = 2,   // a ULIE_* environment variable
+    kFlag = 3,  // a command-line flag
+};
+
+// "default", "file", "env", "flag".
+std::string_view config_source_name(ConfigSource source) noexcept;
+
+// The final value of one key, as text, and its source.
+struct ConfigEntry {
+    std::string key;
+    std::string value;
+    ConfigSource source = ConfigSource::kDefault;
+};
+
+// Every setting, typed. Fields are filled by load_config() from the key table defaults
+// (src/core/config_keys.cpp is the one place defaults live); the initial values below only
+// keep a default-constructed Config well defined.
+struct Config {
+    LogLevel log_level = LogLevel::kInfo;
+    LogFormat log_format = LogFormat::kJson;
+    std::string host;
+    uint16_t port = 0;
+    std::string model;           // model folder; empty: not set
+    std::optional<DType> dtype;  // nullopt: "auto"
+    int64_t max_num_seqs = 0;
+    int64_t max_num_batched_tokens = 0;
+    std::string api_key_file;  // path only; the file is never read or printed here
+
+    std::string config_file;           // the file that was read; empty: none
+    std::vector<ConfigEntry> entries;  // one per key, in table order
+
+    // The entry for `key`, or nullptr.
+    [[nodiscard]] const ConfigEntry* entry(std::string_view key) const noexcept;
+};
+
+// A flag the command line set: key without the leading "--", and its text value.
+struct ConfigFlag {
+    std::string key;
+    std::string value;
+};
+
+struct ConfigInputs {
+    std::string config_file;        // from --config; empty: use ULIE_CONFIG from env, if set
+    EnvVars env;                    // usually process_env(); tests pass their own
+    std::vector<ConfigFlag> flags;  // flags in command-line order; a later one wins
+};
+
+// Builds the final Config: defaults, then the TOML file, then ULIE_* env vars, then flags.
+// Errors (each names the key and the source):
+//   kInvalidArgument  unknown key in the file, unknown ULIE_* env var, unknown flag key,
+//                     or a value of the wrong type or out of range
+//   kNotFound         the config file does not exist
+//   kIoError          the config file exists but cannot be read
+//   kParseError       the config file is not valid TOML for ULIE (sections, arrays, bad version)
+// Env vars not starting with "ULIE_" are ignored. ULIE_CONFIG names the config file and is the
+// only ULIE_* variable that is not a key.
+Result<Config> load_config(const ConfigInputs& inputs);
+
+// The final config as pretty JSON: {"config_file": path|null, "keys": {key: {"value", "source"}}}.
+// Integers are JSON numbers; secret values are "<redacted>".
+std::string config_to_json(const Config& config);
+
+}  // namespace ulie

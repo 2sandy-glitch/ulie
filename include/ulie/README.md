@@ -8,7 +8,7 @@ Public C++ headers: the small API other programs and the `ulie` binary use.
 |---|---|
 | Goes here | Engine entry points, request and output types, status codes, version macro |
 | Never here | Vendor (CUDA/HIP/BLAS) headers, private module headers, implementation detail |
-| Key interfaces | `ulie/version.h`, `ulie/status.h` (`Status`, `Result<T>`), `ulie/engine.h` |
+| Key interfaces | `ulie/version.h`, `ulie/status.h` (`Status`, `Result<T>`), `ulie/log.h`, `ulie/check.h`, `ulie/config.h`, `ulie/config_keys.h`, `ulie/env.h`, later `ulie/engine.h` |
 | Depends on | C++20 standard library only |
 | Planned build day | Day 2, 2026-12-01 (T03); grows with T15 and T17 |
 

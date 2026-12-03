@@ -1,56 +1,114 @@
 # Configuration
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T04 keys built) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
-> **Planned for v0.1.0.** Keys and defaults are the design. Final defaults are set when each
-> feature lands and is measured. `ulie serve --help` will be the generated, exact list.
+> **Partly built (T04).** The keys in section 2 work today. The keys in section 3 are the design
+> and arrive with their features. `ulie --help` prints the exact list of the binary you run.
 
-## 1. One key, two spellings
+## 1. One key, three spellings
 
-Every setting is one key with two spellings in v0.1.0 ([ADR-0013](../adr/0013-configuration-flags-env-yaml.md)):
+Every setting is one key from one table in the code
+([ADR-0013](../adr/0013-configuration-flags-env-yaml.md)), so the spellings cannot drift apart:
 
 | Input | Example | Typical use |
 |---|---|---|
 | Flag | `--max-num-seqs 16` | Command line, scripts |
 | Environment variable | `ULIE_MAX_NUM_SEQS=16` | Containers, services |
+| Config file key (TOML) | `max-num-seqs = 16` | Kubernetes ConfigMaps, saved setups |
+
+Precedence, lowest to highest: **default < config file < environment variable < flag**.
 
 Rules:
 
-- Precedence: flag > environment variable > default.
 - Key names use hyphens. The env name is `ULIE_` plus the key in upper case with underscores.
-- Unknown keys and bad values are errors. ULIE names the key and the nearest valid key and exits
-  with code 2 before loading the model.
-- `--print-config` prints every key, its final value and where it came from, with secrets masked.
-- Secrets (API keys) come from an env var or a file, never a flag value.
+- The config file is named by `--config FILE`, or by `ULIE_CONFIG` when no `--config` is given.
+- Unknown keys are errors in every source, and so are bad values, even in a layer that a higher
+  layer overrides. ULIE names the key, the source and, when one is close, the nearest valid key,
+  then exits with code 2 before doing anything else.
+- Every environment variable that starts with `ULIE_` must be a key (or `ULIE_CONFIG`). Other
+  variables are ignored.
+- `--print-config` prints every key, its final value and where it came from, then exits.
+  Secret values are shown as `<redacted>`.
+- Secrets (API keys) come from an env var or a file, never a flag value. `api-key-file` is a path;
+  the file is not read by the config code and its contents are never printed or logged.
 
-A YAML config file (`--config`) is designed in ADR-0013 and planned after v0.1.0.
+## 2. Keys built in v0.1.0 (T04)
 
-## 2. Main keys (planned)
+| Key | Env | Type | Default | Meaning |
+|---|---|---|---|---|
+| `log-level` | `ULIE_LOG_LEVEL` | `trace`, `debug`, `info`, `warn`, `error` | `info` | Lowest log level written |
+| `log-format` | `ULIE_LOG_FORMAT` | `json`, `text` | `json` | Log lines: JSON for machines, text for people |
+| `host` | `ULIE_HOST` | string | `127.0.0.1` | Address the server listens on |
+| `port` | `ULIE_PORT` | int, 1-65535 | `8000` | HTTP port |
+| `model` | `ULIE_MODEL` | path | none | Local model folder (safetensors + config + tokenizer) |
+| `dtype` | `ULIE_DTYPE` | `auto`, `f32`, `f16`, `bf16` | `auto` | Weight and compute type. `auto` picks the best the device supports |
+| `max-num-seqs` | `ULIE_MAX_NUM_SEQS` | int, 1-1048576 | `64` | Most requests in one step |
+| `max-num-batched-tokens` | `ULIE_MAX_NUM_BATCHED_TOKENS` | int, 1-16777216 | `2048` | Token budget per step (scheduler) |
+| `api-key-file` | `ULIE_API_KEY_FILE` | path | none | File with the API key(s); enables `Authorization: Bearer` checks (T17) |
+
+Defaults for `max-num-seqs` and `max-num-batched-tokens` are starting points; the December test
+runs set the final ones, recorded in the [changelog](../../CHANGELOG.md).
+
+Command-line only: `--config FILE`, `--print-config`, `--help`, `-V/--version`.
+
+## 3. Keys planned with their features
 
 | Key | Type | Default (planned) | Meaning |
 |---|---|---|---|
-| `model` | path | required | Local model folder (safetensors + config + tokenizer) |
 | `served-model-name` | string | folder name | Name shown in `/v1/models` and accepted in requests |
-| `host` | string | `127.0.0.1` | Address to listen on |
-| `port` | int | `8000` | HTTP port |
 | `device` | string | `auto` | `auto`, `cpu`, `cuda:N`, `hip:N` |
-| `dtype` | enum | `auto` | Weight/compute type: `auto`, `fp32`, `fp16`, `bf16`. `auto` picks the best the device supports |
 | `max-model-len` | int | from model config | Longest prompt + output per request |
-| `max-num-seqs` | int | to be measured | Most requests in one step |
-| `max-num-batched-tokens` | int | to be measured | Token budget per step (scheduler) |
 | `kv-block-size` | int | backend's preferred size | Tokens per KV block |
 | `kv-memory-fraction` | float | to be measured | Share of free device memory for the KV pool |
 | `enable-prefix-caching` | bool | `true` | Reuse KV blocks for shared prompt prefixes |
 | `enable-chunked-prefill` | bool | `true` | Split long prompts across steps |
 | `allow-fallback` | bool | `true` | Use the next kernel when a fast one does not support the device (always logged) |
-| `api-key-file` | path | none | File with one or more API keys; enables `Authorization: Bearer` checks |
-| `log-level` | enum | `info` | `trace`, `debug`, `info`, `warn`, `error` |
 | `seed` | int | random | Default sampling seed |
 
-Values marked "to be measured" get defaults from the December test runs, recorded in the
-[changelog](../../CHANGELOG.md).
+## 4. Config file (TOML)
 
-## 3. Settings for the test kit
+v0.1.0 reads TOML through CLI11 (ADR-0013 amendment of 2026-12-01). Only top-level
+`key = value` lines: no tables (`[section]`), no arrays, no key twice. `version = 1` is optional;
+any other version is an error.
+
+```toml
+# ulie.toml
+version = 1
+host = "0.0.0.0"
+port = 8080
+model = "/models/Qwen3-0.6B"
+dtype = "bf16"
+max-num-seqs = 16
+log-format = "text"
+```
+
+```sh
+ulie serve --config ulie.toml            # or: ULIE_CONFIG=ulie.toml ulie serve
+```
+
+## 5. Seeing the final settings
+
+```sh
+ULIE_MAX_NUM_SEQS=5 ulie serve --config ulie.toml --port 9002 --print-config
+```
+
+prints JSON with the value and the source (`default`, `file`, `env` or `flag`) of every key:
+
+```json
+{
+  "config_file": "ulie.toml",
+  "keys": {
+    "log-level": { "value": "info", "source": "default" },
+    "host": { "value": "0.0.0.0", "source": "file" },
+    "port": { "value": 9002, "source": "flag" },
+    "max-num-seqs": { "value": 5, "source": "env" }
+  }
+}
+```
+
+(Shortened here; the real output lists every key, one field per line.)
+
+## 6. Settings for the test kit
 
 | Key | Used by | Meaning |
 |---|---|---|
@@ -58,14 +116,21 @@ Values marked "to be measured" get defaults from the December test runs, recorde
 | `suite` | `selftest` | `quick` (default) or `full` |
 | `scenarios` | `bench` | Comma list of bench scenarios ([test kit](../developer-guide/test-kit.md)) |
 
-## 4. Validation examples
+## 7. Validation examples and exit codes
 
 | Input | Result |
 |---|---|
-| `--max-num-seq 16` | Exit 2: unknown key `max-num-seq`, did you mean `max-num-seqs`? |
-| `--dtype bf16` on a GPU without BF16 | Exit 3: device has no BF16, use `--dtype fp16` or `auto` |
-| `ULIE_PORT=abc` | Exit 2: `port` from env must be an integer |
+| `--max-num-seq 16` | Exit 2: `unknown flag --max-num-seq; did you mean --max-num-seqs?` |
+| `ULIE_PORT=abc` | Exit 2: `port from environment variable ULIE_PORT must be an integer, got "abc"` |
+| `ULIE_MAX_NUM_SEQ=4` | Exit 2: `unknown environment variable ULIE_MAX_NUM_SEQ; did you mean "ULIE_MAX_NUM_SEQS"? ...` |
+| `max-num-seq = 4` in the file | Exit 2: `unknown key "max-num-seq" in config file "ulie.toml"; did you mean "max-num-seqs"?` |
+| `--config missing.toml` | Exit 2: `config file "missing.toml" does not exist` |
+| `--dtype bf16` on a GPU without BF16 (planned, T19) | Exit 3: device has no BF16, use `--dtype f16` or `auto` |
+
+Exit codes of the program so far: 0 ok, 1 runtime error, 2 usage or setting error, 3 not
+supported or not implemented yet (sub-commands whose task has not landed). Full table:
+[running](running.md#4-exit-codes-planned-stable-once-released).
 
 ## After v0.1.0
 
-YAML file, per-request priority, KV dtype options (int8/FP8 KV), tensor-parallel settings.
+YAML file (TOML is read today), per-request priority, KV dtype options (int8/FP8 KV), tensor-parallel settings.
