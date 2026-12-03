@@ -1,6 +1,6 @@
 # Tasks for v0.1.0 to v0.6.0
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-03 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 Build tasks for the December plan. Dates, tracks and gates are in [timeline.md](timeline.md); scope is in [scope.md](scope.md); the decision is [D37](../decisions.md). T01-T36 are v0.1.0 (Track A). ST1-ST6 were stretch items; they are now v0.2.0 Must tasks and keep their IDs. T37-T73 cover v0.2.0 to v0.6.0 and the version gates. This list replaces the old ULIE-xxx backlog ([design-history/backlog.md](../design-history/backlog.md)). The "Replaces" column names the old tickets each task covers in part or in full.
 
@@ -9,10 +9,10 @@ Build tasks for the December plan. Dates, tracks and gates are in [timeline.md](
 | Rule | Detail |
 |---|---|
 | One task = one AI-agent session | A task fits in one focused session and ends in one reviewed commit |
-| One branch per task | `feat/T07-...` from `main` ([workflow.md](../developer-guide/workflow.md)). Tracks run in parallel on separate branches |
+| One branch per task | `feat/T07-...` ([workflow.md](../developer-guide/workflow.md)). A task branches from `main` once its dependencies are merged; until then it branches from the branch of the dependency it builds on (stacked branches). Tracks run in parallel on separate branches |
 | Tests first | The done-check tests are written and reviewed before the code ([D27](../decisions.md)) |
 | Goldens are locked | Only Santhosh changes files under `tests/golden/` |
-| Done means the done-check passes | In CI where CI can run it; otherwise on the named machine, with the log saved |
+| Done means the done-check passes | Locally at the end of the session (or on the named machine, with the log saved). Agents never start CI; a task is closed once CI is green at the next checkpoint or on a `run-ci` PR |
 | Review lanes | Core code (block pool, scheduler, kernels, sampler, engine loop) gets a line-by-line review. Plumbing merges on green CI plus a skim |
 | Design changes | A task that changes an interface, adds a dependency or changes a decision needs an RFC first ([docs/rfcs/](../rfcs/README.md), [D35](../decisions.md)). RFC tasks below come before FlashInfer, Marlin-style INT4, the grammar engine and the multi-GPU communicator |
 | Machines | "A4000" is PC-1 (main dev GPU). "3050" is PC-2. "Kaggle 2x T4" is for multi-GPU only ([scope.md §3](scope.md#3-hardware)) |
@@ -72,20 +72,20 @@ T01-T33 keep their content. T28-T33 moved earlier so the v0.1.0 gate can run on 
 | ID | Title | Module | Done-check | Depends on | Replaces |
 |---|---|---|---|---|---|
 | T14 | Paged attention and paged KV write on CPU | backend-cpu, kv-cache | Real model with paged KV equals T11 output; batched equals unbatched exactly on CPU | T11, T12 | ULIE-311, 312 |
-| T15 | Engine loop | engine-loop | One engine thread; depth knob = 1; output placeholders; state rows separate from batch slots; staged block-table diffs ([D28](../decisions.md)); cancel works; ThreadSanitizer clean | T13, T14 | ULIE-230, 231, 309, 311b |
+| T15 | Engine loop | engine-loop | One engine thread; depth knob = 1; output placeholders; state rows separate from batch slots; staged block-table diffs ([D28](../decisions.md)); cancel works; ThreadSanitizer clean; the tests listed in [engine-loop](../design/modules/engine-loop.md) pass. Integrates the T13, T14, T16 and T17 branches: one `FinishReason`, one `SamplingParams` and one stop-string matcher remain, and T17's stand-in `SerialEngine` and greedy-only `CpuGreedyRunner` are replaced. Base branch, merge order and the surviving types are written in engine-loop.md before code | T13, T14, T16 | ULIE-230, 231, 309, 311b |
 
 ### Day 8 · Mon 2026-12-07 · CP2
 
 | ID | Title | Module | Done-check | Depends on | Replaces |
 |---|---|---|---|---|---|
-| T16 | Sampler and stop rules | sampler | Greedy, temperature, top-k, top-p with a per-request seed (Philox, [D29](../decisions.md)); stop tokens and stop strings tested; same seed gives the same text | T15 | ULIE-124, 125 |
-| T17 | OpenAI API with SSE | server-api | `/v1/chat/completions` and `/v1/completions` (plain and SSE), `/v1/models`, `/health`, `/ready` pass the official `openai` SDK test on CPU; bad requests get OpenAI-style errors; binds 127.0.0.1 by default; bearer API key with constant-time compare on every route except `/health` and `/ready`; key from env or file, never logged; input limits (body size, prompt tokens, `max_tokens`, `n`, stop strings, token id < vocab) return 400; bounded queue returns 503 ([ADR-0020](../adr/0020-security-model.md)) | T15, T16 | ULIE-229, 232, 233, 237, 239, 246 |
+| T16 | Sampler and stop rules | sampler | Greedy, temperature, top-k, top-p with a per-request seed (Philox, [D29](../decisions.md)); stop tokens and stop strings tested; same seed gives the same text | T11 | ULIE-124, 125 |
+| T17 | OpenAI API with SSE | server-api | `/v1/chat/completions` and `/v1/completions` (plain and SSE), `/v1/models`, `/health`, `/ready` pass the official `openai` SDK test on CPU; bad requests get OpenAI-style errors; binds 127.0.0.1 by default; bearer API key with constant-time compare on every route except `/health` and `/ready`; key from env or file, never logged; input limits (body size, prompt tokens, `max_tokens`, `n`, stop strings, token id < vocab) return 400; bounded queue returns 503 ([ADR-0020](../adr/0020-security-model.md)) | T15, T16 (first built on a stand-in engine; the done-check is re-run after T15, when sampling settings take effect) | ULIE-229, 232, 233, 237, 239, 246 |
 
 ### Day 9 · Tue 2026-12-08
 
 | ID | Title | Module | Done-check | Depends on | Replaces |
 |---|---|---|---|---|---|
-| T18 | `/metrics` and request logs | observability | Prometheus text parses; queue, running, KV-use and token counters move under load; one finish line per request | T17 | ULIE-245, 247 |
+| T18 | `/metrics` and request logs | observability | Prometheus text parses; queue, running, KV-use and token counters move under load; one finish line per request | T15, T17 | ULIE-245, 247 |
 | T19 | Device layer, capability detection and fallback chain | ops-registry, backends | `DeviceCaps` reports warp size, memory, tensor cores, BF16/FP8/INT8 and SIMD level; ops registry picks the best kernel per op and logs every fallback; forcing a fast kernel off falls back without a crash | T10 | ULIE-109, 110, 203, 226 |
 | T30 | Chunked prefill (moved up from day 15; CPU first) | scheduler | Output with chunking on equals output with chunking off on CPU. The GPU re-run is part of T34 | T15 | ULIE-307 |
 
@@ -102,14 +102,14 @@ T01-T33 keep their content. T28-T33 moved earlier so the v0.1.0 gate can run on 
 | ID | Title | Module | Done-check | Depends on | Replaces |
 |---|---|---|---|---|---|
 | T22 | Kernels: embedding, RMSNorm, residual add, SiLU-mul, RoPE | kernels | Each kernel passes its CPU-twin grid on the A4000; no literal warp size ([D31](../decisions.md)) | T21 | ULIE-210, 211, 212 |
-| T23 | Kernels: paged KV write and paged decode attention | kernels | CPU-twin grid with shuffled pages passes on the A4000; 64-bit lane masks on HIP | T21, T12 | ULIE-314, 315, 316 |
+| T23 | Kernels: paged KV write and paged decode attention | kernels | CPU-twin grid with shuffled pages passes on the A4000; 64-bit lane masks on HIP | T21, T12, T14 | ULIE-314, 315, 316 |
 | T32 | Fuzz and invariance suite (moved up from day 16) | tests | Fuzz targets for safetensors, config, request JSON and templates run in CI; invariance tests (batch size, chunking, prefix cache, preemption) pass on CPU | T31 | ULIE-116b, 244, 310 (part) |
 
 ### Day 12 · Fri 2026-12-11
 
 | ID | Title | Module | Done-check | Depends on | Replaces |
 |---|---|---|---|---|---|
-| T24 | Simple paged prefill attention and GPU sampler | kernels, sampler | Prefill and sampler pass their CPU-twin grids on the A4000; seeded sampling matches the CPU sampler | T22, T23 | ULIE-213, 216, 217, 317 |
+| T24 | Simple paged prefill attention and GPU sampler | kernels, sampler | Prefill and sampler pass their CPU-twin grids on the A4000; seeded sampling matches the CPU sampler | T22, T23, T14, T16 | ULIE-213, 216, 217, 317 |
 | T25 | GPU forward behind `ulie serve` | engine, backend-cuda-hip | On the A4000, greedy output equals HF 100% except recorded near-ties; `openai` SDK test passes against the GPU server | T24, T17 | ULIE-252, 318b |
 | T28 | `ulie doctor` and `ulie selftest` (moved up from day 14) | test-kit | `doctor` prints OS, CPU, SIMD, GPUs, drivers and caps; `selftest` runs CPU-twin grids and a golden subset on every present device; both write the results JSON ([developer-guide/test-kit.md](../developer-guide/test-kit.md)) | T19, T21 | ULIE-130 (part), 133a |
 
@@ -123,7 +123,7 @@ T01-T33 keep their content. T28-T33 moved earlier so the v0.1.0 gate can run on 
 | T33 | Mutation self-test and failure paths (moved up from day 16) | tests, server-api | Planted bugs in five ops are each caught by a test; client disconnect cancels the request; out-of-memory gives a typed error, not a crash | T32, T25 | ULIE-205 (part), 243 (part) |
 | T34 | v0.1.0 gate (was: catch-up slot) | release, tests | Every v0.1 Must done-check passes on the laptop, in CI and on the A4000, including chunked prefill and prefix cache invariance on the GPU; results JSON saved; Santhosh tags `v0.1.0` | T26, T27, T29, T33 | - |
 
-### Days 14-18 · Mon 2026-12-13 to Thu 2026-12-17 · CP5 feature freeze
+### Days 14-18 · Sun 2026-12-13 to Thu 2026-12-17 · CP5 feature freeze
 
 | ID | Title | Module | Done-check | Depends on | Target day | Replaces |
 |---|---|---|---|---|---|---|
@@ -155,7 +155,7 @@ T01-T33 keep their content. T28-T33 moved earlier so the v0.1.0 gate can run on 
 | T44 | GGUF model load and Q4_K_M forward on CPU | v0.3 | B | loader, models | GGUF metadata maps to the same normalised config as the safetensors model; tokenizer comes from the matching HF `tokenizer.json`; Qwen3-0.6B Q4_K_M greedy token ids equal llama.cpp on the golden prompts (llama.cpp output locked as a golden) | T43, T11 | 7 | ULIE-421a-c, 422a, 422b, 424 (part) |
 | T45 | RFC: Marlin-style INT4 GEMM | v0.3 | B | rfcs | RFC in [docs/rfcs/](../rfcs/README.md) covers own code vs adapted code, licence, weight layout and fallback; Santhosh accepts or rejects it | - | 10 | - |
 | T46 | INT4 weight-only loader: GPTQ and AWQ | v0.3 | B | loader, models | Loads Qwen3 GPTQ and AWQ checkpoints (group size, zero points, act-order where present); unpacked weights equal the reference dequant on sampled layers; bad packing refused | T07, T08 | 11 | ULIE-429 |
-| T47 | INT4 dequant GEMV for decode | v0.3 | B | backend-cpu, kernels | CPU twin equals dequant-then-GEMM; GPU kernel passes the CPU-twin grid on the A4000; builds with `hipcc` | T46, T21 | 12 | ULIE-430a |
+| T47 | INT4 dequant GEMV for decode | v0.3 | B | backend-cpu, kernels | CPU twin equals dequant-then-GEMM; GPU kernel passes the CPU-twin grid on the A4000; builds with `hipcc` | T46, T21, T45 | 12 | ULIE-430a |
 | T48 | Marlin-style INT4 GEMM for prefill | v0.3 | B | kernels, ops-registry | CPU-twin grid passes on the A4000; compiles for all targets; on devices it does not support, falls back to dequant plus vendor GEMM with a log line | T47, T45 | 14 | ULIE-430b |
 | T49 | INT4 end to end on the A4000 and the 3050 | v0.3 | B | engine, models | Qwen3-14B INT4 serves on the A4000 16 GB; a 4B-8B INT4 model runs on the 3050 6 GB; the model and context limit are chosen by measured fit and written in the results JSON; a model that does not fit is refused with a clear message ([D32](../decisions.md)) | T48, T25 | 14 | - |
 | T50 | Quality report: KL divergence and perplexity vs FP16 | v0.3 | B | tools, test-kit | For each INT4 model and the GGUF Q4_K_M model: KL divergence and perplexity against the FP16 model on a fixed public text set, measured and saved in the results JSON; pass bar set by Santhosh | T49, T44 | 15 | ULIE-409, 430c, 424 (part) |
@@ -190,7 +190,7 @@ Each item ships on by default only if an interleaved A/B on the A4000 shows it w
 | ID | Title | Ver | Track | Module | Done-check | Depends on | Day | Replaces |
 |---|---|---|---|---|---|---|---|---|
 | T64 | RFC: grammar engine for structured outputs | v0.6 | C | rfcs | RFC compares XGrammar with an equivalent (or own code), licence, build on all three OS, and how the token mask reaches the sampler; Santhosh accepts or rejects it | - | 9 | - |
-| T65 | Structured outputs (JSON schema) | v0.6 | C | sampler, server-api | `response_format` with a JSON schema masks tokens in the sampler on CPU and GPU; every output on the test set parses and validates; an all-allowed mask gives output equal to no mask; official `openai` SDK test passes on the CPU server | T64, T16, T17 | 11 | - |
+| T65 | Structured outputs (JSON schema) | v0.6 | C | sampler, server-api | `response_format` with a JSON schema masks tokens in the sampler on CPU and GPU; every output on the test set parses and validates; an all-allowed mask gives output equal to no mask; official `openai` SDK test passes on the CPU server | T64, T16, T17, T24 | 11 | - |
 | T66 | Tool calls, Qwen/Hermes style | v0.6 | C | server-api, tokenizer | Tools rendered through the chat template; `<tool_call>` output parsed into OpenAI `tool_calls`, plain and streamed; `openai` SDK tool-call test passes on the CPU server | T65 | 12 | - |
 | T67 | Anthropic Messages API | v0.6 | C | server-api | `/v1/messages`, plain and streamed events, same auth and input limits as T17; official `anthropic` SDK test passes on the CPU server | T17 | 13 | - |
 | T68 | Responses API subset | v0.6 | C | server-api | `/v1/responses` subset (text in and out, instructions, streaming; the exact subset listed on the API page); `openai` SDK Responses test passes on the CPU server | T17 | 14 | - |
