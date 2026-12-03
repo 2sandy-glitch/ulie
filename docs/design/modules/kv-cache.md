@@ -17,8 +17,8 @@ opening tokens share blocks.
 | Block pool | One device allocation at start-up, split into blocks. Ref count per block. Free list; cached blocks (ref 0, hash known) evicted LRU |
 | Page table | Per request, an ordered list of block ids. Kept on the host; changes staged as diffs and copied to the device before each forward (CSR: `indptr`, `indices`, `last_page_len`) |
 | KV layout | Bytes inside a block come from `Device::kv_layout()`; the pool never assumes a layout (D30) |
-| Block hash | Deterministic, versioned hash per full block: `(hash_version, parent_hash, tenant_salt, adapter_id, token_ids)`, fixed seed |
-| Prefix cache | Map hash to block; on a hit, compare tokens; a collision is a miss, never wrong output |
+| Block hash | Deterministic, versioned hash per full block, fixed key; exact version-1 field order below |
+| Prefix cache | Map hash to block; on a hit, compare the stored key (own tokens, extras, parent hash). A collision on one block is a miss; the link to the parent is checked by hash only |
 | Sizing | Pool size from free memory after weights and workspace, or from `--kv-blocks` |
 
 ## Interface sketch
