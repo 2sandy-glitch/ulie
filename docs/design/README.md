@@ -1,6 +1,6 @@
 # ULIE architecture v2
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-03 · **Applies to:** v0.1.0 in detail; v0.2.0-v0.6.0 as seams (D37)
 
 This is the design home for ULIE (Universal LLM Inference Engine): what the parts are, how a
 request moves through them, and the rules that keep the engine general across GPUs, CPUs and
@@ -11,7 +11,7 @@ introduction, read [getting-started/overview.md](../getting-started/overview.md)
 |---|---|
 | Replaces | [design-history/architecture.md](../design-history/architecture.md) (v1.0, 2026-11-24, 878 lines). Kept for history; this page wins where they differ |
 | Built from | Decisions D1-D37 in [decisions.md](../decisions.md), [ADR-0001 to ADR-0025](../adr/README.md), evidence in [research/improvements.md](../research/improvements.md), spikes [S1-S3](../spikes/README.md) |
-| Scope | v0.1.0 in detail. Later items appear only as seams (an interface that exists now, filled later) |
+| Scope | v0.1.0 in detail. v0.2.0-v0.6.0 are also built in December (D37), but each is designed in its own RFC or module page; here they appear only as seams (an interface that exists now, filled later). See [section 12](#12-not-in-v010-with-the-seam-that-keeps-it-open) |
 | How it changes | An interface change, a new dependency or a changed decision needs an [RFC](../rfcs/README.md) first; the outcome is recorded as an ADR, then this page is updated (D35) |
 | Release plan | [plan/scope.md](../plan/scope.md) (what ships), [plan/timeline.md](../plan/timeline.md) (dates) |
 
@@ -67,7 +67,7 @@ test kit that proves each machine.*
 
 ### 4.1 Build targets (v0.1.0)
 
-| Backend | Targets compiled | OS | CI in December |
+| Backend | Targets compiled | OS | CI (v0.1.0) |
 |---|---|---|---|
 | CPU | x86-64 baseline + AVX2 + AVX-512 variants; arm64 NEON. One binary, variant picked at run time | Linux, Windows, macOS | Build + tests on Linux, Windows, macOS (x64 and arm64) |
 | CUDA | `sm_75, sm_80, sm_86, sm_89, sm_90, sm_100, sm_120` + PTX for the newest arch (newer GPUs JIT from PTX) | Linux, Windows | Compile only, with register and spill reports |
@@ -105,7 +105,7 @@ Each op (for example `rms_norm`, `paged_decode_attention`) registers several imp
 with a rank and a `supports(caps, desc)` check. At model load the registry walks them from the
 highest rank down and picks the first that supports this device, dtype and shape.
 
-| Rank | Kind | Example | December |
+| Rank | Kind | Example | v0.1.0 |
 |---|---|---|---|
 | 1 | Fast path | vendor library (cuBLAS / hipBLAS GEMM), later FlashInfer | GEMM only |
 | 2 | Own tuned | tensor-core or wide-SIMD variant | Where measured worth it |
@@ -158,8 +158,8 @@ wait           -> event on the sampled-ids copy (the only sync in a step)
 update + emit  -> append tokens, check stop / length, send TokenEvents, free finished
 ```
 
-At depth 2 (after December) the scheduler plans step n+1 while step n runs. To make that a knob,
-not a rewrite, December code follows these rules:
+At depth 2 (v0.4.0, D37) the scheduler plans step n+1 while step n runs. To make that a knob,
+not a rewrite, v0.1.0 code follows these rules:
 
 | Rule | Why |
 |---|---|
@@ -172,7 +172,7 @@ not a rewrite, December code follows these rules:
 
 ### 5.3 Graph-safe forward (D29)
 
-CUDA/HIP graphs come in v0.2 (December, D37), but the forward is written so they can be added without
+CUDA/HIP graphs come in v0.2.0 (D37), but the forward is written so they can be added without
 changing kernel contracts.
 
 - **Fixed-address inputs.** Token ids, positions, `idx_mapping`, page-table arrays and sizes live in
@@ -200,10 +200,14 @@ changing kernel contracts.
 
 ### 5.5 Multi-device seams (ADR-0025)
 
-Nothing multi-device is built in December. These seams exist with world size 1:
-`ParallelConfig` (all ones), `NullCommunicator`, a plain-data `StepPlan` that could be sent to
-another process, and weight placement as a tensor-to-device map in the loader. The later model is
+v0.1.0 builds only these seams, with world size 1: `ParallelConfig` (all ones),
+`NullCommunicator`, a plain-data `StepPlan` that could be sent to another process, and weight
+placement as a tensor-to-device map in the loader. ADR-0025 describes the multi-device model:
 one process per GPU rank, with rank 0 scheduling ([ADR-0025](../adr/0025-multi-device-process-model.md)).
+
+Layer split and TP=2 are v0.5.0 Musts (D37), but ADR-0025 and D32 still say nothing multi-device
+is built in December. The communicator RFC (task T57) settles the process model for v0.5.0 and
+amends ADR-0025, D32 and this section. Until then, no multi-device code is written.
 
 ## 6. Life of a request
 
@@ -407,19 +411,26 @@ The machine-level kit: [developer-guide/test-kit.md](../developer-guide/test-kit
 
 ## 12. Not in v0.1.0, with the seam that keeps it open
 
-| Item | Seam | Target |
-|---|---|---|
-| CUDA/HIP graphs, int8 KV, n>1 with copy-on-write, logprobs | graph-safe forward; ref counts in the pool | v0.2 |
-| Overlap scheduling at depth 2 | depth knob, placeholders, state rows | v0.2+ |
-| INT4 weight-only, GGUF, MoE | ops registry entries; `WeightSource`; per-layer cache spec | v0.2+ (INT4 is a v1.0 Must, D32) |
-| FlashInfer fast path, own FlashAttention-style prefill | rank-1 entries in the fallback chain | v0.2+ |
-| FP8 KV, radix prefix index | `KvLayout`; `PrefixIndex` interface | v0.2+ |
-| Tensor parallelism, layer split | `ParallelConfig`, `Communicator`, placement map (ADR-0025) | v0.2+ |
-| Structured outputs, tools, Anthropic Messages, Responses API | server endpoint table; depth-1 rule for host state | v0.2+ |
-| Speculative decoding | k tokens per request per step in `SchedulerOutput` | v0.2+ |
-| Intel, Apple Metal, Vulkan backends | `Device` + registry entries | later |
+Versions and their Musts are owned by [plan/scope.md](../plan/scope.md#4-versions); this table
+owns only the seam. "Design source" is where the detailed design is written before code (D35).
 
-Full list: [plan/roadmap.md](../plan/roadmap.md).
+| Item | Seam | Version | Design source |
+|---|---|---|---|
+| CUDA/HIP graphs, int8 KV, n>1 with copy-on-write, logprobs, admission control | graph-safe forward; ref counts in the pool | v0.2.0 | module pages (engine-loop, kv-cache, sampler, server-api) |
+| Sliding-window attention (Mistral) | per-layer attention spec; block freeing in the KV manager | v0.2.0 | models, kv-cache |
+| INT4 weight-only (GPTQ, AWQ), Marlin-style GEMM | ops registry entries; `WeightSource` | v0.3.0 | RFC task T45 |
+| GGUF | `WeightSource`; until T45 adds quantised dtypes to selection, GGUF weights are dequantised at load | v0.3.0 | loader |
+| FP8 KV (experimental on Ampere) | `KvLayout` | v0.3.0 | kv-cache |
+| FlashInfer fast path, own FlashAttention-style prefill | rank-1 entries in the fallback chain | v0.4.0 | RFC task T52 |
+| Overlap scheduling at depth 2, radix prefix index | depth knob, placeholders, state rows; `PrefixIndex` interface | v0.4.0 | engine-loop, kv-cache |
+| MoE | per-layer spec; grouped GEMM op | v0.5.0 | models |
+| Tensor parallelism TP=2, layer split | `ParallelConfig`, `Communicator`, placement map (ADR-0025) | v0.5.0 | RFC task T57 |
+| Structured outputs, one tool-call family | server endpoint table; depth-1 rule for host state | v0.6.0 | RFC task T64 |
+| Anthropic Messages, Responses API subset | server endpoint table | v0.6.0 | server-api |
+| Speculative decoding | k tokens per request per step in `SchedulerOutput` | v0.7+ | - |
+| Intel, Apple Metal, Vulkan backends | `Device` + registry entries | later | - |
+
+Later versions: [plan/roadmap.md](../plan/roadmap.md).
 
 ## 13. Glossary
 
