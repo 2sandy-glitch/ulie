@@ -1,0 +1,104 @@
+# syntax=docker/dockerfile:1
+#
+# ULIE developer build image (CPU toolchain only).
+#
+# Used by `make <target> IN_DOCKER=1`. Build it with `make build-image`, or from the repo root:
+#   docker build -f docker/Dockerfile.build -t ulie-build:local .
+#
+# Contents (pinned so local, Docker and CI results match):
+#   - Ubuntu 24.04 (noble), pinned by digest
+#   - GCC 14 (noble universe package), set as the default gcc/g++/cc/c++
+#   - Clang, clang-format and clang-tidy 21 from apt.llvm.org (same major as the Linux laptop)
+#   - CMake 4.2.3 (official Kitware release, SHA-256 checked), Ninja, git, python3, ccache
+#
+# No GPU toolchains here. CUDA and HIP compile checks use the official NVIDIA CUDA devel and
+# ROCm dev images (see docs/developer-guide/building.md).
+
+# ubuntu:24.04 multi-arch index digest, resolved from Docker Hub on 2026-11-30.
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+
+ARG LLVM_VERSION=21
+ARG GCC_VERSION=14
+ARG CMAKE_VERSION=4.2.3
+ARG CMAKE_SHA256_X86_64=5bb505d5e0cca0480a330f7f27ccf52c2b8b5214c5bba97df08899f5ef650c23
+ARG CMAKE_SHA256_AARCH64=e529c75f18f27ba27c52b329efe7b1f98dc32ccc0c6d193c7ab343f888962672
+# Fingerprint of the apt.llvm.org signing key (Sylvestre Ledru, Debian LLVM packages).
+ARG LLVM_SIGNER_FPR=6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
+ARG USER_UID=1000
+ARG USER_GID=1000
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    CCACHE_DIR=/tmp/ccache
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# Base tools and GCC from noble.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      build-essential \
+      ca-certificates \
+      ccache \
+      curl \
+      g++-${GCC_VERSION} \
+      gcc-${GCC_VERSION} \
+      git \
+      gnupg \
+      ninja-build \
+      python3 \
+ && rm -rf /var/lib/apt/lists/*
+
+# Clang toolchain from apt.llvm.org; the signing key fingerprint is checked before use.
+RUN install -d -m 0755 /etc/apt/keyrings \
+ && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /tmp/llvm.asc \
+ && fpr="$(gpg --show-keys --with-colons /tmp/llvm.asc | awk -F: '/^fpr:/ {print $10; exit}')" \
+ && test "${fpr}" = "${LLVM_SIGNER_FPR}" \
+ && gpg --dearmor -o /etc/apt/keyrings/llvm.gpg /tmp/llvm.asc \
+ && rm /tmp/llvm.asc \
+ && echo "deb [signed-by=/etc/apt/keyrings/llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-${LLVM_VERSION} main" \
+      > /etc/apt/sources.list.d/llvm.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      clang-${LLVM_VERSION} \
+      clang-format-${LLVM_VERSION} \
+      clang-tidy-${LLVM_VERSION} \
+      libclang-rt-${LLVM_VERSION}-dev \
+      lld-${LLVM_VERSION} \
+ && rm -rf /var/lib/apt/lists/*
+
+# Unversioned names: gcc/g++/cc/c++ -> GCC, clang/clang-format/clang-tidy -> LLVM.
+RUN update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-${GCC_VERSION} 100 \
+ && update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-${GCC_VERSION} 100 \
+ && update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-${GCC_VERSION} 100 \
+ && update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-${GCC_VERSION} 100 \
+ && for t in clang clang++ clang-format clang-tidy ld.lld; do \
+      update-alternatives --install /usr/bin/${t} ${t} /usr/bin/${t}-${LLVM_VERSION} 100; \
+    done
+
+# CMake 4.x from the official Kitware release (noble ships 3.28, the project minimum).
+RUN arch="$(uname -m)" \
+ && case "${arch}" in \
+      x86_64)  sha="${CMAKE_SHA256_X86_64}" ;; \
+      aarch64) sha="${CMAKE_SHA256_AARCH64}" ;; \
+      *) echo "unsupported architecture: ${arch}" >&2; exit 1 ;; \
+    esac \
+ && tarball="cmake-${CMAKE_VERSION}-linux-${arch}.tar.gz" \
+ && curl -fsSL -o "/tmp/${tarball}" \
+      "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/${tarball}" \
+ && echo "${sha}  /tmp/${tarball}" | sha256sum -c - \
+ && tar -xzf "/tmp/${tarball}" -C /opt \
+ && ln -s "/opt/cmake-${CMAKE_VERSION}-linux-${arch}" /opt/cmake \
+ && for t in cmake ctest cpack; do ln -s "/opt/cmake/bin/${t}" "/usr/local/bin/${t}"; done \
+ && rm -rf "/tmp/${tarball}" /opt/cmake/doc /opt/cmake/man
+
+# Non-root user. noble ships an "ubuntu" user with uid/gid 1000; remove it so ours can take them.
+RUN if id ubuntu >/dev/null 2>&1; then userdel -r ubuntu; fi \
+ && if ! getent group "${USER_GID}" >/dev/null; then groupadd -g "${USER_GID}" dev; fi \
+ && useradd -m -u "${USER_UID}" -g "${USER_GID}" -s /bin/bash dev \
+ && git config --system --add safe.directory /work \
+ && install -d -m 0777 /tmp/ccache
+
+USER dev
+WORKDIR /work
+
+CMD ["bash"]

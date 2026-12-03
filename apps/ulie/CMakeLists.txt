@@ -1,0 +1,11 @@
+# The ulie program. T01: --version and --help only; the CLI library arrives in T04.
+add_executable(ulie main.cpp)
+target_link_libraries(ulie PRIVATE ulie::core)
+if(ULIE_BACKEND_CUDA)
+  target_link_libraries(ulie PRIVATE ulie::backend_cuda)
+endif()
+if(ULIE_BACKEND_HIP)
+  target_link_libraries(ulie PRIVATE ulie::backend_hip)
+endif()
+ulie_set_warnings(ulie)
+ulie_enable_sanitizers(ulie)

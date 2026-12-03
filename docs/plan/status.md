@@ -10,7 +10,7 @@ Where each module stands. Updated at the end of every development day (2026-11-3
 
 | Module | Design | Tasks | Status | Updated | Notes |
 |---|---|---|---|---|---|
-| Build and CI | [developer-guide/building.md](../developer-guide/building.md) | T01, T02, T05, T26, ST5 | not started | 2026-11-30 | |
+| Build and CI | [developer-guide/building.md](../developer-guide/building.md) | T01, T02, T05, T26, ST5 | in progress (branch feat/T01-cmake-ci) | 2026-11-30 | T01: presets, Makefile, developer image, on-demand CI (D36); awaiting review and merge |
 | core | [modules/core.md](../design/modules/core.md) | T03, T04 | not started | 2026-11-30 | |
 | loader | [modules/loader.md](../design/modules/loader.md) | T07, T41-T44, T46 | not started | 2026-11-30 | |
 | models | [modules/models.md](../design/modules/models.md) | T08, T11, ST6, T39, T49, T61, T63 | not started | 2026-11-30 | |
@@ -121,3 +121,4 @@ One line per day: what passed, what did not, what is next.
 | Date | Done | Not done | Next |
 |---|---|---|---|
 | 2026-11-30 | Project base docs, plan and decisions D23-D37 (D37: v0.1-v0.6 in December, four tracks) | Engine code not started | T01 CMake presets and CI skeleton |
+| 2026-11-30 | T01 on branch feat/T01-cmake-ci: CMake presets, Makefile, developer build image, CI workflow (on demand, labels, tags), `ulie --version` stub, CUDA/HIP compile stub | CI not yet run; not merged | Santhosh reviews T01; then T02 pinned libraries and format checks |

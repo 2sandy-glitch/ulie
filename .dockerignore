@@ -1,0 +1,15 @@
+# Keep the Docker build context small. Dockerfile.build copies nothing from the repo;
+# the runtime images planned for v0.2 copy only sources.
+.git/
+build/
+out/
+.cache/
+models/
+runs/
+**/*.safetensors
+**/*.gguf
+**/*.bin
+**/__pycache__/
+**/*.o
+**/*.a
+**/*.so
