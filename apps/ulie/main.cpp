@@ -1,59 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-// main.cpp: the ulie program. T01 skeleton: --version and --help; sub-commands come later.
+// main.cpp: the ulie program entry point: hands argv and the environment to run_cli().
 
 #include <cstddef>
 #include <iostream>
-#include <ostream>
 #include <span>
-#include <string_view>
+#include <string>
+#include <vector>
 
-#include "ulie/version.h"
-
-#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
-#include "gpu_stub.h"
-#endif
-
-namespace {
-
-constexpr int kExitOk = 0;
-constexpr int kExitUsage = 2;
-
-void print_usage(std::ostream& out) {
-    out << "Usage: ulie [--version] [--help]\n"
-           "\n"
-           "ULIE, a small LLM inference engine.\n"
-           "\n"
-           "Options:\n"
-           "  --version  print the version and exit\n"
-           "  --help     print this help and exit\n"
-           "\n"
-           "Built backends: cpu";
-#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
-    out << ' ' << ulie::gpu::backend_name();
-#endif
-    out << '\n';
-}
-
-}  // namespace
+#include "cli.h"
+#include "commands.h"
+#include "ulie/env.h"
 
 int main(int argc, char** argv) {
-    const std::span<char*> args(argv, static_cast<std::size_t>(argc));
-    if (args.size() <= 1) {
-        print_usage(std::cout);
-        return kExitOk;
+    try {
+        const std::span<char*> raw(argv, static_cast<std::size_t>(argc));
+        const std::vector<std::string> args(raw.begin() + (raw.empty() ? 0 : 1), raw.end());
+        return ulie::app::run_cli(args, ulie::process_env(), std::cout, std::cerr);
+    } catch (...) {  // only std::bad_alloc while copying argv or the environment
+        return ulie::app::kExitRuntimeError;
     }
-    for (const std::string_view arg : args.subspan(1)) {
-        if (arg == "--version" || arg == "-V") {
-            std::cout << "ulie " << ulie::version() << '\n';
-            return kExitOk;
-        }
-        if (arg == "--help" || arg == "-h") {
-            print_usage(std::cout);
-            return kExitOk;
-        }
-        std::cerr << "ulie: unknown argument '" << arg << "'\n\n";
-        print_usage(std::cerr);
-        return kExitUsage;
-    }
-    return kExitOk;
 }

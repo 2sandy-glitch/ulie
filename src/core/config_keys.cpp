@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: Apache-2.0
+// config_keys.cpp: the config key table (one row per setting) and value validation.
+
+#include "ulie/config_keys.h"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+#include "ulie/config.h"
+#include "ulie/dtype.h"
+#include "ulie/log.h"
+#include "ulie/status.h"
+
+namespace ulie {
+
+namespace {
+
+constexpr std::array<std::string_view, 5> kLogLevels = {"trace", "debug", "info", "warn", "error"};
+constexpr std::array<std::string_view, 2> kLogFormats = {"json", "text"};
+constexpr std::array<std::string_view, 4> kDTypes = {"auto", "f32", "f16", "bf16"};
+
+// Parses all of `text` as a decimal integer. from_chars takes a [first, last) range, so the
+// missing null terminator that bugprone-suspicious-stringview-data-usage warns about is fine.
+bool parse_whole_int(std::string_view text, int64_t& value) noexcept {
+    const char* first = text.data();
+    const char* last = first + text.size();
+    // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
+    const auto [ptr, ec] = std::from_chars(first, last, value);
+    return !text.empty() && ec == std::errc{} && ptr == last;
+}
+
+// For apply(): validate_config_value() has already checked the text.
+int64_t to_int(std::string_view text) noexcept {
+    int64_t value = 0;
+    static_cast<void>(parse_whole_int(text, value));
+    return value;
+}
+
+// ---- The table --------------------------------------------------------------------------------
+// One row per key. `apply` receives text that already passed validate_config_value().
+// Help text is shown by `ulie --help`; keep it short.
+constexpr std::array<ConfigKeySpec, 9> kKeys{{
+    {.name = "log-level",
+     .env = "ULIE_LOG_LEVEL",
+     .type = ConfigValueType::kEnum,
+     .default_value = "info",
+     .help = "Lowest log level written",
+     .choices = kLogLevels,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         ULIE_ASSIGN_OR_RETURN(c.log_level, parse_log_level(t));
+         return {};
+     },
+     .render = [](const Config& c) { return std::string(log_level_name(c.log_level)); }},
+    {.name = "log-format",
+     .env = "ULIE_LOG_FORMAT",
+     .type = ConfigValueType::kEnum,
+     .default_value = "json",
+     .help = "Log line format: json for machines (one object per line), text for people",
+     .choices = kLogFormats,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         ULIE_ASSIGN_OR_RETURN(c.log_format, parse_log_format(t));
+         return {};
+     },
+     .render = [](const Config& c) { return std::string(log_format_name(c.log_format)); }},
+    {.name = "host",
+     .env = "ULIE_HOST",
+     .type = ConfigValueType::kString,
+     .default_value = "127.0.0.1",
+     .help = "Address the server listens on",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.host = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.host; }},
+    {.name = "port",
+     .env = "ULIE_PORT",
+     .type = ConfigValueType::kInt,
+     .default_value = "8000",
+     .help = "HTTP port of the server",
+     .min_value = 1,
+     .max_value = std::numeric_limits<uint16_t>::max(),
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.port = static_cast<uint16_t>(to_int(t));
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.port); }},
+    {.name = "model",
+     .env = "ULIE_MODEL",
+     .type = ConfigValueType::kPath,
+     .default_value = "",
+     .help = "Local model folder (safetensors, config and tokenizer)",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.model = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.model; }},
+    {.name = "dtype",
+     .env = "ULIE_DTYPE",
+     .type = ConfigValueType::kEnum,
+     .default_value = "auto",
+     .help = "Weight and compute type; auto picks the best the device supports",
+     .choices = kDTypes,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         if (t == "auto") {
+             c.dtype.reset();
+             return {};
+         }
+         ULIE_ASSIGN_OR_RETURN(c.dtype, parse_dtype(t));
+         return {};
+     },
+     .render =
+         [](const Config& c) {
+             return c.dtype ? std::string(dtype_name(*c.dtype)) : std::string("auto");
+         }},
+    {.name = "max-num-seqs",
+     .env = "ULIE_MAX_NUM_SEQS",
+     .type = ConfigValueType::kInt,
+     .default_value = "64",
+     .help = "Most requests in one engine step",
+     .min_value = 1,
+     .max_value = 1 << 20,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_num_seqs = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_num_seqs); }},
+    {.name = "max-num-batched-tokens",
+     .env = "ULIE_MAX_NUM_BATCHED_TOKENS",
+     .type = ConfigValueType::kInt,
+     .default_value = "2048",
+     .help = "Token budget per engine step",
+     .min_value = 1,
+     .max_value = 1 << 24,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_num_batched_tokens = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_num_batched_tokens); }},
+    {.name = "api-key-file",
+     .env = "ULIE_API_KEY_FILE",
+     .type = ConfigValueType::kPath,
+     .default_value = "",
+     .help = "File holding the API key(s); the path is shown, the contents never are",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.api_key_file = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.api_key_file; }},
+}};
+
+size_t edit_distance(std::string_view a, std::string_view b) {
+    std::vector<size_t> row(b.size() + 1);
+    for (size_t j = 0; j <= b.size(); ++j) {
+        row[j] = j;
+    }
+    for (size_t i = 1; i <= a.size(); ++i) {
+        size_t diagonal = row[0];
+        row[0] = i;
+        for (size_t j = 1; j <= b.size(); ++j) {
+            const size_t above = row[j];
+            const size_t cost = a[i - 1] == b[j - 1] ? 0 : 1;
+            row[j] = std::min({row[j] + 1, row[j - 1] + 1, diagonal + cost});
+            diagonal = above;
+        }
+    }
+    return row[b.size()];
+}
+
+std::string join(std::span<const std::string_view> items) {
+    std::string out;
+    for (const std::string_view item : items) {
+        if (!out.empty()) {
+            out += ", ";
+        }
+        out += item;
+    }
+    return out;
+}
+
+}  // namespace
+
+std::string_view config_value_type_name(ConfigValueType type) noexcept {
+    switch (type) {
+        case ConfigValueType::kString:
+            return "string";
+        case ConfigValueType::kPath:
+            return "path";
+        case ConfigValueType::kInt:
+            return "int";
+        case ConfigValueType::kEnum:
+            return "enum";
+    }
+    return "unknown";
+}
+
+std::span<const ConfigKeySpec> config_keys() noexcept {
+    return kKeys;
+}
+
+const ConfigKeySpec* find_config_key(std::string_view name) noexcept {
+    for (const ConfigKeySpec& spec : kKeys) {
+        if (spec.name == name) {
+            return &spec;
+        }
+    }
+    return nullptr;
+}
+
+const ConfigKeySpec* find_config_key_by_env(std::string_view env) noexcept {
+    for (const ConfigKeySpec& spec : kKeys) {
+        if (spec.env == env) {
+            return &spec;
+        }
+    }
+    return nullptr;
+}
+
+std::string_view nearest_config_key(std::string_view name) noexcept {
+    // Close means at most a third of the name changed (and at least one edit allowed).
+    const size_t limit = std::max<size_t>(1, name.size() / 3);
+    std::string_view best;
+    size_t best_distance = limit + 1;
+    try {
+        for (const ConfigKeySpec& spec : kKeys) {
+            const size_t d = edit_distance(name, spec.name);
+            if (d < best_distance) {
+                best_distance = d;
+                best = spec.name;
+            }
+        }
+    } catch (...) {
+        return {};  // allocation failure: no hint
+    }
+    return best;
+}
+
+Status validate_config_value(const ConfigKeySpec& spec, std::string_view text) {
+    switch (spec.type) {
+        case ConfigValueType::kString:
+        case ConfigValueType::kPath:
+            return {};
+        case ConfigValueType::kInt: {
+            int64_t value = 0;
+            if (!parse_whole_int(text, value)) {
+                return Status::invalid_argument("must be an integer, got \"" + std::string(text) +
+                                                "\"");
+            }
+            if (value < spec.min_value || value > spec.max_value) {
+                return Status::invalid_argument(
+                    "must be between " + std::to_string(spec.min_value) + " and " +
+                    std::to_string(spec.max_value) + ", got " + std::string(text));
+            }
+            return {};
+        }
+        case ConfigValueType::kEnum:
+            if (std::ranges::find(spec.choices, text) != spec.choices.end()) {
+                return {};
+            }
+            return Status::invalid_argument("must be one of " + join(spec.choices) + "; got \"" +
+                                            std::string(text) + "\"");
+    }
+    return Status::internal("unknown config value type");
+}
+
+std::string_view displayed_config_value(const ConfigKeySpec& spec,
+                                        std::string_view value) noexcept {
+    return spec.secret && !value.empty() ? std::string_view("<redacted>") : value;
+}
+
+}  // namespace ulie
