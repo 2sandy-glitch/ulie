@@ -36,8 +36,10 @@ public or on a paid plan, "never push to `main` or `dev/dec-2026`" is a rule eve
 
 ## 3. Commit messages
 
-One commit per task. Scoped subject line, plain professional body. No AI attribution line
-(OPEN-1 default). No `Introduced-by:` line. Where a person must be named, the name is **Santhosh**.
+One commit per task. Scoped subject line, plain professional body. Commits after T19 (from T20 on, plus T14,
+T15 and T18 when they are committed) end with a `Co-Authored-By:` line for the AI assistant, then
+Santhosh's `Signed-off-by:` (D39). Commits up to T19 keep their history without it. No
+`Introduced-by:` line. Where a person must be named, the name is **Santhosh**.
 
 **Feature or task:**
 ```
@@ -47,6 +49,7 @@ feat(<module>): <what it does, in plain words>
 
 Task:     T07
 Verified: <command> -> <short real output>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Signed-off-by: Santhosh <email from his git config>
 ```
 

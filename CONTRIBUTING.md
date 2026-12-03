@@ -62,7 +62,7 @@ locally before you open a PR.
 - **Body:** what changed, why, how it was tested, and any trade-off or known gap. Wrap at 72 columns.
 - **One logical step per commit.** Squash fix-up commits before review.
 - **Templates:** feature and fix message formats are in [workflow.md](docs/developer-guide/workflow.md#3-commit-messages).
-  Add a `Task:` line for task work. Do not add `Introduced-by:` or AI attribution lines.
+  Add a `Task:` line for task work. Do not add `Introduced-by:`. Disclose AI help with a `Co-Authored-By:` line (D39).
 - **DCO sign-off.** Every commit carries a `Signed-off-by:` line (`git commit -s`). By adding it you
   certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/): you wrote the
   change or have the right to submit it under Apache-2.0. ULIE uses DCO, not a CLA.
@@ -100,10 +100,9 @@ AI coding agents write much of ULIE's code, against tests and goldens that are l
   whatever wrote it. A contributor who uses AI tools is responsible for understanding and defending
   every line they submit.
 - **No agent-only PRs.** A person must read, run and explain the change. Bulk or automated PRs are closed.
-- **Disclosure ([OPEN-1](docs/decisions.md)).** This is an open decision. Until Santhosh decides, the
-  current rule applies: commits carry no AI attribution trailer. For context, 2026 norms in public
-  projects (for example llama.cpp, LLVM and the Linux kernel) expect AI assistance to be disclosed.
-  This section will be updated when OPEN-1 is decided, at the latest before the repository is made public.
+- **Disclosure ([D39](docs/decisions.md)).** AI assistance is disclosed with a `Co-Authored-By:` line,
+  followed by the accountable person's `Signed-off-by:`. This matches 2026 norms in public projects
+  (for example llama.cpp, LLVM and the Linux kernel).
 - Agents follow [AGENTS.md](AGENTS.md).
 
 ## 8. Reporting problems

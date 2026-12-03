@@ -36,7 +36,8 @@ public text (D24). Rules for any AI agent: [AGENTS.md](AGENTS.md).
   force-push. Ask "commit?" and "push and open the PR?" and act only on Santhosh's yes. He merges.
   Merged branches are kept.
 - **Commits:** one per task, scoped subject (`feat(loader): ...`), detailed body, `Task:` and
-  `Verified:` lines, `Signed-off-by`. No AI attribution (OPEN-1 default) and no `Introduced-by:`.
+  `Verified:` lines, `Signed-off-by`. After T19, a `Co-Authored-By:` line for the AI assistant before
+  Santhosh's `Signed-off-by` (D39); no `Introduced-by:`.
   Where a person is named, the name is Santhosh.
 - **CI only when it matters:** run the local checks before every commit; never start CI yourself.
   CI runs at checkpoints, on `run-ci`-labelled PRs (build, CI, backends, kernels), on release
