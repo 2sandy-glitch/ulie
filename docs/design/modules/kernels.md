@@ -34,6 +34,20 @@ serving-specific ops (D10).
 - Each kernel file registers its entries in the [ops registry](ops-registry.md).
 - Ported ideas are credited in `src/backends/cuda/kernels/PROVENANCE.md`.
 
+## Performance rules
+
+Added by Santhosh, 2026-12-04. Targets are set from the first measured runs on the A4000 and the
+3050, never guessed.
+
+| Rule | What it means | How it is checked |
+|---|---|---|
+| Memory coalescing | Neighbouring threads read and write neighbouring addresses along the fastest-changing dimension; 16-byte vector loads where alignment allows; paged KV blocks laid out so one warp reads one block row in one go | `ulie bench` (T29) reports each kernel's bandwidth as % of the device's measured roofline; after the first A4000 run, a minimum % is written here for decode kernels and a drop below it is a regression |
+| Occupancy | Enough warps resident per SM/CU to hide memory latency. Block sizes are multiples of `ULIE_WARP`, never a literal 32; register use kept under the limit that halves occupancy | The T26 resource report lists registers, spills, shared memory and theoretical occupancy per kernel per architecture |
+| Kernel fusion | Join steps that would otherwise write to and re-read from device memory. Fuse only when a profile shows the gain | Every fused kernel keeps its unfused path in the ops registry, passes the same CPU-twin grid, and has a fused vs unfused A/B in the results JSON |
+
+Planned fusions: SiLU-mul (v0.1), add + RMSNorm and QK-norm + RoPE + KV write (after a profile),
+FlashAttention-style paged prefill (T54, v0.4). Decode graphs (v0.2) cut launch overhead.
+
 ## Interface sketch
 
 ```cpp
