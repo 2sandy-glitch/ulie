@@ -27,7 +27,7 @@ introduction, read [getting-started/overview.md](../getting-started/overview.md)
    share blocks (prefix cache).
 7. The **model runner** runs the model's layers. Each maths op is looked up in the **ops registry**,
    which picks the best implementation the device supports and falls back step by step.
-8. The **backends** (CPU, CUDA, HIP) own memory and streams. Only they and the kernels touch vendor code.
+8. The **backends** (CPU, CUDA, HIP) create memory and streams. Only they and the kernels touch vendor code.
 9. The **sampler** picks the next token. The server turns tokens into text and streams it (SSE).
 10. A **test kit** (`ulie doctor`, `selftest`, `bench`) proves any machine works and records it.
 
@@ -54,7 +54,7 @@ introduction, read [getting-started/overview.md](../getting-started/overview.md)
 | 1. Clients | any OpenAI client, `ulie` CLI, test kit | HTTP + JSON + SSE |
 | 2. Server + API | [server-api](modules/server-api.md), [tokenizer](modules/tokenizer.md) | `EngineChannel` (token ids in, token events out) |
 | 3. Engine | [engine-loop](modules/engine-loop.md), [scheduler](modules/scheduler.md), [kv-cache](modules/kv-cache.md), [sampler](modules/sampler.md), [models](modules/models.md), [loader](modules/loader.md) | `forward(StepInputs&)` and the ops registry |
-| 4. Ops registry | [ops-registry](modules/ops-registry.md), [kernels](modules/kernels.md) | `OpImpl::launch()` on a `Stream` |
+| 4. Ops registry | [ops-registry](modules/ops-registry.md), [kernels](modules/kernels.md) | the backend's function for the selected `OpImpl`, on a `Stream` |
 | 5. Backends | [backend-cpu](modules/backend-cpu.md), [backend-cuda-hip](modules/backend-cuda-hip.md) | vendor runtimes and BLAS |
 | Cross-cutting | [core](modules/core.md), [observability](modules/observability.md), [test-kit](modules/test-kit.md) | used by all |
 
@@ -101,16 +101,22 @@ changes precision or device silently ([ADR-0005](../adr/0005-backend-abstraction
 
 ### 4.3 The per-op fallback chain
 
-Each op (for example `rms_norm`, `paged_decode_attention`) registers several implementations, each
-with a rank and a `supports(caps, desc)` check. At model load the registry walks them from the
-highest rank down and picks the first that supports this device, dtype and shape.
+Each op (for example `rms_norm`, `paged_decode_attention`) registers several implementations
+(`OpImpl`) per device kind and dtype. Each has a rank and its needs as data (`ImplNeeds`: SIMD
+level, minimum compute capability, warp size, shared memory, dtype and matrix-unit flags). At model
+load the registry tries them in rank order, starting at rank 1 (most preferred), and picks the
+first whose needs this device's caps meet. The backend maps the chosen name to its own function.
+
+Shape limits (head size, block size, GQA ratio) are not part of `ImplNeeds` yet, so today every
+implementation must handle every shape of the models it runs. How a kernel declares shape limits
+is decided by RFC before the first shape-dependent GPU kernel (tasks T22-T23).
 
 | Rank | Kind | Example | v0.1.0 |
 |---|---|---|---|
 | 1 | Fast path | vendor library (cuBLAS / hipBLAS GEMM), later FlashInfer | GEMM only |
 | 2 | Own tuned | tensor-core or wide-SIMD variant | Where measured worth it |
 | 3 | Own generic | plain CUDA C++ kernel, works on every target of its backend | Every GPU op |
-| ref | CPU twin | scalar C++ reference | Every op; used by tests, and as the CPU backend's floor |
+| after 3 | CPU twin | scalar C++ reference | Every op; used by tests, and as the CPU backend's floor (on CPU it is the rank-3 entry) |
 
 Rules:
 
@@ -139,7 +145,7 @@ Rules:
 | Thread | Count | Owns | Talks to |
 |---|---|---|---|
 | HTTP threads | one per open connection (pool) | one request: parse, auth, template, tokenize, detokenize, SSE | engine, only through `EngineChannel` |
-| Engine thread | 1 | scheduler, KV pool, prefix index, model runner, device streams | devices; channel for messages |
+| Engine thread | 1 | scheduler, KV pool, prefix index, model runner; the only user of the device streams | devices; channel for messages |
 | Main thread | 1 | start-up, signals, drain | everything at start and stop only |
 
 No locks guard engine state: only the engine thread touches it. A debug build asserts the owner
@@ -189,14 +195,20 @@ changing kernel contracts.
 
 - **Page table:** one engine-wide table. Each request has an ordered list of block ids (CSR form:
   `indptr`, `indices`, `last_page_len`), the same for every backend and every layer.
-- **Bytes inside a block** belong to the backend: `backend.kv_layout()` returns the strides. The
-  default is all layers of a block in one contiguous region where the backend allows it.
+- **Bytes inside a block** belong to the backend: a `kv_layout()` call on the device returns the
+  strides. The default is all layers of a block in one contiguous region where the backend allows
+  it. `kv_layout()` is not in the built `Device` yet; it is added with the other missing device
+  calls (see section 7).
 - **Block size** is a setting; each backend reports a preferred size (start at 16).
-- **Block hash:** deterministic and versioned. Fields in fixed order:
-  `(hash_version, parent_hash, tenant_salt, adapter_id, token_ids)`. Fixed seed, no per-process
-  randomness. A test vector locks the output. Every hash hit is also token-compared, so a
-  collision is a miss, never wrong output.
-- A `State` layer kind is reserved for future linear-attention models; not built.
+- **Block hash:** deterministic and versioned, SipHash-2-4 under a fixed key, no per-process
+  randomness. The exact version-1 byte layout is owned by `src/kv_cache/block_hash.h` and locked
+  by test vectors: hash version, parent hash, token count, token ids, then the extras
+  `tenant_salt`, `adapter_id` and `multimodal_key`. The extras are all 0 in v0.1.0 (single
+  tenant; `tenant_salt` is kept for ADR-0020).
+- **Hash hits:** a hit is accepted only when the stored key compares equal: the block's own
+  tokens, its extras and its parent hash. A collision on one block is therefore a miss. The link
+  to the parent is checked by hash only, so the integrity of a whole cached prefix rests on the
+  64-bit parent hash. Whether a hit should also compare the parent block id is open (before T31).
 
 ### 5.5 Multi-device seams (ADR-0025)
 
@@ -236,56 +248,48 @@ Steps 5-10 repeat every step for all running requests together.
 
 ## 7. Key interfaces (sketches)
 
-Sketches show shape and ownership, not final code. Errors use `Status` / `Result<T>`
-([coding standards](../developer-guide/coding-standards.md)); no exception crosses the C ABI.
+Sketches show shape and ownership, not final code. Where an interface is built, its header is the
+source of truth and the sketch here is a short summary. Errors use `Status` / `Result<T>`
+([coding standards](../developer-guide/coding-standards.md)).
 
-**Device and capabilities** ([backend-cpu](modules/backend-cpu.md), [backend-cuda-hip](modules/backend-cuda-hip.md))
+**Device and capabilities**: built in T19. Source of truth: `src/ops/device.h`; details in
+[ops-registry](modules/ops-registry.md), [backend-cpu](modules/backend-cpu.md) and
+[backend-cuda-hip](modules/backend-cuda-hip.md).
 
 ```cpp
-enum class DeviceKind { Cpu, Cuda, Hip };
-enum class SimdLevel { Scalar, Avx2, Avx512, Neon };
-
-struct DeviceCaps {
-  DeviceKind kind; std::string vendor, arch;   // "sm_89", "gfx1100", "x86-64"
-  int warp_size;                               // 1 on CPU
-  uint64_t mem_total, mem_free;
-  int smem_per_block, compute_units;
-  bool fp16, bf16, fp8, int8_dot, matrix_units;
-  SimdLevel simd;                              // CPU only
-  std::string driver_version, runtime_version;
-};
-
+// As built (summary). DeviceCaps also holds name, family, compute capability, PCI bus id,
+// cpu_features and the usability flags ulie_target, code_for_device and warp_matches.
 class Device {
  public:
-  virtual const DeviceCaps& caps() const = 0;
-  virtual Result<Buffer> alloc(BufferKind kind, size_t bytes) = 0;  // start-up only
-  virtual Stream& compute_stream() = 0;
-  virtual Result<Event> record(Stream&) = 0;
-  virtual Status copy_async(Buffer& dst, const void* src, size_t n, Stream&) = 0;
-  virtual KvLayout kv_layout(const KvShape&) const = 0;              // D30
+  const std::string& id() const;
+  const DeviceCaps& caps() const;
+  virtual Result<Buffer> alloc(size_t bytes) = 0;                  // start-up only
+  virtual Result<std::unique_ptr<Stream>> create_stream() = 0;
+  virtual Result<std::unique_ptr<Event>> create_event() = 0;     // Event::record(Stream&)
   virtual MemoryStats memory_stats() const = 0;
-  virtual Status last_error() const = 0;                             // sticky => fail fast
-  virtual ~Device() = default;
+  virtual Status last_error() const = 0;                          // sticky => fail fast
 };
 ```
 
-**Ops registry with fallback chain** ([ops-registry](modules/ops-registry.md))
+Not built yet, but needed by the engine loop (D29) and the KV layout (D30): pinned host
+allocation, host-to-device and device-to-host copies on a stream, a stream waiting on an event,
+and `kv_layout()`. They are added by RFC before T20, with a bump of `kDeviceApiVersion`.
+
+**Ops registry with fallback chain**: built in T19. Source of truth: `src/ops/ops_registry.h`;
+details in [ops-registry](modules/ops-registry.md).
 
 ```cpp
-struct OpImpl {
-  OpKind op; DeviceKind device; std::string_view name; int rank;  // lower rank = preferred
-  bool (*supports)(const DeviceCaps&, const OpDesc&);
-  void (*launch)(const OpArgs&, Stream&);
-};
-
+// As built (summary).
+struct OpImpl { OpKind op; DeviceKind device; DType dtype;
+                std::string_view name; int rank; ImplNeeds needs; };  // lower rank = preferred
 class OpsRegistry {
  public:
   void add(const OpImpl&);
-  // Walks impls by rank; returns the first that supports caps + desc.
-  // Logs each skipped impl with the reason. Error only if no impl at all.
-  Result<const OpImpl*> select(OpKind, const DeviceCaps&, const OpDesc&) const;
-  std::vector<Selection> report() const;   // used by `ulie doctor`
+  std::vector<OpImpl> chain(OpKind, DeviceKind, DType) const;        // best first
+  // Walks the chain; logs each skipped entry and the chosen one. ULIE_FORCE_IMPL applies.
+  Result<Selection> select(OpKind, DType, const Device&, const SelectOptions&) const;
 };
+// `ulie doctor` prints one Selection per op and device.
 ```
 
 `WeightSource`, `ArchSpec` / `ModelRegistry` and `Tokenizer` are sketched in their module pages:
@@ -329,59 +333,64 @@ class ModelRunner {
 
 ## 8. Source tree
 
-Planned layout. Each folder gets a `README.md` with purpose, owner, build day and status.
-Vendor headers are allowed only where marked.
+The layout in the repo. Each folder has a `README.md` with purpose and status. Vendor headers
+(CUDA, HIP, BLAS) are allowed only under `src/backends/` (section 4.4).
 
 ```text
-include/ulie/        public C++ headers and the C ABI header (ulie.h)
+include/ulie/        public C++ headers: status, dtype, tensor view, log, config, loader,
+                     tokenizer and model interfaces
+apps/ulie/           the ulie CLI: generate, doctor, later serve
 src/
   core/              dtypes, tensor view, Status/Result, JSON logs, CLI and config
   loader/            WeightSource, safetensors reader (mmap, sharded, strict)
-  models/            config normaliser, architecture registry, Llama-layout family
-  tokenizer/         Tokenizer interface, Rust C shim wrapper, chat template
-  ops/               ops registry, op descriptors, fallback chain (vendor-neutral)
-  backends/cpu/      CPU Device, SIMD dispatch, BLAS GEMM            <- vendor headers allowed
-  backends/cuda/     CUDA Device, cuBLAS, capability detection       <- vendor headers allowed
-  backends/hip/      HIP Device, hipBLAS, capability detection       <- vendor headers allowed
-  kernels/           CPU reference kernels; GPU kernels (one source, CUDA + HIP); vendor.h
-                                                                     <- vendor headers allowed
-  kv/                block pool, page table, block hash, prefix index
-  sched/             token-budget scheduler, policy, preemption
-  engine/            engine loop, EngineChannel, model runner, state rows, staging ring
-  sampler/           sampling params, Philox RNG, host side of the sampler
+  models/            config normaliser, architecture registry, Llama-layout family (cpu/)
+  tokenizer/         Tokenizer interface, Rust C shim (shim/), chat template
+  ops/               vendor-neutral device contract (Device, DeviceCaps, device registry,
+                     GPU arch tables), ops registry and fallback chain
+  backends/cpu/      CPU Device, SIMD dispatch, reference kernels, BLAS GEMM
+  backends/cuda/     GPU Device from one source for CUDA and HIP (vendor.h maps the names);
+                     kernels/ holds the shared GPU kernels
+  backends/hip/      HIP build of the same sources (CMake only)
+  kv_cache/          block pool, block hash, KV manager, prefix hits
+  scheduler/         token-budget scheduler, policy, preemption
+  engine/            engine loop, model runner, state rows, staging ring
+  sampler/           sampling params, Philox RNG, stop rules
   server/            HTTP + SSE, OpenAI endpoints, auth, limits, admission, detokenizer
-  obs/               metrics registry, Prometheus text, health/ready, profiling markers
-  testkit/           ulie doctor, selftest, bench, results JSON writer
-tests/
-  unit/  kernels/  golden/  integration/  fuzz/
+  observability/     metrics registry, Prometheus text, health/ready, profiling markers
+  testkit/           selftest, bench, results JSON writer
+tests/               unit/, golden/, fuzz/ and the other test levels
 benchmarks/          roofline probes, end-to-end load scripts
-tools/               Python only: HF reference outputs, converters (never needed at run time)
-examples/            client examples, config examples (old REF-* configs live here)
+tools/               Python only: HF reference outputs (never needed at run time)
+examples/            client and config examples
 cmake/  scripts/  third_party/   build helpers, dev scripts, pinned dependency policy
 ```
 
+Third-party code at run time: cpp-httplib (HTTP and SSE), nlohmann/json and CLI11, pinned in
+`cmake/UlieDependencies.cmake`; a system BLAS library for the CPU GEMM; and the Hugging Face
+`tokenizers` library through a Rust C shim. Policy: [third_party/README.md](../../third_party/README.md).
+
 ## 9. Module pages
 
-| Module | Folder | Build days (Day 1 = 2026-11-30) | Page |
-|---|---|---|---|
-| Core | `src/core/` | 1-2 | [core](modules/core.md) |
-| Loader | `src/loader/` | 2-5 | [loader](modules/loader.md) |
-| Models | `src/models/` | 2-5 | [models](modules/models.md) |
-| Tokenizer | `src/tokenizer/` | 2-5 | [tokenizer](modules/tokenizer.md) |
-| Ops registry | `src/ops/` | 2-5 | [ops-registry](modules/ops-registry.md) |
-| CPU backend | `src/backends/cpu/` | 2-5 | [backend-cpu](modules/backend-cpu.md) |
-| KV cache | `src/kv_cache/` | 6-9 | [kv-cache](modules/kv-cache.md) |
-| Scheduler | `src/scheduler/` | 6-9 | [scheduler](modules/scheduler.md) |
-| Engine loop | `src/engine/` | 6-9 | [engine-loop](modules/engine-loop.md) |
-| Sampler | `src/sampler/` | 6-9 | [sampler](modules/sampler.md) |
-| Server and API | `src/server/` | 8-10 | [server-api](modules/server-api.md) |
-| Observability | `src/observability/` | 9-15 | [observability](modules/observability.md) |
-| CUDA/HIP backend | `src/backends/cuda/`, `src/backends/hip/` | 10-14 | [backend-cuda-hip](modules/backend-cuda-hip.md) |
-| Kernels | `src/backends/cuda/kernels/` | 10-14 | [kernels](modules/kernels.md) |
-| Test kit | `src/testkit/` | 13-15 | [test-kit](modules/test-kit.md) |
+| Module | Folder | Page |
+|---|---|---|
+| Core | `src/core/` | [core](modules/core.md) |
+| Loader | `src/loader/` | [loader](modules/loader.md) |
+| Models | `src/models/` | [models](modules/models.md) |
+| Tokenizer | `src/tokenizer/` | [tokenizer](modules/tokenizer.md) |
+| Ops registry and device contract | `src/ops/` | [ops-registry](modules/ops-registry.md) |
+| CPU backend | `src/backends/cpu/` | [backend-cpu](modules/backend-cpu.md) |
+| KV cache | `src/kv_cache/` | [kv-cache](modules/kv-cache.md) |
+| Scheduler | `src/scheduler/` | [scheduler](modules/scheduler.md) |
+| Engine loop | `src/engine/` | [engine-loop](modules/engine-loop.md) |
+| Sampler | `src/sampler/` | [sampler](modules/sampler.md) |
+| Server and API | `src/server/` | [server-api](modules/server-api.md) |
+| Observability | `src/observability/` | [observability](modules/observability.md) |
+| CUDA/HIP backend | `src/backends/cuda/` (HIP build: `src/backends/hip/`) | [backend-cuda-hip](modules/backend-cuda-hip.md) |
+| Kernels | `src/backends/cuda/kernels/` (GPU); CPU twins in `src/backends/cpu/` | [kernels](modules/kernels.md) |
+| Test kit | `src/testkit/`, `apps/ulie/` (doctor) | [test-kit](modules/test-kit.md) |
 
-Days 16-18 (2026-12-15 to 2026-12-17) are integration and fixes. Day-by-day tasks:
-[plan/tasks.md](../plan/tasks.md).
+Build days and task order: [plan/timeline.md](../plan/timeline.md) and
+[plan/tasks.md](../plan/tasks.md). They are not repeated here, so the two cannot drift.
 
 ## 10. Testing in the design (D27)
 
