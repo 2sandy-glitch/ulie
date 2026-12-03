@@ -10,7 +10,7 @@ Where each module stands. Updated at the end of every development day (2026-11-3
 
 | Module | Design | Tasks | Status | Updated | Notes |
 |---|---|---|---|---|---|
-| Build and CI | [developer-guide/building.md](../developer-guide/building.md) | T01, T02, T05, T26, ST5 | in progress (branch feat/T01-cmake-ci) | 2026-11-30 | T01: presets, Makefile, developer image, on-demand CI (D36); awaiting review and merge |
+| Build and CI | [developer-guide/building.md](../developer-guide/building.md) | T01, T02, T05, T26, ST5 | in progress (branches feat/T01-cmake-ci, feat/T02-deps-format) | 2026-11-30 | T01: presets, Makefile, developer image, on-demand CI (D36); awaiting review and merge. T02 in progress (branch feat/T02-deps-format, stacked on T01): pinned GoogleTest, CLI11, nlohmann/json, cpp-httplib; local checks pass, CI not yet run |
 | core | [modules/core.md](../design/modules/core.md) | T03, T04 | not started | 2026-11-30 | |
 | loader | [modules/loader.md](../design/modules/loader.md) | T07, T41-T44, T46 | not started | 2026-11-30 | |
 | models | [modules/models.md](../design/modules/models.md) | T08, T11, ST6, T39, T49, T61, T63 | not started | 2026-11-30 | |
@@ -122,3 +122,4 @@ One line per day: what passed, what did not, what is next.
 |---|---|---|---|
 | 2026-11-30 | Project base docs, plan and decisions D23-D37 (D37: v0.1-v0.6 in December, four tracks) | Engine code not started | T01 CMake presets and CI skeleton |
 | 2026-11-30 | T01 on branch feat/T01-cmake-ci: CMake presets, Makefile, developer build image, CI workflow (on demand, labels, tags), `ulie --version` stub, CUDA/HIP compile stub | CI not yet run; not merged | Santhosh reviews T01; then T02 pinned libraries and format checks |
+| 2026-11-30 | T02 on branch feat/T02-deps-format: GoogleTest 1.18.0, CLI11 2.7.2, nlohmann/json 3.12.0, cpp-httplib 0.69.0 pinned by SHA-256; tests on GoogleTest; GCC, Clang, ASan and TSan builds pass on the laptop | CI not yet run; not merged | Santhosh reviews T01 and T02 |

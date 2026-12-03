@@ -16,17 +16,30 @@ NVIDIA, AMD, Hugging Face, or the authors of any model it can run.
 Third-party components
 -------------------------------------------------------------------------
 
-No third-party code is included yet. Dependencies are pinned with CMake
-FetchContent (see third_party/README.md). When a component is added or
-bundled in a release artefact, its name, version, copyright and license
-are listed here.
+Dependencies are pinned with CMake FetchContent (see third_party/README.md
+and cmake/UlieDependencies.cmake). They are fetched at build time and are
+not stored in this repository.
+
+  - GoogleTest 1.18.0 (tests only)
+      Copyright 2008, Google Inc.
+      BSD-3-Clause
+      https://github.com/google/googletest
+  - CLI11 2.7.2
+      Copyright (c) 2017-2026 University of Cincinnati, developed by
+      Henry Schreiner under NSF AWARD 1414736
+      BSD-3-Clause
+      https://github.com/CLIUtils/CLI11
+  - nlohmann/json 3.12.0
+      Copyright (c) 2013-2025 Niels Lohmann
+      MIT
+      https://github.com/nlohmann/json
+  - cpp-httplib 0.69.0
+      Copyright (c) 2017 yhirose
+      MIT
+      https://github.com/yhirose/cpp-httplib
 
 Planned (to be confirmed when added):
-  - cpp-httplib            MIT
-  - nlohmann/json          MIT
-  - CLI11                  BSD-3-Clause
   - spdlog / fmt           MIT
-  - GoogleTest             BSD-3-Clause (tests only)
   - Hugging Face tokenizers (Rust, via C shim)  Apache-2.0
 
 Design credits: ideas from vLLM (paged attention, token-budget scheduler),

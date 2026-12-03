@@ -3,9 +3,10 @@
 **Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 How to build ULIE from source on Linux, macOS and Windows. This page describes the build as it
-is after task T01 ([plan/tasks.md](../plan/tasks.md)): CMake presets, a Makefile, a developer
-Docker image and a CI workflow. At T01 the build produces the `ulie` program (`--version`,
-`--help`), the `ulie::core` library and one CUDA/HIP stub file. Third-party libraries arrive in T02.
+is after tasks T01 and T02 ([plan/tasks.md](../plan/tasks.md)): CMake presets, a Makefile, a
+developer Docker image, a CI workflow and pinned third-party libraries. The build produces the
+`ulie` program (`--version`, `--help`), the `ulie::core` library, one CUDA/HIP stub file and
+GoogleTest unit tests.
 
 ## 1. Overview
 
@@ -23,7 +24,8 @@ Docker image and a CI workflow. At T01 the build produces the `ulie` program (`-
 
 ### Linux
 
-Needs: GCC 13+ or Clang 17+, CMake 3.28+ (4.x recommended), Ninja, git.
+Needs: GCC 13+ or Clang 17+, CMake 3.28+ (4.x recommended), Ninja, git. The first configure needs
+internet access to download the pinned libraries (section 9).
 
 ```sh
 make test                 # configure + build + ctest with the cpu preset
@@ -213,7 +215,7 @@ Each row is filled with the date and machine when the build is verified there.
 
 | Machine | Compiler | CMake | Ninja | Verified |
 |---|---|---|---|---|
-| Linux laptop (Ubuntu 26.04, x86-64) | GCC 15.2, Clang 21.1.8 | 4.2.3 | 1.13.2 | (verifying agent fills date and result) |
+| Linux laptop (Ubuntu 26.04, x86-64) | GCC 15.2, Clang 21.1.8 | 4.2.3 | 1.13.2 | 2026-11-30 (T02): `make test` with GCC and Clang and `-DULIE_WERROR=ON`, `make asan`, `make tsan`, `make format-check` pass. Clang on this laptop needs `-DCMAKE_CXX_FLAGS=--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/15` |
 | Developer image `ulie-build:local` | GCC 14.2, Clang 21.1.8 | 4.2.3 | 1.11.1 | 2026-11-30 on the Linux laptop: `make test`, `make asan`, `make format-check` with `IN_DOCKER=1` pass |
 | Linux arm64 (CI) | to be verified in CI | | | |
 | Windows x64 / arm64 (CI) | to be verified in CI | | | |
@@ -224,11 +226,41 @@ Each row is filled with the date and machine when the build is verified there.
 clang-format output can change between major versions. The laptop, the developer image and CI
 all use clang-format 21.1.8 (CI installs the pinned PyPI wheel). Change all three together.
 
-## 9. Later tasks
+## 9. Dependencies and offline builds
+
+[cmake/UlieDependencies.cmake](../../cmake/UlieDependencies.cmake) fetches GoogleTest, CLI11,
+nlohmann/json and cpp-httplib with FetchContent. Each is pinned to a release archive by SHA-256.
+Versions and licences: [third_party/README.md](../../third_party/README.md).
+
+| Item | Behaviour |
+|---|---|
+| First configure | Downloads the archives into `build/<preset>/_deps` (about 3.5 MB). Needs internet |
+| Later configures | Reuse `_deps`; nothing is downloaded again. `make clean` removes it |
+| Hash mismatch | Configure stops with an error; the archive is never used |
+| GoogleTest | Fetched only when `ULIE_BUILD_TESTS=ON` |
+| Warnings | Dependencies are `SYSTEM`: they get no ULIE warning flags and no `-Werror` |
+
+Offline or cached builds: point `FETCHCONTENT_BASE_DIR` at a folder that an online configure
+has already filled, and turn on `FETCHCONTENT_FULLY_DISCONNECTED` so CMake never tries the network.
+
+```sh
+# Once, online: fill a shared cache.
+cmake --preset cpu -DFETCHCONTENT_BASE_DIR=$HOME/.cache/ulie-deps
+# Later, offline, any preset:
+cmake --preset cpu-debug -DFETCHCONTENT_BASE_DIR=$HOME/.cache/ulie-deps \
+      -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+```
+
+The Makefile passes the same options with `CMAKE_ARGS`:
+
+```sh
+make test CMAKE_ARGS="-DFETCHCONTENT_BASE_DIR=$HOME/.cache/ulie-deps -DFETCHCONTENT_FULLY_DISCONNECTED=ON"
+```
+
+## 10. Later tasks
 
 | Topic | Task |
 |---|---|
-| Pinned third-party libraries (GoogleTest, CLI11, nlohmann/json, cpp-httplib) and offline builds with `FETCHCONTENT_BASE_DIR` | T02 |
 | Sanitizer, vendor-isolation and golden-lock guard checks | T05 |
 | BLAS selection and the Rust tokenizer shim | With the CPU backend and tokenizer tasks |
 | Runtime Docker images (CPU, CUDA, ROCm) | ST5 (v0.2) |

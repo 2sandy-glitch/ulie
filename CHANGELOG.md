@@ -16,6 +16,9 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - Build system and CI skeleton, task T01 (2026-11-30): CMake presets (`cpu`, `cpu-debug`, `cpu-asan`,
   `cpu-tsan`, `cuda`, `hip`), Makefile, developer build image (`docker/Dockerfile.build`), CI workflow
   that runs only on demand, on labels or on tags (D36), `ulie --version` stub, CUDA/HIP compile stub.
+- Pinned third-party libraries, task T02 (2026-11-30): GoogleTest 1.18.0, CLI11 2.7.2,
+  nlohmann/json 3.12.0 and cpp-httplib 0.69.0 through FetchContent, each pinned by release archive
+  SHA-256; unit tests moved to GoogleTest; a third-party smoke test.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
