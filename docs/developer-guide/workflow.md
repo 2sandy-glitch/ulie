@@ -73,10 +73,13 @@ CI is not run on every commit. Every commit is checked locally before Santhosh i
 | Check | Command (from T01) |
 |---|---|
 | Format | `make format-check` |
-| Build | `make build PRESET=cpu` |
-| Unit and golden tests | `make test` |
-| Sanitizers, when the task touches memory, threads or parsers | `make asan` / `make tsan` |
-| GPU compile, when the task touches `src/backends/` | `make build PRESET=cuda` or `PRESET=hip` (or `IN_DOCKER=1`) |
+| Build, unit and golden tests | `make test` (uses `PRESET=cpu`) |
+| Sanitizers, when the task touches memory, threads or parsers | `make asan` and `make tsan` |
+| GPU compile, when the task touches `src/backends/` | `make build PRESET=cuda` or `make build PRESET=hip` (needs the CUDA or ROCm toolkit), or rely on CI with the `run-ci` label |
+
+Any of the CPU checks can run in the pinned developer image with `IN_DOCKER=1` (for example
+`make test IN_DOCKER=1`; build the image once with `make build-image`). The image has no GPU
+toolchains. On Windows, use the preset commands in [building.md](building.md#2-quick-start).
 
 The real output goes into the commit's `Verified:` line and the pull request.
 
@@ -94,8 +97,9 @@ cases:
 
 Why: private-repo CI minutes are limited (Windows runners count 2x and macOS 10x), and the local
 checks in section 4 cover the normal case. CI jobs, when they run: format and vendor-isolation
-check, Linux CPU build and tests, sanitizers, CUDA and HIP compile-only, golden tests; Windows and
-macOS CPU builds only at checkpoints and releases.
+check, Linux CPU build and tests, sanitizers, CUDA and HIP compile-only, golden tests; Windows x64 CPU builds only at checkpoints and releases.
+For now CI covers **Linux and Windows x64 only** (Santhosh, 2026-11-30). macOS and arm64 runners are
+off until the repository variables `ULIE_MACOS_RUNNERS` / `ULIE_ARM_RUNNERS` are set to `true`.
 
 ## 6. Tags and releases
 

@@ -13,6 +13,9 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - Project base structure (2026-11-30): governance, contribution, security and support files; GitHub
   issue forms, PR template, CODEOWNERS, labels and Dependabot config; documentation split by audience
   (getting started, user guide, developer guide, design, RFCs, plan, testing); planned source tree.
+- Build system and CI skeleton, task T01 (2026-11-30): CMake presets (`cpu`, `cpu-debug`, `cpu-asan`,
+  `cpu-tsan`, `cuda`, `hip`), Makefile, developer build image (`docker/Dockerfile.build`), CI workflow
+  that runs only on demand, on labels or on tags (D36), `ulie --version` stub, CUDA/HIP compile stub.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

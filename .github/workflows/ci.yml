@@ -1,0 +1,465 @@
+# ULIE continuous integration (task T01, decision D36: CI only when it matters).
+# Owner: Santhosh. Last updated: 2026-11-30.
+#
+# When it runs (never on a plain branch push, never on a schedule):
+#   - Run workflow button (workflow_dispatch): input `full` false = Linux jobs, true = Linux + Windows.
+#   - Pull request labelled `run-ci` (Linux jobs) or `run-ci-full` (Linux + Windows); re-runs on new
+#     commits and on reopen while the label is on. Unlabelled pull requests run nothing.
+#   - Release tags `v*`: full run.
+# "Linux jobs" = lint, CPU Linux, sanitizers, CUDA compile, HIP compile.
+# "Full"       = Linux jobs + CPU Windows x64.
+#
+# Current focus (Santhosh, 2026-11-30): Linux and Windows x64 only, to keep CI minutes low.
+# Arm64 runners (ubuntu-24.04-arm, windows-11-arm) and macOS are OFF by default. Turn them on
+# later with the repository variables ULIE_ARM_RUNNERS="true" and ULIE_MACOS_RUNNERS="true".
+#
+# Every action is pinned by full commit SHA (tag in the comment); Dependabot updates them.
+# Tool versions are pinned below: CMake, Ninja and clang-format come from PyPI wheels.
+
+name: ci
+
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Run every OS (Windows and macOS too). Off = Linux jobs only."
+        type: boolean
+        default: false
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+# One run per ref. A pull-request event that will not run CI (no CI label, or some other label
+# added) gets its own group, so it cannot cancel a CI run that is already going.
+concurrency:
+  group: >-
+    ci-${{ github.ref }}-${{
+      (github.event_name != 'pull_request'
+        || ((contains(github.event.pull_request.labels.*.name, 'run-ci')
+             || contains(github.event.pull_request.labels.*.name, 'run-ci-full'))
+            && (github.event.action != 'labeled'
+                || github.event.label.name == 'run-ci'
+                || github.event.label.name == 'run-ci-full')))
+      && 'run' || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_VERSION: "4.4.5"
+  NINJA_VERSION: "1.13.2"
+  # Same major/minor as the development laptop (Ubuntu clang-format 21.1.8).
+  CLANG_FORMAT_VERSION: "21.1.8"
+  CTEST_OUTPUT_ON_FAILURE: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Decides whether CI runs at all and which matrices to use. Skipped (and so is everything
+  # else) on a pull request without a CI label, or when a non-CI label is added.
+  gate:
+    name: gate
+    if: >-
+      github.event_name != 'pull_request'
+      || ((contains(github.event.pull_request.labels.*.name, 'run-ci')
+           || contains(github.event.pull_request.labels.*.name, 'run-ci-full'))
+          && (github.event.action != 'labeled'
+              || github.event.label.name == 'run-ci'
+              || github.event.label.name == 'run-ci-full'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.decide.outputs.full }}
+      linux: ${{ steps.decide.outputs.linux }}
+      windows: ${{ steps.decide.outputs.windows }}
+      macos: ${{ steps.decide.outputs.macos }}
+      macos_on: ${{ steps.decide.outputs.macos_on }}
+    steps:
+      - name: Decide scope and matrices
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_FULL: ${{ inputs.full }}
+          HAS_FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-ci-full') }}
+          ARM_RUNNERS: ${{ vars.ULIE_ARM_RUNNERS }}
+          MACOS_RUNNERS: ${{ vars.ULIE_MACOS_RUNNERS }}
+        run: |
+          full=false
+          case "$EVENT" in
+            workflow_dispatch) [ "$INPUT_FULL" = "true" ] && full=true ;;
+            push)              full=true ;;
+            pull_request)      [ "$HAS_FULL_LABEL" = "true" ] && full=true ;;
+          esac
+
+          # Linux and Windows x64 only by default; arm64 and macOS are opt-in (see the header).
+          arm=false
+          if [ "$ARM_RUNNERS" = "true" ]; then arm=true; fi
+          macos_on=false
+          if [ "$full" = "true" ] && [ "$MACOS_RUNNERS" = "true" ]; then macos_on=true; fi
+
+          linux='[{"os":"ubuntu-24.04","arch":"x64","cc":"gcc","cxx":"g++"},{"os":"ubuntu-24.04","arch":"x64","cc":"clang","cxx":"clang++"}'
+          windows='[{"os":"windows-2022","arch":"x64"}'
+          if [ "$arm" = "true" ]; then
+            linux+=',{"os":"ubuntu-24.04-arm","arch":"arm64","cc":"gcc","cxx":"g++"}'
+            windows+=',{"os":"windows-11-arm","arch":"arm64"}'
+          fi
+          linux+=']'
+          windows+=']'
+          macos='[{"os":"macos-14","arch":"arm64"},{"os":"macos-15-intel","arch":"x64"}]'
+
+          {
+            echo "full=$full"
+            echo "linux=$linux"
+            echo "windows=$windows"
+            echo "macos=$macos"
+            echo "macos_on=$macos_on"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### CI scope"
+            echo "- event: $EVENT"
+            echo "- full (adds Windows x64): $full"
+            echo "- arm64 runners: $arm"
+            echo "- macOS: $macos_on"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  lint:
+    name: lint (format, vendor isolation)
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned clang-format
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --disable-pip-version-check "clang-format==${CLANG_FORMAT_VERSION}"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Format check
+        run: |
+          clang-format --version
+          make format-check
+
+      - name: Vendor isolation (D31)
+        # No file outside src/backends/ may include a CUDA, HIP or vendor library header.
+        # spikes/ (throwaway experiments) and third_party/ (pinned upstream code) are not
+        # product code and are left out.
+        run: |
+          pattern='^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"](cuda|hip|cublas|hipblas|nvtx|roctx)'
+          if git grep -nIiE "$pattern" -- \
+              '*.h' '*.hh' '*.hpp' '*.hxx' '*.inl' '*.ipp' \
+              '*.c' '*.cc' '*.cpp' '*.cxx' '*.cu' '*.cuh' '*.hip' \
+              ':(exclude)src/backends' ':(exclude)spikes' ':(exclude)third_party'; then
+            echo "::error::Vendor headers included outside src/backends/ (D31). See the lines above."
+            exit 1
+          fi
+          echo "Vendor isolation: OK"
+
+  cpu-linux:
+    name: cpu linux ${{ matrix.arch }} ${{ matrix.cc }}
+    needs: gate
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.gate.outputs.linux) }}
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned CMake and Ninja
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --disable-pip-version-check \
+            "cmake==${CMAKE_VERSION}" "ninja==${NINJA_VERSION}"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Configure
+        run: |
+          cmake --version
+          "$CXX" --version
+          cmake --preset cpu -DULIE_WERROR=ON
+
+      - name: Build
+        run: cmake --build --preset cpu
+
+      - name: Test
+        run: ctest --preset cpu
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-cpu-linux-${{ matrix.arch }}-${{ matrix.cc }}
+          path: |
+            build/cpu/Testing/Temporary/
+            build/cpu/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  sanitizers:
+    name: sanitizers ${{ matrix.preset }}
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [cpu-asan, cpu-tsan]
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned CMake and Ninja
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --disable-pip-version-check \
+            "cmake==${CMAKE_VERSION}" "ninja==${NINJA_VERSION}"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      # Newer runner kernels use high mmap entropy, which breaks TSan/ASan shadow mapping.
+      - name: Lower mmap randomisation for sanitizers
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Configure
+        run: |
+          clang++ --version
+          cmake --preset "${{ matrix.preset }}" -DULIE_WERROR=ON
+
+      - name: Build
+        run: cmake --build --preset "${{ matrix.preset }}"
+
+      - name: Test
+        run: ctest --preset "${{ matrix.preset }}"
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-${{ matrix.preset }}
+          path: |
+            build/${{ matrix.preset }}/Testing/Temporary/
+            build/${{ matrix.preset }}/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  cpu-windows:
+    name: cpu windows ${{ matrix.arch }}
+    needs: gate
+    if: needs.gate.outputs.full == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.gate.outputs.windows) }}
+    env:
+      CC: cl
+      CXX: cl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: ${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}
+
+      # Added after the MSVC step so the pinned CMake/Ninja come before the ones shipped with
+      # Visual Studio on PATH.
+      - name: Install pinned CMake and Ninja
+        run: |
+          python -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/Scripts/pip" install --disable-pip-version-check \
+            "cmake==${CMAKE_VERSION}" "ninja==${NINJA_VERSION}"
+          echo "$RUNNER_TEMP/tools/Scripts" >> "$GITHUB_PATH"
+
+      - name: Configure
+        run: |
+          cmake --version
+          cmake --preset cpu -DULIE_WERROR=ON
+
+      - name: Build
+        run: cmake --build --preset cpu
+
+      - name: Test
+        run: ctest --preset cpu
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-cpu-windows-${{ matrix.arch }}
+          path: |
+            build/cpu/Testing/Temporary/
+            build/cpu/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  cpu-macos:
+    name: cpu macos ${{ matrix.arch }}
+    needs: gate
+    if: needs.gate.outputs.macos_on == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-14 = Apple silicon arm64; macos-15-intel = the last Intel x64 image
+        # (macos-13 was retired in December 2025).
+        include: ${{ fromJSON(needs.gate.outputs.macos) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned PyPI wheels instead of `brew install ninja`: same versions on every OS and no
+      # slow `brew update`.
+      - name: Install pinned CMake and Ninja
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --disable-pip-version-check \
+            "cmake==${CMAKE_VERSION}" "ninja==${NINJA_VERSION}"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Configure
+        run: |
+          cmake --version
+          c++ --version
+          cmake --preset cpu -DULIE_WERROR=ON
+
+      - name: Build
+        run: cmake --build --preset cpu
+
+      - name: Test
+        run: ctest --preset cpu
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-cpu-macos-${{ matrix.arch }}
+          path: |
+            build/cpu/Testing/Temporary/
+            build/cpu/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Compile and link only: hosted runners have no GPU. Official NVIDIA devel image (about 5 GB
+  # compressed), small enough for a `container:` job on a standard runner.
+  cuda-compile:
+    name: cuda compile (CUDA 13.5)
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: nvidia/cuda:13.5.0-devel-ubuntu24.04
+    env:
+      CUDACXX: /usr/local/cuda/bin/nvcc
+      CC: gcc
+      CXX: g++
+      # sm_75 = Turing (T4, used for multi-GPU tests), sm_86 = Ampere (A4000, RTX 3050).
+      CUDA_ARCHS: "75;86"
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates make g++ python3 python3-venv
+          python3 -m venv /opt/tools
+          /opt/tools/bin/pip install --disable-pip-version-check \
+            "cmake==${CMAKE_VERSION}" "ninja==${NINJA_VERSION}"
+          echo "/opt/tools/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: |
+          cmake --version
+          nvcc --version
+          cmake --preset cuda -DULIE_WERROR=ON "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHS}"
+
+      - name: Build
+        run: cmake --build --preset cuda
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-cuda-compile
+          path: build/cuda/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Compile and link only. rocm/dev-ubuntu-24.04:7.2.4 is the plain ROCm dev image (rocm-dev,
+  # build-essential, python3-pip; about 1.2 GB compressed), so a normal `container:` job fits
+  # without freeing disk. The "-complete"/"-full" images (7-8 GB compressed) are not needed for
+  # a stub; libraries such as hipblas can be added later with apt from the image's ROCm repo.
+  hip-compile:
+    name: hip compile (ROCm 7.2.4)
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: rocm/dev-ubuntu-24.04:7.2.4
+    env:
+      ROCM_PATH: /opt/rocm
+      HIPCXX: /opt/rocm/llvm/bin/clang++
+      CMAKE_PREFIX_PATH: /opt/rocm
+      CC: gcc
+      CXX: g++
+      # gfx90a = CDNA2 (MI200), gfx1100 = RDNA3 (RX 7900).
+      HIP_ARCHS: "gfx90a;gfx1100"
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates make python3-venv
+          python3 -m venv /opt/tools
+          /opt/tools/bin/pip install --disable-pip-version-check \
+            "cmake==${CMAKE_VERSION}" "ninja==${NINJA_VERSION}"
+          echo "/opt/tools/bin" >> "$GITHUB_PATH"
+          echo "/opt/rocm/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: |
+          cmake --version
+          "$HIPCXX" --version
+          cmake --preset hip -DULIE_WERROR=ON "-DCMAKE_HIP_ARCHITECTURES=${HIP_ARCHS}"
+
+      - name: Build
+        run: cmake --build --preset hip
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-hip-compile
+          path: build/hip/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore
+          retention-days: 7
