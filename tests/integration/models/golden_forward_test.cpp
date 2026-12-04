@@ -8,6 +8,9 @@
 // - logits: the golden top-20 values at every step and the full logits where stored;
 // - activations of the prefill: embedding, every decoder layer output, final norm, at the stored
 //   positions.
+// These run on the T11 contiguous KV cache. The same prompt then runs on the paged KV cache
+// (T14, block size 16), which must give the same ids and bit-identical logits at every step and
+// bit-identical prefill activations.
 // Each tensor must satisfy tests/golden/tolerances.json: max|ulie - golden| <= atol +
 // rtol * max|golden|. The largest error per tensor class is printed for every prompt and model,
 // so the proposed tolerances can be judged. Weights come from the Hugging Face cache at the
@@ -153,6 +156,10 @@ bool compare(const std::vector<float>& got, const float* want, std::size_t n, co
     return max_abs <= limit;
 }
 
+bool same_bits(const std::vector<float>& a, const std::vector<float>& b) {
+    return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+}
+
 std::string format_stat(const ErrorStat& s) {
     if (s.tensors == 0) {
         return "-";
@@ -267,9 +274,11 @@ TEST_P(GoldenForward, GreedyIdsLogitsAndLayersMatchHuggingFace) {
         };
         std::vector<float> got_topk(steps * k);
         std::vector<std::vector<float>> got_full;
+        std::vector<std::vector<float>> every_step;  // all logits, for the paged comparison
         ulie::engine::GreedyOptions options;
         options.max_new_tokens = steps;
         options.prefill_trace = &trace;
+        options.kv_cache = ulie::engine::KvCacheKind::kContiguous;  // the T11 reference path
         auto result = ulie::engine::greedy_generate(
             *model_, input, options, [&](const ulie::engine::GreedyStep& s) {
                 for (std::size_t j = 0; j < k; ++j) {
@@ -279,9 +288,47 @@ TEST_P(GoldenForward, GreedyIdsLogitsAndLayersMatchHuggingFace) {
                 if (full != nullptr && std::cmp_less(s.step, full->shape.at(0))) {
                     got_full.emplace_back(s.logits.begin(), s.logits.end());
                 }
+                every_step.emplace_back(s.logits.begin(), s.logits.end());
                 return ulie::Status{};
             });
         ASSERT_TRUE(result.ok()) << result.status().to_string();
+
+        // T14: the paged KV path must give the same ids and bit-identical logits and prefill
+        // activations as the contiguous path, so it inherits every golden check above.
+        std::vector<std::vector<float>> paged_trace;
+        const ulie::models::cpu::TraceFn paged_trace_fn =
+            [&](TracePoint, int, std::span<const float> rows, std::size_t) {
+                paged_trace.emplace_back(rows.begin(), rows.end());
+            };
+        std::vector<std::vector<float>> paged_steps;
+        ulie::engine::GreedyOptions paged = options;
+        paged.kv_cache = ulie::engine::KvCacheKind::kPaged;
+        paged.block_size = 16;
+        paged.prefill_trace = &paged_trace_fn;
+        auto paged_result = ulie::engine::greedy_generate(
+            *model_, input, paged, [&](const ulie::engine::GreedyStep& s) {
+                paged_steps.emplace_back(s.logits.begin(), s.logits.end());
+                return ulie::Status{};
+            });
+        ASSERT_TRUE(paged_result.ok()) << paged_result.status().to_string();
+        EXPECT_EQ(paged_result->tokens, result->tokens) << "paged ids differ from contiguous";
+        std::size_t paged_bit_diffs = 0;
+        ASSERT_EQ(paged_steps.size(), every_step.size());
+        for (std::size_t s = 0; s < every_step.size(); ++s) {
+            paged_bit_diffs += same_bits(paged_steps[s], every_step[s]) ? 0U : 1U;
+        }
+        std::size_t trace_bit_diffs = 0;
+        // Trace order: embedding, each layer, final norm (both runs call it the same way).
+        std::vector<std::vector<float>> contiguous_points;
+        contiguous_points.push_back(embed);
+        contiguous_points.insert(contiguous_points.end(), layers.begin(), layers.end());
+        contiguous_points.push_back(norm);
+        ASSERT_EQ(paged_trace.size(), contiguous_points.size());
+        for (std::size_t i = 0; i < paged_trace.size(); ++i) {
+            trace_bit_diffs += same_bits(paged_trace[i], contiguous_points[i]) ? 0U : 1U;
+        }
+        EXPECT_EQ(paged_bit_diffs, 0U) << "logit steps not bit-identical to the contiguous path";
+        EXPECT_EQ(trace_bit_diffs, 0U) << "activations not bit-identical to the contiguous path";
         EXPECT_EQ(result->tokens, want_ids) << "greedy ids differ from Hugging Face";
         // Steps after a wrong token see different inputs: compare logits up to the first one.
         std::size_t good_steps = steps;
@@ -347,10 +394,11 @@ TEST_P(GoldenForward, GreedyIdsLogitsAndLayersMatchHuggingFace) {
             << "final norm: " << format_stat(nrm);
 
         std::cout << "[golden] " << std::left << std::setw(10) << id << std::right << " ids "
-                  << (result->tokens == want_ids ? "exact" : "DIFFER") << " | topk "
-                  << format_stat(topk) << " | full " << format_stat(full_stat) << " | embed "
-                  << format_stat(emb) << " | layers " << format_stat(lay) << " | norm "
-                  << format_stat(nrm) << "\n";
+                  << (result->tokens == want_ids ? "exact" : "DIFFER") << " | paged "
+                  << (paged_bit_diffs == 0 && trace_bit_diffs == 0 ? "bitwise" : "DIFFER")
+                  << " | topk " << format_stat(topk) << " | full " << format_stat(full_stat)
+                  << " | embed " << format_stat(emb) << " | layers " << format_stat(lay)
+                  << " | norm " << format_stat(nrm) << "\n";
         merge(all_topk, topk);
         merge(all_full, full_stat);
         merge(all_embed, emb);

@@ -95,6 +95,16 @@ ulie_add_gtest(ulie_forward_golden_tests
 target_compile_definitions(ulie_forward_golden_tests PRIVATE
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 
+# Batch invariance of the paged CPU forward (T14, D27): the 8 golden prompts of each model run
+# together in mixed prefill/decode batches must give every prompt bit-identical logits to running
+# it alone. Same weights and skip rule as the forward goldens.
+ulie_add_gtest(ulie_batched_forward_tests
+  SOURCES integration/models/batched_forward_test.cpp
+  LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_compile_definitions(ulie_batched_forward_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
 # Tokenizer (T09). The unit tests also call the C shim directly (ulie_tok.h) for its error paths.
 ulie_add_gtest(ulie_tokenizer_tests
   SOURCES
