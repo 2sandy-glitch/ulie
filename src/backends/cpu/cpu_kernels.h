@@ -20,7 +20,8 @@
 // - Output buffers may alias inputs only where a comment says so.
 // - The *_ref functions are the scalar references (the oracles): plain loops, written to be
 //   obviously correct. SIMD variants are reached through CpuKernels and are tested against them.
-// - Kernels do not allocate, except gemm_blocked (two packing buffers per call) and attention.
+// - Kernels do not allocate, except gemm_blocked (two packing buffers per call) and the
+//   attention kernels (scores and row offsets).
 // Misuse that the caller controls (a null pointer with a non-zero size, a leading dimension
 // smaller than a row) is a programmer error: the references and the GEMMs stop with ULIE_CHECK;
 // the SIMD variants assume valid arguments (shapes are checked once, at model load). Data errors
@@ -182,7 +183,7 @@ const CpuKernels& cpu_kernels();
 
 // ---- Dense causal attention (reference for one sequence) --------------------------------------
 
-// Grouped-query attention over one sequence, no KV paging (paged attention is T14).
+// Grouped-query attention over one sequence, no KV paging (paged attention: paged_kv.h).
 // q is [n_q, n_heads, head_dim]; k and v are [n_kv, n_kv_heads, head_dim]; out is
 // [n_q, n_heads, head_dim]. Query i sits at position n_kv - n_q + i and sees keys
 // 0 .. n_kv - n_q + i (causal; the first n_kv - n_q keys are the cached past). Query head h reads
@@ -196,7 +197,9 @@ struct AttentionShape {
     float scale = 0.0F;  // usually 1 / sqrt(head_dim)
 };
 
-// Uses kernels.gemm and kernels.softmax; allocates an n_q x n_kv score buffer.
+// Uses kernels.dot, kernels.softmax and kernels.axpy, one query token at a time (T14: the routine
+// the paged attention in paged_kv.h shares, so both give bit-identical output; a row does not
+// depend on n_q). Allocates an n_kv score buffer and n_kv row offsets.
 // kInvalidArgument for a zero size, n_kv < n_q, or n_heads not a multiple of n_kv_heads.
 Status attention_causal(const CpuKernels& kernels, const AttentionShape& shape, const float* q,
                         const float* k, const float* v, float* out);

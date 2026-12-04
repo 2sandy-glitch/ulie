@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // attention_test.cpp: dense causal grouped-query attention against a naive per-head loop in double,
 // with 4 query heads over 2 KV heads, prefill (n_q == n_kv) and decode with a cached past
-// (n_q < n_kv), through the blocked GEMM, the BLAS GEMM and every SIMD softmax this CPU runs.
-// Tolerance: rtol 1e-4, atol 1e-5 per output (two GEMMs and a softmax in float).
+// (n_q < n_kv), at every SIMD level this CPU runs (dot, softmax, axpy; no GEMM since T14).
+// Tolerance: rtol 1e-4, atol 1e-5 per output (float dot products, softmax and sums).
 
 #include <algorithm>
 #include <cmath>
@@ -91,19 +91,12 @@ void check_table(const ulie::cpu::CpuKernels& table, const std::string& label) {
     }
 }
 
-TEST(Attention, MatchesNaiveWithBlockedGemm) {
+// Since T14 the dense attention runs one query token at a time on dot, softmax and axpy (the
+// routine the paged attention shares), so it needs no GEMM at all.
+TEST(Attention, MatchesNaiveWithoutAGemm) {
     ulie::cpu::CpuKernels table = ulie_test::table_for(ulie::ops::SimdLevel::kScalar);
-    table.gemm = ulie::cpu::gemm_blocked;
-    check_table(table, "scalar softmax, blocked gemm");
-}
-
-TEST(Attention, MatchesNaiveWithBlasGemm) {
-    if (ulie::cpu::blas_gemm() == nullptr) {
-        GTEST_SKIP() << "this build has no BLAS";
-    }
-    ulie::cpu::CpuKernels table = ulie_test::table_for(ulie::ops::SimdLevel::kScalar);
-    table.gemm = ulie::cpu::blas_gemm();
-    check_table(table, "scalar softmax, blas gemm");
+    table.gemm = nullptr;
+    check_table(table, "scalar kernels, no gemm");
 }
 
 TEST(Attention, MatchesNaiveWithEverySimdSoftmax) {

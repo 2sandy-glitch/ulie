@@ -4,8 +4,10 @@
 // attention uses), alpha and beta, and sizes that cross the blocking edges.
 // Tolerance per element: |got - want| <= 1e-5 * (|alpha| * sum_k |a||b| + |beta * c|) + 1e-30.
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <vector>
@@ -166,6 +168,59 @@ TEST(GemmDeathTest, LeadingDimensionTooSmallStops) {
                                                   .c = c.data(),
                                                   .ldc = 2}),
                  "lda too small");
+}
+
+// T14: the batched forward is batch-invariant only if a row of C = A * B^T does not depend on how
+// many other rows the call has. gemm_blocked sums each element in a fixed k order in double, so
+// row r of an m-row call must equal the same row computed alone, bit for bit, for every m
+// (including m across the 64-row block edge). OpenBLAS does not promise this, and on the laptop it
+// does not hold (rows differ between m <= 5 and m >= 7), so it is not tested here.
+TEST(Gemm, BlockedRowsDoNotDependOnTheRowCount) {
+    const size_t k = 300;  // crosses the 256 k-block
+    const size_t n = 70;
+    const std::vector<float> a = ulie_test::random_vector(130 * k, 21);
+    const std::vector<float> w = ulie_test::random_vector(n * k, 22);
+    const std::vector<float> bias = ulie_test::random_vector(n, 23);
+    for (const float beta : {0.0F, 1.0F}) {
+        std::vector<float> alone(130 * n);
+        for (size_t r = 0; r < 130; ++r) {
+            std::copy_n(bias.begin(), n, alone.begin() + static_cast<std::ptrdiff_t>(r * n));
+            GemmArgs g;
+            g.trans_b = true;
+            g.m = 1;
+            g.n = n;
+            g.k = k;
+            g.a = a.data() + (r * k);
+            g.lda = k;
+            g.b = w.data();
+            g.ldb = k;
+            g.beta = beta;
+            g.c = alone.data() + (r * n);
+            g.ldc = n;
+            ulie::cpu::gemm_blocked(g);
+        }
+        for (const size_t m : {2U, 5U, 7U, 63U, 64U, 65U, 130U}) {
+            std::vector<float> c(m * n);
+            for (size_t r = 0; r < m; ++r) {
+                std::copy_n(bias.begin(), n, c.begin() + static_cast<std::ptrdiff_t>(r * n));
+            }
+            GemmArgs g;
+            g.trans_b = true;
+            g.m = m;
+            g.n = n;
+            g.k = k;
+            g.a = a.data();
+            g.lda = k;
+            g.b = w.data();
+            g.ldb = k;
+            g.beta = beta;
+            g.c = c.data();
+            g.ldc = n;
+            ulie::cpu::gemm_blocked(g);
+            EXPECT_EQ(std::memcmp(c.data(), alone.data(), m * n * sizeof(float)), 0)
+                << "m " << m << " beta " << beta;
+        }
+    }
 }
 
 }  // namespace
