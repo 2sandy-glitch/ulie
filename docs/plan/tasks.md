@@ -85,7 +85,7 @@ T01-T33 keep their content. T28-T33 moved earlier so the v0.1.0 gate can run on 
 
 | ID | Title | Module | Done-check | Depends on | Replaces |
 |---|---|---|---|---|---|
-| T18 | `/metrics` and request logs | observability | Prometheus text parses; queue, running, KV-use and token counters move under load; one finish line per request | T17 | ULIE-245, 247 |
+| T18 | `/metrics` and request logs | observability | Prometheus text parses; queue, running, KV-use and token counters move under load; separate histograms for queue time, prefill time, TTFT, inter-token latency and end-to-end latency (vLLM-style names); on a load test TTFT is about queue time plus prefill time; one finish line per request carrying those timings | T17 | ULIE-245, 247 |
 | T19 | Device layer, capability detection and fallback chain | ops-registry, backends | `DeviceCaps` reports warp size, memory, tensor cores, BF16/FP8/INT8 and SIMD level; ops registry picks the best kernel per op and logs every fallback; forcing a fast kernel off falls back without a crash | T10 | ULIE-109, 110, 203, 226 |
 | T30 | Chunked prefill (moved up from day 15; CPU first) | scheduler | Output with chunking on equals output with chunking off on CPU. The GPU re-run is part of T34 | T15 | ULIE-307 |
 
