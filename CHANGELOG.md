@@ -78,6 +78,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   a batched greedy driver. The dense attention now runs one query token at a time on dot, softmax
   and axpy, so paged and contiguous output are bit-identical; with the row-invariant blocked GEMM
   a batch is bit-identical to each prompt alone (OpenBLAS is not row-invariant).
+- Token-budget step scheduler, task T13 (2026-12-02): `ulie::scheduler` ported from spike S3
+  (vLLM V1 style): request state, serialisable `StepPlan`, running-first then FCFS admission under
+  `max_num_batched_tokens` and `max_num_seqs`, chunked prefill, optional long-prefill cap, recompute
+  preemption of the latest admitted request, no-evict admission mode, `Executor` seam with a
+  `FakeExecutor`; trace replay equal to the S3 oracle step by step and a seeded property test.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

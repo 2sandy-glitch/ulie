@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+// scheduler/scheduler_config.h: SchedulerConfig, the step limits and the admission mode.
+#pragma once
+
+#include <cstdint>
+
+#include "ulie/status.h"
+
+namespace ulie::scheduler {
+
+enum class AdmissionMode : uint8_t {
+    // vLLM V1 / spike S3: admit while this step's chunk fits; when KV runs out, preempt the latest
+    // admitted request (recompute). The GPU default.
+    kRecompute,
+    // Admit only when the pool can hold every running request at its max_tokens() plus the new
+    // one at its max_tokens() (TensorRT-LLM's GUARANTEED_NO_EVICT). Preemption then never happens.
+    // The CPU default (ADR-0017), because recompute is slow on CPU. The engine (T15) picks it.
+    kNoEvict,
+};
+
+struct SchedulerConfig {
+    int64_t max_num_batched_tokens = 2048;  // token budget of one step
+    int32_t max_num_seqs = 128;             // running requests at most
+    // A request gets at most this many tokens in one step (vLLM's long_prefill_token_threshold),
+    // so one long prompt cannot take a whole step from the waiting queue. 0 = off (as in S3).
+    int64_t long_prefill_token_threshold = 0;
+    AdmissionMode admission = AdmissionMode::kRecompute;
+};
+
+// kInvalidArgument naming the bad field: budget and max_num_seqs must be >= 1, the threshold >= 0.
+Status validate(const SchedulerConfig& config);
+
+}  // namespace ulie::scheduler

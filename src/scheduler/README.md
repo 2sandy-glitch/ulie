@@ -1,6 +1,6 @@
 # src/scheduler/
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T13) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Decides what runs in each step under a token budget.
 
