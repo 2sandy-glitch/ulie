@@ -6,6 +6,7 @@ ulie_add_module(backend_cpu SOURCES
   cpu_features.cpp
   cpu_kernels.cpp
   attention.cpp
+  paged_kv.cpp
   embedding_ref.cpp
   rms_norm_ref.cpp
   rms_norm_avx2.cpp
