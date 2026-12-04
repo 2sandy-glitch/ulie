@@ -15,6 +15,12 @@
 
 namespace ulie::engine {
 
+// Which KV cache greedy_generate uses. Both give bit-identical tokens and logits (T14).
+enum class KvCacheKind : uint8_t {
+    kPaged,       // the CPU backend's paged storage through a KvManager page table (default)
+    kContiguous,  // the T11 reference: one contiguous buffer per layer
+};
+
 struct GreedyOptions {
     std::size_t max_new_tokens = 16;
     // Ids that end generation (after the id is emitted). Empty: never stop early, the golden mode
@@ -22,6 +28,8 @@ struct GreedyOptions {
     std::vector<int64_t> stop_ids;
     // Traces the prefill step's activations (debug and golden tests); nullptr: none.
     const models::cpu::TraceFn* prefill_trace = nullptr;
+    KvCacheKind kv_cache = KvCacheKind::kPaged;
+    std::size_t block_size = 16;  // tokens per KV block (paged only), >= 1
 };
 
 // One generated token. logits are the scores it was picked from ([vocab]); valid only during the
@@ -44,7 +52,8 @@ struct GreedyResult {
 };
 
 // Prefill `prompt`, then pick arg-max tokens (the lowest id on ties, as torch.argmax) until
-// max_new_tokens or a stop id. kInvalidArgument for an empty prompt or max_new_tokens == 0;
+// max_new_tokens or a stop id. kInvalidArgument for an empty prompt, max_new_tokens == 0 or
+// block_size == 0;
 // forward errors are passed on.
 Result<GreedyResult> greedy_generate(const models::cpu::LlamaCpuModel& model,
                                      std::span<const int32_t> prompt, const GreedyOptions& options,
