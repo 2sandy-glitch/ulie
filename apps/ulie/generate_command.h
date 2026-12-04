@@ -13,9 +13,10 @@ namespace ulie::app {
 // The sub-command's own flags (the model folder comes from the `model` config key).
 struct GenerateArgs {
     std::string prompt;
-    bool chat = false;             // render the prompt as one user message with the chat template
-    int64_t max_new_tokens = 128;  // 1 .. kMaxNewTokens
-    bool ignore_eos = false;       // keep going past EOS (golden mode)
+    bool chat = false;               // render the prompt as one user message with the chat template
+    int64_t max_new_tokens = 128;    // 1 .. kMaxNewTokens
+    bool ignore_eos = false;         // keep going past EOS (golden mode)
+    std::string kv_cache = "paged";  // "paged" (T14) or "contiguous" (the T11 reference)
 };
 
 inline constexpr int64_t kMaxNewTokens = 1 << 20;

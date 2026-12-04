@@ -213,6 +213,32 @@ QK-norm, prefill vs token-by-token; greedy on a tiny random checkpoint: KV-cache
 recompute, stop ids, trace points, errors) and `tests/integration/models/golden_forward_test.cpp`
 (label `golden`).
 
+## As built (T14, 2026-12-01)
+
+`LlamaCpuModel::forward_paged(PagedBatch, CpuPagedKvCache&, logits)` runs one flattened batch
+(vLLM style): `token_ids`, `positions` and `token_seq` (page-table row) per token, the CSR page
+table, and `logit_tokens` (rows whose logits are wanted). Slots are computed once per step;
+`decoder_layer_forward_paged` shares `attention_inputs` and `attention_output_and_mlp` with the
+contiguous layer, so the only difference is the KV write and the attention call. The LM head runs
+as one GEMM over the wanted rows. `new_paged_cache(blocks, block_size)` makes the storage.
+
+The dense attention changed in T14 (one query token at a time on dot, softmax, axpy; see
+[backend-cpu](backend-cpu.md)), so the T11 numbers above moved slightly. Re-run on the laptop
+(GCC 15 Release, OpenBLAS 0.3.32, 2026-12-01, machine shared with other builds):
+
+| Model | Ids | Top-20 logits | Full logits | Layer outputs | Final norm | Paged vs contiguous |
+|---|---|---|---|---|---|---|
+| Qwen3-0.6B | exact 8/8 | 5.3e-5 (0.17) | 5.8e-5 (0.18) | 6.4e-3 (0.43, cjk layer 27) | 1.1e-4 (0.22) | bit-identical 8/8 |
+| tiny Qwen3 | exact 8/8 | 2.6e-8 (0.02) | 2.1e-8 (0.02) | 2.1e-6 (0.07) | 4.4e-6 (0.17) | bit-identical 8/8 |
+| tiny Qwen2.5 | exact 8/8 | 2.8e-8 (0.02) | 1.3e-8 (0.01) | 1.7e-6 (0.05) | 3.8e-6 (0.15) | bit-identical 8/8 |
+| tiny Llama 3.2 | exact 8/8 | 1.5e-8 (0.01) | 1.5e-8 (0.01) | 1.2e-6 (0.05) | 1.4e-6 (0.06) | bit-identical 8/8 |
+
+The golden test runs every prompt on the contiguous cache (all HF checks), then on the paged cache
+(block size 16) and requires the same ids, bit-identical logits at every step and bit-identical
+prefill activations. `tests/integration/models/batched_forward_test.cpp` (label `golden`) runs the
+8 prompts of each model together with the blocked GEMM in 3 schedules and requires every prompt's
+logits bit-identical to running it alone; it passes for all 4 models.
+
 ## Decisions
 
 D14, D32, [ADR-0009](../../adr/0009-model-architecture-registry-and-scope.md).

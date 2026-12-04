@@ -87,6 +87,15 @@ Library `ulie::engine`, folder `src/engine/`.
 Used by `ulie generate` ([running](../../user-guide/running.md)) and the golden tests. The engine
 thread, channel, state rows and staging ring (D28, D29) are T15.
 
+## As built (T14, 2026-12-01)
+
+Still not the engine loop. Two additions for the paged CPU path:
+
+| Item | What it does |
+|---|---|
+| `GreedyOptions::kv_cache`, `block_size` | `KvCacheKind::kPaged` (default; a one-request `KvManager` plus `CpuPagedKvCache`, 16-token blocks) or `kContiguous` (the T11 cache). Same tokens, bit-identical logits; `ulie generate --kv-cache` |
+| `greedy_generate_batch` (`engine/batch_generate.h`) | Many prompts, one flattened batch per step through `forward_paged`: decode tokens first, then prefill chunks, in admission order; options for admission order and rate, prefill chunk size, step token budget, block size. A fixed schedule to test batch invariance and measure throughput, not the T13 scheduler. No stop ids, no preemption |
+
 ## Decisions
 
 D17, D28, D29, [ADR-0012](../../adr/0012-staged-process-model.md), ADR-0025.

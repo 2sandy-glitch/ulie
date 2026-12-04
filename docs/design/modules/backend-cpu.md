@@ -77,6 +77,52 @@ tolerance.
 | `rope_inv_freq` | Double, rounded once | Float32 in Hugging Face's order (float exponent, power rounded to float, float `1/x`; Llama 3 scaling in float) | transformers computes `inv_freq` as float32 tensors; the double values differed in the last bit for 24 of Qwen3-0.6B's 64 frequencies. Now bit-exact except one value where torch's vector `pow` is itself 1 ulp off (test `RopeInvFreq.BitExactWithHuggingFaceFloat32`) |
 | `gemm_blocked` | Float running sum, alpha folded into A | Double accumulator per 64 x 512 block of C, C rounded once (`beta * C + alpha * sum`); loop order jc, ic, pc | A float sum over k = 3072 (no FMA in the base ISA) put Qwen3-0.6B's layer outputs 2.5x over the proposed tolerance (emoji prompt, last layer); with double sums the worst is 0.51 of the limit and all goldens pass. B panels are now packed once per 64-row block of A (slower for large m; it is the no-BLAS fallback) |
 
+## As built (T14, 2026-12-01, branch feat/T14-paged-attention)
+
+Paged KV storage, paged KV write and paged attention, in `paged_kv.{h,cpp}` (shared per-token
+routine in `attention_row.h`, defined in `attention.cpp`).
+
+| Part | What it does |
+|---|---|
+| Layout (D30: the backend owns the bytes) | Per layer one key and one value buffer, each `[num_blocks][block_size][kv_heads][head_dim]` FP32 ("NHD" blocks, per layer). Slot `s = block_id * block_size + offset` is row `s`; a token row holds all KV heads (`kv_heads * head_dim` floats), the same row layout as `ContiguousKvCache`. `CpuKvLayout::bytes_per_block()` (all layers, K and V) is what `BlockPool::num_blocks_for_budget` divides a budget by. Not all-layer-contiguous yet: nothing on the CPU needs one copy per block (offload is later) |
+| `CpuPagedKvCache` | One zero-filled allocation per layer and K/V at creation, none per token. `layer(l)` returns a `PagedKvLayer` view; `copy_block(src, dst)` runs a `kv::BlockCopy` (copy-on-write) over every layer |
+| `paged_slot` | Position to slot through one sequence's block ids; `kOutOfRange` for a position past its blocks or a block id outside the pool |
+| `paged_kv_write` | Copies each new token's K and V row to its slot (vLLM's slot mapping). A row copy: no SIMD variant |
+| `paged_attention` | Flattened batch: token `t` with page-table row `token_seq[t]` at `positions[t]` sees that sequence's keys `0..positions[t]` through the CSR page table (`indptr`, `indices`). Per token and head: `score_j = scale * dot(q, k_j)` in position order, `softmax`, `out = 0; out += p_j * v_j` (`axpy`) in position order, on the table's SIMD `dot`, `softmax` and `axpy`. Every page-table row, position and block id is checked first (`kOutOfRange` / `kInvalidArgument`) |
+| `paged_attention_ref` | The oracle: naive loops with double dot products, double softmax and double sums, with its own paging arithmetic |
+| `attention_causal` (changed) | Now calls the same per-token routine with row offsets `j * row` (the contiguous cache is one block of every key). It no longer uses the GEMM |
+
+Exactness approach. The paged and dense kernels call one non-template function
+(`detail::attend_token`) with a row-offset list, so the floating-point operations and their order
+are the same and the output is bit-identical (tested, shuffled blocks, block sizes 1/4/16). A
+token's output depends only on its own query and its sequence's keys, never on `n_q` or the
+other tokens of a batch. T10/T11 built attention from two GEMMs per head; that could not be
+matched by a paged kernel, and with OpenBLAS a row of the scores also changes with `n_q`, which
+would break chunked prefill (T30) as well. The golden tolerances still pass with the new order
+(numbers in [models](models.md), T14).
+
+GEMM row-invariance (batch invariance, D27). The batched forward runs projections and the MLP as
+one GEMM over all tokens of a step. A sequence's rows then equal its rows run alone only if row
+`r` of `C = A B^T` does not depend on `m`. Measured on the laptop (i5-9500, OpenBLAS 0.3.32, row-major
+`sgemm` with `B` transposed, as `linear()` calls it): rows are identical for `m` = 1..5, but from `m` = 7
+(and differently again at `m` = 64) 0.2-90% of the outputs of a row differ in the last bits (shapes
+1024 x 1024, 1024 x 2048, 1024 x 3072, 3072 x 1024, 1024 x 151936; for 64 x 64 already from
+`m` = 4). OpenBLAS switches kernels and blocking with the shape and does not promise
+row-invariance, so ULIE does not rely on it. `gemm_blocked` is row-invariant by construction: each
+element is one double sum over `k` in a fixed order, whatever `m`, `n` and the block edges
+(test `Gemm.BlockedRowsDoNotDependOnTheRowCount`, `m` up to 130, across the 64-row and 256-`k`
+block edges, with and without `beta`). So:
+
+| GEMM | Paged == contiguous (one sequence) | Batched == alone |
+|---|---|---|
+| OpenBLAS | bit-identical (same GEMM calls with the same shapes) | not bit-identical (logits differ in the last bits; the batched test fails with BLAS, checked by swapping it in). Greedy ids still equal for the 3 tiny models, 8/8 prompts, all-at-once schedule |
+| `gemm_blocked` | bit-identical | bit-identical (tested on all 4 golden models) |
+
+The other per-token ops are row-wise or element-wise (RMSNorm per row, RoPE per token, SiLU-mul and
+add with masked SIMD tails on x86; on NEON the exp tails go through a padded 4-lane buffer and the
+add tail is exact), and attention's `dot` and `axpy` run per head row at the same offsets alone or
+batched, so they do not mix tokens. Batch invariance has been run on x86 (AVX2 and scalar) only.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md), [kernels](kernels.md) (CPU kernels), a BLAS

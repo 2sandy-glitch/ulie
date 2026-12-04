@@ -112,6 +112,31 @@ driver (`tests/unit/kv_cache/kv_ops_driver.h`). Five planted bugs (fork without 
 copy-on-write, eviction keeping a stale key, block count off by one, lookup without token
 compare) each made a test fail.
 
+## As built (T14, 2026-12-01, branch feat/T14-paged-attention)
+
+T14 puts real KV bytes behind the T12 bookkeeping on the CPU. The split follows D30: this module
+still has no byte offsets; the CPU backend owns the storage and its layout
+([backend-cpu](backend-cpu.md), T14).
+
+| Piece | Where | What |
+|---|---|---|
+| Page table | `KvManager::export_csr(batch)` (T12) | One CSR row per sequence of the step, in batch order; the forward and the kernels read only `indptr` and `indices` |
+| Storage | `ulie::cpu::CpuPagedKvCache` (`backends/cpu/paged_kv.h`) | Per layer K and V `[num_blocks][block_size][kv_heads][head_dim]` FP32, allocated once; `bytes_per_block()` for pool sizing; `copy_block` runs a `BlockCopy` |
+| Slots | `LlamaCpuModel::forward_paged` | Once per step: `slot = indices[indptr[s] + pos / block_size] * block_size + pos % block_size` per token, checked against the sequence's blocks and the pool |
+| Write | `paged_kv_write` | Each new token's K/V row to its slot, every layer, before attention |
+| Read | `paged_attention` | Each token reads its sequence's keys `0..pos` through the page table |
+
+Flow of one step (`engine/greedy_generate.cpp` for one sequence, `engine/batch_generate.cpp` for
+many): `allocate_slots(req, n)` per scheduled sequence, `export_csr(scheduled)`, build the
+flattened batch (`token_ids`, `positions`, `token_seq` = CSR row, `logit_tokens`), then
+`forward_paged`. Both drivers size the pool so no request is ever preempted (preemption is T13/T15)
+and check that `allocate_slots` returns no copy-on-write copies (no forks are made yet).
+
+Tests: shuffled block ids in every kernel test; paged == contiguous bit for bit on the tiny
+random model (block sizes 1, 3, 16) and on all 4 golden models x 8 prompts (block size 16); a
+batch of the 8 golden prompts == each prompt alone, bit for bit, for 3 schedules (orders, admission
+rate, prefill chunks of 8, a 32-token step budget, block sizes 16 and 4).
+
 ## Not in v0.1.0
 
 Copy-on-write for n>1 (v0.2; ref counts are there from day one), int8 KV (v0.2), FP8 KV,

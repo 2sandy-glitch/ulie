@@ -70,6 +70,9 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
         return fail(err, kExitUsage,
                     "--max-new-tokens must be between 1 and " + std::to_string(kMaxNewTokens));
     }
+    if (args.kv_cache != "paged" && args.kv_cache != "contiguous") {
+        return fail(err, kExitUsage, "--kv-cache must be paged or contiguous");
+    }
     if (config.dtype.has_value() && *config.dtype != DType::kF32) {
         return fail(err, kExitUnsupported,
                     "the CPU path runs f32 only in this build; --dtype " +
@@ -107,6 +110,8 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
 
     engine::GreedyOptions options;
     options.max_new_tokens = static_cast<std::size_t>(args.max_new_tokens);
+    options.kv_cache = args.kv_cache == "contiguous" ? engine::KvCacheKind::kContiguous
+                                                     : engine::KvCacheKind::kPaged;
     if (!args.ignore_eos) {
         const auto stops = model->config().stop_token_ids();
         options.stop_ids.assign(stops.begin(), stops.end());
@@ -135,6 +140,7 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
         {"decode_tokens_per_s", per_second(result->decode_forwards, result->decode_seconds)},
         {"dtype", "f32"},
         {"gemm", std::string(kernels.variant(ops::OpKind::kGemm))},
+        {"kv_cache", args.kv_cache},
     };
     out << summary.dump() << '\n';
     return kExitOk;

@@ -22,7 +22,8 @@
 ## 1a. `ulie generate` (built, T11)
 
 Greedy generation for one prompt on the CPU in FP32, then exit. The reference path: one sequence,
-a contiguous KV cache, arg-max sampling (temperature, top-k and top-p come with T16).
+a paged KV cache (T14; `--kv-cache contiguous` runs the T11 reference cache, same tokens), arg-max
+sampling (temperature, top-k and top-p come with T16).
 
 ```sh
 ulie generate --model ~/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/<sha> \
@@ -37,6 +38,7 @@ ulie generate --model DIR --chat --prompt "Why is the sky blue?" --max-new-token
 | `--chat` | Render the prompt as one user message with the model's chat template (`chat_template.jinja` or `tokenizer_config.json`), add the generation prompt | off |
 | `--max-new-tokens N` | Tokens to generate at most (1 .. 1048576); prompt + N must fit `max_position_embeddings` | 128 |
 | `--ignore-eos` | Keep going past the model's end-of-sequence ids (`generation_config.json` list, else `config.json`), as the golden tests do | off |
+| `--kv-cache KIND` | `paged` (16-token blocks through the KV manager's page table) or `contiguous` (one buffer per layer, the T11 reference). Both give the same tokens and bit-identical logits | paged |
 | `--cpu-simd` | SIMD level of the CPU kernels (`auto`, `scalar`, `avx2`, `avx512`, `neon`) | auto |
 | `--dtype` | Only `auto` or `f32` today; `f16`/`bf16` exit 3 | auto |
 
@@ -44,7 +46,7 @@ Output: the generated text on stdout, streamed as tokens arrive (a UTF-8 charact
 tokens is held until it is whole), a newline, then one JSON summary line:
 
 ```json
-{"decode_ms":...,"decode_tokens_per_s":...,"dtype":"f32","finish_reason":"length","gemm":"blas","generated_tokens":16,"prefill_ms":...,"prefill_tokens_per_s":...,"prompt_tokens":5}
+{"decode_ms":...,"decode_tokens_per_s":...,"dtype":"f32","finish_reason":"length","gemm":"blas","generated_tokens":16,"kv_cache":"paged","prefill_ms":...,"prefill_tokens_per_s":...,"prompt_tokens":5}
 ```
 
 `finish_reason` is `stop` (an end-of-sequence id, which is generated but not printed as text) or

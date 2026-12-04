@@ -89,6 +89,11 @@ void add_generate_flags(CLI::App& sub, GenerateArgs& args) {
         ->capture_default_str();
     sub.add_flag("--ignore-eos", args.ignore_eos,
                  "Do not stop at the model's end-of-sequence ids (as the golden tests do)");
+    sub.add_option("--kv-cache", args.kv_cache,
+                   "KV cache: paged (block size 16) or contiguous (the reference); both give the "
+                   "same tokens")
+        ->type_name("KIND")
+        ->capture_default_str();
 }
 
 // Registers --version, --help, --config, --print-config, one option per config key and the

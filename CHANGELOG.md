@@ -70,6 +70,14 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   hash (SipHash-2-4, D30) with token compare on hit, staged block-table diffs (D28), CSR int32 page
   table export, scheduler-facing `KvManager` (FR-S11); invariant-checked property test and a
   libFuzzer target.
+- Paged attention and paged KV write on CPU, task T14 (2026-12-01): CPU-backend paged KV storage
+  (per-layer `[blocks][block_size][kv_heads][head_dim]`, layout owned by the backend, D30), paged KV
+  write by slot, paged causal GQA attention through the CSR page table with a double-precision
+  oracle; a flattened-batch paged forward (`forward_paged`, mixed prefill and decode);
+  `greedy_generate` on the paged cache by default (`ulie generate --kv-cache paged|contiguous`);
+  a batched greedy driver. The dense attention now runs one query token at a time on dot, softmax
+  and axpy, so paged and contiguous output are bit-identical; with the row-invariant blocked GEMM
+  a batch is bit-identical to each prompt alone (OpenBLAS is not row-invariant).
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
