@@ -38,6 +38,10 @@ The releases in order. v0.1.0 to v0.6.0 are all built in December 2026 ([D37](..
 |---|---|
 | Speculative decoding | n-gram first, then a draft model; the k-token step seam exists from v0.1.0 |
 | More backends | Intel, Apple (Metal) and Vulkan, each behind the same device layer |
+| Intel GPU (XPU) | SYCL / oneAPI backend for Arc and Data Center GPU Max, behind the device layer. vLLM ships it; ULIE v1 does not ([ADR-0008](../adr/0008-platform-support-tiers.md): designed for, not built). Needs an Intel card to validate. Santhosh, 2026-12-04 |
+| Huawei Ascend (NPU) | CANN backend behind the device layer. vLLM ships it as a plugin; ULIE v1 does not. Needs Ascend hardware or a cloud instance to validate. Santhosh, 2026-12-04 |
+| Nightly builds | A scheduled CI job that publishes nightly binaries and Docker images next to the tagged stable releases, as vLLM does. Starts after the ST5 Docker images and once CI runs regularly. Santhosh, 2026-12-04 |
+| Python package | Optional `pip` / `uv` install that wraps the `ulie` binary, for users who expect vLLM-style installs. The engine stays one native binary. Santhosh, 2026-12-04 |
 | Hybrid linear attention | Qwen3.5 Gated DeltaNet path through the reserved state cache kind |
 | Memory tiers | CPU KV offload, block export and import |
 | Adapters | LoRA |
