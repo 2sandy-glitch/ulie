@@ -3,6 +3,7 @@
 
 #include "models/cpu/llama_cpu_model.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -16,6 +17,7 @@
 #include <vector>
 
 #include "backends/cpu/cpu_kernels.h"
+#include "backends/cpu/paged_kv.h"
 #include "models/cpu/aligned_floats.h"
 #include "models/cpu/contiguous_kv_cache.h"
 #include "models/cpu/decoder_layer.h"
@@ -151,6 +153,109 @@ Status LlamaCpuModel::forward(std::span<const int32_t> ids, ContiguousKvCache& c
         (*trace)(TracePoint::kFinalNorm, -1, x.span(), n);
     }
     linear(k, x.data() + ((n - 1) * hidden), 1, hidden, w.lm_head, nullptr, vocab, logits.data());
+    return {};
+}
+
+Result<ulie::cpu::CpuPagedKvCache> LlamaCpuModel::new_paged_cache(std::size_t num_blocks,
+                                                                  std::size_t block_size) const {
+    return ulie::cpu::CpuPagedKvCache::create(
+        ulie::cpu::CpuKvLayout{.num_layers = static_cast<std::size_t>(config_.num_hidden_layers),
+                               .num_blocks = num_blocks,
+                               .block_size = block_size,
+                               .kv_heads = shape_.kv_heads,
+                               .head_dim = shape_.head_dim});
+}
+
+Status LlamaCpuModel::forward_paged(const PagedBatch& batch, ulie::cpu::CpuPagedKvCache& kv,
+                                    std::span<float> logits, const TraceFn* trace) const {
+    const std::size_t n = batch.token_ids.size();
+    const auto vocab = static_cast<std::size_t>(config_.vocab_size);
+    const std::size_t hidden = shape_.hidden;
+    if (n == 0) {
+        return Status::invalid_argument("forward_paged: no tokens");
+    }
+    if (batch.positions.size() != n || batch.token_seq.size() != n || batch.indptr.empty()) {
+        return Status::invalid_argument(
+            "forward_paged: token_ids, positions and token_seq differ in length, or no indptr");
+    }
+    if (logits.size() != batch.logit_tokens.size() * vocab) {
+        return Status::invalid_argument("forward_paged: logits buffer has " +
+                                        std::to_string(logits.size()) + " floats for " +
+                                        std::to_string(batch.logit_tokens.size()) + " rows");
+    }
+    const ulie::cpu::CpuKvLayout& layout = kv.layout();
+    if (layout.num_layers != weights_.weights().layers.size() ||
+        layout.kv_heads != shape_.kv_heads || layout.head_dim != shape_.head_dim) {
+        return Status::invalid_argument("forward_paged: KV cache shape does not match the model");
+    }
+    const std::size_t n_seqs = batch.indptr.size() - 1;
+    if (static_cast<std::size_t>(batch.indptr.back()) > batch.indices.size()) {
+        return Status::invalid_argument("forward_paged: indptr points past indices");
+    }
+    // KV slot of every token, once per step: the same for every layer.
+    std::vector<int64_t> slots(n);
+    for (std::size_t t = 0; t < n; ++t) {
+        const int32_t row = batch.token_seq[t];
+        if (row < 0 || std::cmp_greater_equal(row, n_seqs)) {
+            return Status::out_of_range("forward_paged: token " + std::to_string(t) +
+                                        " names a bad page-table row");
+        }
+        const auto s = static_cast<std::size_t>(row);
+        const int32_t begin = batch.indptr[s];
+        const int32_t end = batch.indptr[s + 1];
+        if (begin < 0 || end < begin) {
+            return Status::invalid_argument("forward_paged: bad indptr");
+        }
+        const int32_t* blocks = batch.indices.data() + begin;
+        const auto n_blocks = static_cast<std::size_t>(end - begin);
+        ULIE_ASSIGN_OR_RETURN(
+            slots[t], ulie::cpu::paged_slot(blocks, n_blocks, layout.num_blocks, layout.block_size,
+                                            batch.positions[t]));
+    }
+    for (const int32_t row : batch.logit_tokens) {
+        if (row < 0 || std::cmp_greater_equal(row, n)) {
+            return Status::out_of_range("forward_paged: logit token outside the batch");
+        }
+    }
+
+    const LlamaWeights& w = weights_.weights();
+    const ulie::cpu::CpuKernels& k = *kernels_;
+    AlignedFloats x(n * hidden);
+    ULIE_RETURN_IF_ERROR(k.embedding(w.embed, vocab, hidden, batch.token_ids.data(), n, x.data()));
+    if (trace != nullptr) {
+        (*trace)(TracePoint::kEmbedding, -1, x.span(), n);
+    }
+    PagedLayerStep step;
+    step.attention.n_tokens = n;
+    step.attention.positions = batch.positions.data();
+    step.attention.token_seq = batch.token_seq.data();
+    step.attention.n_seqs = n_seqs;
+    step.attention.indptr = batch.indptr.data();
+    step.attention.indices = batch.indices.data();
+    step.slots = slots.data();
+    LayerWorkspace ws(shape_, n);
+    for (std::size_t layer = 0; layer < w.layers.size(); ++layer) {
+        ULIE_RETURN_IF_ERROR(decoder_layer_forward_paged(
+            k, shape_, w.layers[layer], inv_freq_.data(), step, kv.layer(layer), x.data(), ws));
+        if (trace != nullptr) {
+            (*trace)(TracePoint::kLayerOutput, static_cast<int>(layer), x.span(), n);
+        }
+    }
+    k.rms_norm(x.data(), w.final_norm, x.data(), n, hidden, shape_.rms_eps);
+    if (trace != nullptr) {
+        (*trace)(TracePoint::kFinalNorm, -1, x.span(), n);
+    }
+    // LM head over the wanted rows only, as one GEMM.
+    const std::size_t rows = batch.logit_tokens.size();
+    if (rows == 0) {
+        return {};
+    }
+    AlignedFloats picked(rows * hidden);
+    for (std::size_t r = 0; r < rows; ++r) {
+        const auto src = static_cast<std::size_t>(batch.logit_tokens[r]) * hidden;
+        std::copy_n(x.data() + src, hidden, picked.data() + (r * hidden));
+    }
+    linear(k, picked.data(), rows, hidden, w.lm_head, nullptr, vocab, logits.data());
     return {};
 }
 

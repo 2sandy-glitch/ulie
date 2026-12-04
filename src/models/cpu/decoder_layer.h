@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "backends/cpu/cpu_kernels.h"
+#include "backends/cpu/paged_kv.h"
 #include "models/cpu/aligned_floats.h"
 #include "models/cpu/contiguous_kv_cache.h"
 #include "models/cpu/weight_store.h"
@@ -53,5 +54,22 @@ Status decoder_layer_forward(const ulie::cpu::CpuKernels& kernels, const LayerSh
                              const LayerWeights& weights, const float* inv_freq,
                              const int32_t* positions, std::size_t n, std::size_t layer,
                              ContiguousKvCache& cache, float* hidden, LayerWorkspace& ws);
+
+// One paged step's per-token inputs, shared by every layer: the flattened batch's positions,
+// sequence rows and CSR page table (attention: n_tokens, positions, token_seq, n_seqs, indptr,
+// indices; the head sizes, q and out are filled per layer) and the KV slot of each token.
+struct PagedLayerStep {
+    ulie::cpu::PagedAttentionArgs attention;
+    const int64_t* slots = nullptr;  // [n_tokens]
+};
+
+// The same layer over a flattened batch of tokens from many sequences (T14): the KV of every
+// token goes to its slot in `kv`, then paged attention reads each token's sequence through the
+// page table. Every op is the one decoder_layer_forward runs, in the same order, so a sequence
+// alone gives bit-identical output through either cache.
+Status decoder_layer_forward_paged(const ulie::cpu::CpuKernels& kernels, const LayerShape& shape,
+                                   const LayerWeights& weights, const float* inv_freq,
+                                   const PagedLayerStep& step, const ulie::cpu::PagedKvLayer& kv,
+                                   float* hidden, LayerWorkspace& ws);
 
 }  // namespace ulie::models::cpu

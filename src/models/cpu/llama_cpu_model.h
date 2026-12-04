@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "backends/cpu/cpu_kernels.h"
+#include "backends/cpu/paged_kv.h"
 #include "models/cpu/contiguous_kv_cache.h"
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/weight_store.h"
@@ -31,6 +32,22 @@ enum class TracePoint : uint8_t {
 // test hook; the pointer is valid only during the call. layer is -1 except for kLayerOutput.
 using TraceFn = std::function<void(TracePoint point, int layer, std::span<const float> rows,
                                    std::size_t n_tokens)>;
+
+// One step over a flattened batch of tokens from many sequences (T14, the vLLM-style batch):
+// prefill chunks and decode tokens mixed. Token t is token_ids[t] at positions[t] of the sequence
+// in page-table row token_seq[t]; that sequence's earlier positions must already be in the cache
+// (written by earlier steps or earlier tokens of this step). The page table is the engine-wide CSR
+// export (kv::KvManager::export_csr): row s holds indices[indptr[s] .. indptr[s + 1]).
+struct PagedBatch {
+    std::span<const int32_t> token_ids;
+    std::span<const int32_t> positions;
+    std::span<const int32_t> token_seq;
+    std::span<const int32_t> indptr;
+    std::span<const int32_t> indices;
+    // Tokens whose logits are wanted (usually each sequence's last token of the step), in the
+    // order the logits are written.
+    std::span<const int32_t> logit_tokens;
+};
 
 class LlamaCpuModel {
 public:
@@ -70,6 +87,23 @@ public:
     // the vocabulary, or the cache is full).
     Status forward(std::span<const int32_t> ids, ContiguousKvCache& cache, std::span<float> logits,
                    const TraceFn* trace = nullptr) const;
+
+    // The CPU paged KV storage for this model: num_blocks blocks of block_size tokens, every
+    // layer (layout in backends/cpu/paged_kv.h). Errors as CpuPagedKvCache::create.
+    [[nodiscard]] Result<ulie::cpu::CpuPagedKvCache> new_paged_cache(std::size_t num_blocks,
+                                                                     std::size_t block_size) const;
+
+    // Runs one flattened batch: writes every token's keys and values to its slot in `kv`, runs
+    // paged attention per token through the page table, and writes the logits of
+    // batch.logit_tokens to `logits` ([logit_tokens.size(), vocab_size], row-major). `trace`
+    // (optional) sees all tokens' rows. A sequence's rows are bit-identical whether it runs alone
+    // or with others when kernels().gemm is row-invariant (gemm_blocked; OpenBLAS is not), and a
+    // sequence alone gives the same bits as forward() on a ContiguousKvCache with any GEMM.
+    // Errors: kInvalidArgument (empty batch, mismatched spans, wrong logits size), kOutOfRange (a
+    // token id outside the vocabulary, a position past the sequence's blocks, a bad block id or
+    // row, a logit token outside the batch).
+    Status forward_paged(const PagedBatch& batch, ulie::cpu::CpuPagedKvCache& kv,
+                         std::span<float> logits, const TraceFn* trace = nullptr) const;
 
 private:
     LlamaCpuModel(ModelConfig config, WeightStore weights, const ulie::cpu::CpuKernels& kernels,
