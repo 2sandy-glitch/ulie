@@ -83,6 +83,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `max_num_batched_tokens` and `max_num_seqs`, chunked prefill, optional long-prefill cap, recompute
   preemption of the latest admitted request, no-evict admission mode, `Executor` seam with a
   `FakeExecutor`; trace replay equal to the S3 oracle step by step and a seeded property test.
+- Sampler and stop rules, task T16 (2026-12-01): `ulie::sampler` with an own Philox4x32-10
+  (checked against the Random123 vectors) keyed by seed, stream and position (D29); validated
+  `SamplingParams`; greedy, temperature, top-k, top-p and min-p in one documented order on FP32
+  logits; stop ids, EOS, `max_tokens` and stop strings with hold-back; `ulie generate` flags
+  `--temperature`, `--top-k`, `--top-p`, `--min-p`, `--seed` and `--stop`.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

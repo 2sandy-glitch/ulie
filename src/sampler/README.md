@@ -1,6 +1,6 @@
 # src/sampler/
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T16 CPU sampler) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Picks the next token from logits.
 

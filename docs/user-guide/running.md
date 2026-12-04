@@ -10,7 +10,7 @@
 | Command | What it does | Loads a model |
 |---|---|---|
 | `ulie serve` | Starts the HTTP server ([API](api.md)) | Yes |
-| `ulie generate` | Generates text for one prompt, then exits (built in T11: CPU, FP32, greedy; a file of prompts is planned). Used for correctness checks | Yes |
+| `ulie generate` | Generates text for one prompt, then exits (built in T11: CPU, FP32, greedy; sampling and stop strings since T16; a file of prompts is planned). Used for correctness checks | Yes |
 | `ulie doctor` | Reports OS, CPU, GPUs, capabilities and chosen kernels | No |
 | `ulie selftest` | Runs built-in correctness checks against locked golden outputs | Small built-in model or the given one |
 | `ulie bench` | Runs the standard micro-benchmarks and writes a results JSON | Yes |
@@ -21,14 +21,17 @@
 
 ## 1a. `ulie generate` (built, T11)
 
-Greedy generation for one prompt on the CPU in FP32, then exit. The reference path: one sequence,
-a paged KV cache (T14; `--kv-cache contiguous` runs the T11 reference cache, same tokens), arg-max
-sampling (temperature, top-k and top-p come with T16).
+Generation for one prompt on the CPU in FP32, then exit. The reference path: one sequence,
+a paged KV cache (T14; `--kv-cache contiguous` runs the T11 reference cache, same tokens).
+Greedy arg-max by default; `--temperature` above 0 turns on sampling (T16) with top-k, top-p,
+min-p and a seed.
 
 ```sh
 ulie generate --model ~/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/<sha> \
     --prompt "The capital of France is" --max-new-tokens 16
 ulie generate --model DIR --chat --prompt "Why is the sky blue?" --max-new-tokens 64
+ulie generate --model DIR --prompt "Once upon a time" --temperature 0.8 --top-p 0.95 --seed 42
+ulie generate --model DIR --prompt "List three colours:" --stop $'\n\n' --stop "4."
 ```
 
 | Flag | Meaning | Default |
@@ -39,6 +42,12 @@ ulie generate --model DIR --chat --prompt "Why is the sky blue?" --max-new-token
 | `--max-new-tokens N` | Tokens to generate at most (1 .. 1048576); prompt + N must fit `max_position_embeddings` | 128 |
 | `--ignore-eos` | Keep going past the model's end-of-sequence ids (`generation_config.json` list, else `config.json`), as the golden tests do | off |
 | `--kv-cache KIND` | `paged` (16-token blocks through the KV manager's page table) or `contiguous` (one buffer per layer, the T11 reference). Both give the same tokens and bit-identical logits | paged |
+| `--temperature T` | Sampling temperature in [0, 2]. 0 is greedy arg-max (ties to the lowest id) and ignores the other sampling flags | 0 |
+| `--top-k K` | Keep the K most likely tokens; 0 is off | 0 |
+| `--top-p P` | Keep the smallest set of tokens whose probability reaches P, in (0, 1]; 1 is off | 1 |
+| `--min-p P` | Drop tokens below P times the top token's probability, in [0, 1]; 0 is off | 0 |
+| `--seed N` | Random seed (0 .. 2^64-1). The same seed, prompt and flags give the same text on the same build and machine | random, printed as `seed` in the summary |
+| `--stop TEXT` | Stop string, matched on the generated text; generation ends before it and it is not printed. Repeat the flag for several (at most 16, 1-256 bytes each) | none |
 | `--cpu-simd` | SIMD level of the CPU kernels (`auto`, `scalar`, `avx2`, `avx512`, `neon`) | auto |
 | `--dtype` | Only `auto` or `f32` today; `f16`/`bf16` exit 3 | auto |
 
@@ -46,12 +55,15 @@ Output: the generated text on stdout, streamed as tokens arrive (a UTF-8 charact
 tokens is held until it is whole), a newline, then one JSON summary line:
 
 ```json
-{"decode_ms":...,"decode_tokens_per_s":...,"dtype":"f32","finish_reason":"length","gemm":"blas","generated_tokens":16,"kv_cache":"paged","prefill_ms":...,"prefill_tokens_per_s":...,"prompt_tokens":5}
+{"decode_ms":...,"decode_tokens_per_s":...,"dtype":"f32","finish_reason":"length","gemm":"blas","generated_tokens":16,"kv_cache":"paged","prefill_ms":...,"prefill_tokens_per_s":...,"prompt_tokens":5,"seed":42}
 ```
 
-`finish_reason` is `stop` (an end-of-sequence id, which is generated but not printed as text) or
-`length`. Logs (model loaded with its weight bytes and load time, kernels chosen) go to stderr.
-Exit codes: 0 done, 2 bad flag, 3 unsupported dtype, 4 model, weights or tokenizer cannot be
+`finish_reason` is `stop` (an end-of-sequence id, which is generated but not printed as text, or a
+`--stop` string, which is not printed) or `length`. Sampling order, the seed rule and the
+stop-string rules: [sampler module](../design/modules/sampler.md#as-built-t16-2026-12-01-branch-featt16-sampler).
+While streaming, up to (longest stop string - 1) bytes are held back so a stop string split over
+tokens is never printed. Logs (model loaded with its weight bytes and load time, kernels chosen) go to stderr.
+Exit codes: 0 done, 2 bad flag (including a sampling value out of range), 3 unsupported dtype, 4 model, weights or tokenizer cannot be
 loaded, 1 other errors.
 
 Memory: weights are widened to FP32 at load (Qwen3-0.6B: 2.4 GB), plus 112 KiB of KV cache per

@@ -94,6 +94,29 @@ void add_generate_flags(CLI::App& sub, GenerateArgs& args) {
                    "same tokens")
         ->type_name("KIND")
         ->capture_default_str();
+    sub.add_option("--temperature", args.temperature,
+                   "Sampling temperature in [0, 2]; 0 is greedy arg-max")
+        ->type_name("T")
+        ->capture_default_str();
+    sub.add_option("--top-k", args.top_k, "Keep the K most likely tokens; 0 is off")
+        ->type_name("K")
+        ->capture_default_str();
+    sub.add_option("--top-p", args.top_p,
+                   "Keep the smallest set of tokens whose probability reaches P; 1 is off")
+        ->type_name("P")
+        ->capture_default_str();
+    sub.add_option("--min-p", args.min_p,
+                   "Drop tokens below P times the top token's probability; 0 is off")
+        ->type_name("P")
+        ->capture_default_str();
+    sub.add_option_function<uint64_t>(
+           "--seed", [&args](const uint64_t& seed) { args.seed = seed; },
+           "Random seed; the same seed gives the same text (default: random, printed)")
+        ->type_name("N");
+    sub.add_option("--stop", args.stop,
+                   "Stop string, not printed; repeat the flag for several (at most 16)")
+        ->type_name("TEXT")
+        ->allow_extra_args(false);
 }
 
 // Registers --version, --help, --config, --print-config, one option per config key and the
