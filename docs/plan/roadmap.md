@@ -36,7 +36,7 @@ The releases in order. v0.1.0 to v0.6.0 are all built in December 2026 ([D37](..
 
 | Item | Note |
 |---|---|
-| Speculative decoding | n-gram first, then a draft model; the k-token step seam exists from v0.1.0 |
+| Speculative decoding | Suffix decoding first (no draft model: guesses from a suffix tree over the prompt, the output and earlier responses; covers n-gram lookup), then a draft model. Needs the k-token verify step (seam exists from v0.1.0), KV rollback of rejected tokens (paged KV: shorten the block table) and an acceptance rule in the sampler. Check: greedy output with it equals greedy output without it, bit for bit. Prior work: SuffixDecoding (arXiv 2411.04975), vLLM v0.34 GPU version. Santhosh, 2026-12-04 |
 | More backends | Intel, Apple (Metal) and Vulkan, each behind the same device layer |
 | Intel GPU (XPU) | SYCL / oneAPI backend for Arc and Data Center GPU Max, behind the device layer. vLLM ships it; ULIE v1 does not ([ADR-0008](../adr/0008-platform-support-tiers.md): designed for, not built). Needs an Intel card to validate. Santhosh, 2026-12-04 |
 | Huawei Ascend (NPU) | CANN backend behind the device layer. vLLM ships it as a plugin; ULIE v1 does not. Needs Ascend hardware or a cloud instance to validate. Santhosh, 2026-12-04 |
