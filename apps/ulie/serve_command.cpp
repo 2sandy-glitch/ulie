@@ -15,11 +15,15 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
+#include "backends/cpu/cpu_device.h"
 #include "backends/cpu/cpu_features.h"
 #include "backends/cpu/cpu_kernels.h"
 #include "commands.h"
 #include "models/cpu/llama_cpu_model.h"
+#include "ops/op_kind.h"
+#include "ops/ops_registry.h"
 #include "server/api_server.h"
 #include "server/auth.h"
 #include "server/byte_codec.h"
@@ -84,14 +88,24 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
     if (config.model.empty()) {
         return fail(err, kExitUsage, "--model DIR is required (or ULIE_MODEL / the model key)");
     }
-    if (config.dtype.has_value() && *config.dtype != DType::kF32) {
-        return fail(err, kExitUnsupported,
-                    "the CPU path runs f32 only in this build; --dtype " +
-                        std::string(dtype_name(*config.dtype)) + " arrives later");
+    // The same T19 checks as `ulie generate`: force-impl must parse, and an explicit dtype the CPU
+    // kernels cannot run fails here, before any file is read (ADR-0005).
+    const Result<std::vector<ops::ForcedImpl>> forced = ops::parse_force_impl(config.force_impl);
+    if (!forced.ok()) {
+        return fail(err, kExitUsage, std::string(forced.status().message()));
+    }
+    const ulie::cpu::CpuFeatures features = ulie::cpu::detect_cpu_features();
+    ops::OpsRegistry registry;
+    ulie::cpu::register_cpu_ops(registry);
+    const Result<DType> dtype = ops::resolve_dtype(registry, ulie::cpu::cpu_device_caps(features),
+                                                   "cpu", config.dtype, ops::kAllOpKinds, &log);
+    if (!dtype.ok()) {
+        return fail(err, kExitUnsupported, std::string(dtype.status().message()));
     }
     const std::filesystem::path dir = config.model;
-    backend.kernels = std::make_unique<ulie::cpu::CpuKernels>(
-        ulie::cpu::select_cpu_kernels(ulie::cpu::detect_cpu_features(), config.cpu_simd, &log));
+    backend.kernels = std::make_unique<ulie::cpu::CpuKernels>(ulie::cpu::select_cpu_kernels(
+        features, ulie::cpu::CpuKernelOptions{
+                      .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log}));
     auto model = models::cpu::LlamaCpuModel::load(dir, &log, *backend.kernels);
     if (!model.ok()) {
         return fail(err, kExitModelLoad, model.status().to_string());

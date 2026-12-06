@@ -285,6 +285,11 @@ ulie_smoke_test(serve_missing_key_file EXIT 2 OUTPUT "API key file" ARGS
   serve --fake-engine --api-key-file "${CMAKE_CURRENT_BINARY_DIR}/no-such.key")
 ulie_smoke_test(serve_missing_model EXIT 4 OUTPUT "config.json" ARGS
   serve --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model")
+# serve runs the same T19 checks as generate before any file is read.
+ulie_smoke_test(serve_unsupported_dtype EXIT 3 OUTPUT "dtype bf16 is not supported on cpu" ARGS
+  serve --model "${CMAKE_CURRENT_BINARY_DIR}" --dtype bf16)
+ulie_smoke_test(serve_bad_force_impl EXIT 2 OUTPUT "unknown op \"matmul\"" ARGS
+  --force-impl matmul:x serve --model "${CMAKE_CURRENT_BINARY_DIR}")
 ulie_smoke_test(print_config_redacts_api_key EXIT 0 JSON OUTPUT "\"api-key\": {[^}]*<redacted>"
   ENV ULIE_API_KEY=very-secret ARGS --print-config)
 
