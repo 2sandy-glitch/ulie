@@ -21,11 +21,11 @@ struct GenerateArgs {
     bool ignore_eos = false;       // keep going past EOS (golden mode)
     // Sampling (T16). Temperature 0 is greedy arg-max, the T11 behaviour and the default here.
     float temperature = 0.0F;
-    int32_t top_k = 0;              // 0 = off
-    float top_p = 1.0F;             // 1 = off
-    float min_p = 0.0F;             // 0 = off
-    std::optional<uint64_t> seed;   // empty: a random seed, printed in the summary
-    std::vector<std::string> stop;  // stop strings (not printed)
+    int32_t top_k = 0;               // 0 = off
+    float top_p = 1.0F;              // 1 = off
+    float min_p = 0.0F;              // 0 = off
+    std::optional<uint64_t> seed;    // empty: a random seed, printed in the summary
+    std::vector<std::string> stop;   // stop strings (not printed)
     std::string kv_cache = "paged";  // "paged" (T14) or "contiguous" (the T11 reference)
 };
 
