@@ -16,6 +16,7 @@
 
 #include "commands.h"
 #include "generate_command.h"
+#include "serve_command.h"
 #include "ulie/config.h"
 #include "ulie/config_keys.h"
 #include "ulie/env.h"
@@ -77,6 +78,7 @@ struct Parsed {
     std::vector<std::string> values;  // one per config key, valid where the option count > 0
     std::vector<CLI::Option*> options;
     GenerateArgs generate;
+    ServeArgs serve;
 };
 
 // The flags of `ulie generate`.
@@ -119,6 +121,16 @@ void add_generate_flags(CLI::App& sub, GenerateArgs& args) {
         ->allow_extra_args(false);
 }
 
+// The flags of `ulie serve`. The fake-engine flags are hidden: tests and development only.
+void add_serve_flags(CLI::App& sub, ServeArgs& args) {
+    sub.add_flag("--fake-engine", args.fake_engine,
+                 "TESTS ONLY: serve a deterministic fake engine instead of a model")
+        ->group("");
+    sub.add_option("--fake-token-delay-ms", args.fake_token_delay_ms,
+                   "TESTS ONLY: delay per fake token")
+        ->group("");
+}
+
 // Registers --version, --help, --config, --print-config, one option per config key and the
 // sub-commands. Extras are allowed so unknown flags get ULIE's own message with a hint.
 std::unique_ptr<CLI::App> make_app(Parsed& parsed) {
@@ -150,6 +162,9 @@ std::unique_ptr<CLI::App> make_app(Parsed& parsed) {
         CLI::App* sub = app->add_subcommand(std::string(command.name), std::string(command.help));
         if (command.name == "generate") {
             add_generate_flags(*sub, parsed.generate);
+        }
+        if (command.name == "serve") {
+            add_serve_flags(*sub, parsed.serve);
         }
     }
     return app;
@@ -225,6 +240,9 @@ int run(std::span<const std::string> args, const EnvVars& env, std::ostream& out
     if (chosen.empty()) {
         out << app->help();
         return kExitOk;
+    }
+    if (chosen.front()->get_name() == "serve") {
+        return run_serve(*config, parsed.serve, out, err);
     }
     if (chosen.front()->get_name() == "generate") {
         return run_generate(*config, parsed.generate, out, err);

@@ -51,9 +51,19 @@ std::string env_hint(std::string_view env) {
     return spec == nullptr ? std::string{} : hint(spec->env);
 }
 
-// Validates `text` for `spec` and records it as the winner from `source`.
+// Validates `text` for `spec` and records it as the winner from `source`. An env-only key
+// (a secret) is refused from a flag or the config file without echoing the value.
 Status set_value(Layers& layers, const ConfigKeySpec& spec, std::string_view text,
                  ConfigSource source, std::string_view origin) {
+    if (spec.env_only && source != ConfigSource::kEnv) {
+        std::string message = std::string(spec.name) + " is a secret and cannot be set from " +
+                              std::string(origin) + "; set the environment variable " +
+                              std::string(spec.env);
+        if (!spec.env_only_hint.empty()) {
+            message += " or use " + std::string(spec.env_only_hint);
+        }
+        return Status::invalid_argument(message);
+    }
     const Status s = validate_config_value(spec, text);
     if (!s.ok()) {
         return Status::invalid_argument(std::string(spec.name) + " from " + std::string(origin) +

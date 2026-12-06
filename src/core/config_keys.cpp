@@ -49,7 +49,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 10> kKeys{{
+constexpr std::array<ConfigKeySpec, 21> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -86,8 +86,8 @@ constexpr std::array<ConfigKeySpec, 10> kKeys{{
      .env = "ULIE_PORT",
      .type = ConfigValueType::kInt,
      .default_value = "8000",
-     .help = "HTTP port of the server",
-     .min_value = 1,
+     .help = "HTTP port of the server; 0 picks a free port (the chosen one is printed)",
+     .min_value = 0,
      .max_value = std::numeric_limits<uint16_t>::max(),
      .apply = [](Config& c, std::string_view t) -> Status {
          c.port = static_cast<uint16_t>(to_int(t));
@@ -167,6 +167,137 @@ constexpr std::array<ConfigKeySpec, 10> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return c.api_key_file; }},
+    {.name = "api-key",
+     .env = "ULIE_API_KEY",
+     .type = ConfigValueType::kString,
+     .default_value = "",
+     .help = "Server API key (secret: environment only, never a flag or file value)",
+     .secret = true,
+     .env_only = true,
+     .env_only_hint = "--api-key-file",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.api_key = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.api_key; }},
+    {.name = "served-model-name",
+     .env = "ULIE_SERVED_MODEL_NAME",
+     .type = ConfigValueType::kString,
+     .default_value = "",
+     .help = "Model name the API reports and requests must use; empty: repo id or folder name",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.served_model_name = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.served_model_name; }},
+    {.name = "max-model-len",
+     .env = "ULIE_MAX_MODEL_LEN",
+     .type = ConfigValueType::kInt,
+     .default_value = "0",
+     .help = "Most tokens per sequence (prompt + output); 0: the model's limit",
+     .min_value = 0,
+     .max_value = 1 << 24,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_model_len = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_model_len); }},
+    {.name = "max-body-bytes",
+     .env = "ULIE_MAX_BODY_BYTES",
+     .type = ConfigValueType::kInt,
+     .default_value = "8388608",
+     .help = "Largest HTTP request body; larger gets 413",
+     .min_value = 1024,
+     .max_value = 1 << 30,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_body_bytes = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_body_bytes); }},
+    {.name = "max-queue",
+     .env = "ULIE_MAX_QUEUE",
+     .type = ConfigValueType::kInt,
+     .default_value = "0",
+     .help = "Most requests waiting for the engine; more get 503; 0: max-num-seqs",
+     .min_value = 0,
+     .max_value = 1 << 20,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_queue = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_queue); }},
+    {.name = "max-prompt-tokens",
+     .env = "ULIE_MAX_PROMPT_TOKENS",
+     .type = ConfigValueType::kInt,
+     .default_value = "0",
+     .help = "Most prompt tokens per request; 0: max-model-len",
+     .min_value = 0,
+     .max_value = 1 << 24,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_prompt_tokens = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_prompt_tokens); }},
+    {.name = "max-output-tokens",
+     .env = "ULIE_MAX_OUTPUT_TOKENS",
+     .type = ConfigValueType::kInt,
+     .default_value = "0",
+     .help = "Largest max_tokens a request may ask for; 0: max-model-len",
+     .min_value = 0,
+     .max_value = 1 << 24,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_output_tokens = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_output_tokens); }},
+    {.name = "max-stop-strings",
+     .env = "ULIE_MAX_STOP_STRINGS",
+     .type = ConfigValueType::kInt,
+     .default_value = "8",
+     .help = "Most stop strings per request",
+     .min_value = 0,
+     .max_value = 1024,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_stop_strings = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_stop_strings); }},
+    {.name = "max-stop-len",
+     .env = "ULIE_MAX_STOP_LEN",
+     .type = ConfigValueType::kInt,
+     .default_value = "256",
+     .help = "Longest stop string in bytes",
+     .min_value = 1,
+     .max_value = 65536,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_stop_len = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_stop_len); }},
+    {.name = "max-messages",
+     .env = "ULIE_MAX_MESSAGES",
+     .type = ConfigValueType::kInt,
+     .default_value = "1024",
+     .help = "Most chat messages per request",
+     .min_value = 1,
+     .max_value = 1 << 20,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_messages = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_messages); }},
+    {.name = "drain-timeout-s",
+     .env = "ULIE_DRAIN_TIMEOUT_S",
+     .type = ConfigValueType::kInt,
+     .default_value = "30",
+     .help = "Seconds ulie serve waits for running requests on SIGINT or SIGTERM",
+     .min_value = 0,
+     .max_value = 3600,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.drain_timeout_s = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.drain_timeout_s); }},
 }};
 
 size_t edit_distance(std::string_view a, std::string_view b) {

@@ -1,6 +1,6 @@
 # Running ULIE
 
-**Owner:** Santhosh · **Status:** in progress (`ulie generate` built in T11) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (`ulie generate` built in T11, `ulie serve` in T17) · **Last updated:** 2026-12-02 · **Applies to:** v0.1.0 (December 2026)
 
 > **Planned for v0.1.0.** Command names and behaviour below are the design. Flags may change until
 > the code lands; [configuration](configuration.md) is the source of truth for keys.
@@ -9,7 +9,7 @@
 
 | Command | What it does | Loads a model |
 |---|---|---|
-| `ulie serve` | Starts the HTTP server ([API](api.md)) | Yes |
+| `ulie serve` | Starts the HTTP server ([API](api.md)); built in T17 (CPU, FP32, one request at a time) | Yes |
 | `ulie generate` | Generates text for one prompt, then exits (built in T11: CPU, FP32, greedy; sampling and stop strings since T16; a file of prompts is planned). Used for correctness checks | Yes |
 | `ulie doctor` | Reports OS, CPU, GPUs, capabilities and chosen kernels | No |
 | `ulie selftest` | Runs built-in correctness checks against locked golden outputs | Small built-in model or the given one |
@@ -70,6 +70,35 @@ Memory: weights are widened to FP32 at load (Qwen3-0.6B: 2.4 GB), plus 112 KiB o
 token for Qwen3-0.6B. Speed depends on the BLAS library: build with OpenBLAS
 ([building](../developer-guide/building.md)); without it the built-in GEMM is much slower.
 
+## 1b. `ulie serve` (built, T17)
+
+The OpenAI-compatible HTTP server ([API](api.md)). Until the engine loop (T15) and sampler (T16)
+land, it runs the T11 CPU path behind a bounded queue: **one request at a time, greedy, FP32**.
+Sampling fields are checked but not applied yet (a warning is logged once).
+
+```sh
+export ULIE_API_KEY="$(openssl rand -hex 24)"      # optional; without a key every route is open
+ulie serve --model ~/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/<sha>
+# ulie serve: listening on http://127.0.0.1:8000 (model Qwen/Qwen3-0.6B)
+```
+
+| Flag / key | Meaning | Default |
+|---|---|---|
+| `--model DIR` | Model folder (as `ulie generate`) | required |
+| `--host`, `--port` | Listen address; port `0` picks a free port, printed on stdout | `127.0.0.1`, `8000` |
+| `--served-model-name` | Name in `/v1/models`; requests must use it or omit `model` | `org/name` for a Hugging Face cache snapshot, else the folder name |
+| `--api-key-file FILE` / `ULIE_API_KEY` | API keys (file: one per line). `--api-key` as a flag is refused | none (all routes open, logged at `warn`) |
+| `--max-queue N` | Requests that may wait; one more gets 503 + `Retry-After` | `max-num-seqs` (64) |
+| `--max-body-bytes`, `--max-model-len`, `--max-prompt-tokens`, `--max-output-tokens`, `--max-stop-strings`, `--max-stop-len`, `--max-messages` | Input limits; over a limit is 400 (413 for the body) | see [configuration](configuration.md) |
+| `--drain-timeout-s N` | Time running requests get after SIGINT/SIGTERM | 30 |
+
+The line `ulie serve: listening on http://HOST:PORT (model NAME)` goes to stdout once the port is
+bound; logs go to stderr. A warning is logged when no key is set, and another when the host is not
+a loopback address and no key is set.
+
+`--fake-engine` (hidden from `--help`) serves a deterministic fake engine with a byte tokenizer and
+no model. **It is for tests only** (the SDK ctest uses it); its replies are fixed test text.
+
 ## 2. Start-up sequence (`ulie serve`)
 
 | Step | What happens | If it fails |
@@ -91,17 +120,21 @@ On SIGTERM or SIGINT (Ctrl+C), ULIE:
 3. ends the rest with a final error event;
 4. exits with code 0.
 
-The default drain timeout is decided when the server lands.
+The default drain timeout is 30 s (`drain-timeout-s`). As built in T17: `/ready` turns 503
+`draining`, new generation requests get 503 `draining` with `Retry-After`, running and queued
+requests continue until the timeout, then the rest are cancelled (a stream gets a final error
+event with code `draining`; a plain request gets 503), and the HTTP server stops. Steps 2, 3 and 6
+of the start-up sequence (device check, memory plan, warm-up) are not in the T17 server yet.
 
 ## 4. Exit codes (planned, stable once released)
 
 | Code | Meaning |
 |---|---|
 | 0 | Success, or clean shutdown |
-| 1 | Runtime error |
+| 1 | Runtime error (for `ulie serve`: the address cannot be bound) |
 | 2 | Bad usage or bad setting |
 | 3 | Unsupported platform, device or dtype; also a sub-command not implemented yet in this build (T04 placeholders print `not implemented yet (task Txx)`) |
-| 4 | Model load failure (`ulie generate` since T11) |
+| 4 | Model load failure (`ulie generate` since T11, `ulie serve` since T17) |
 | 5 | Out of memory at start |
 | 6 | Unrecoverable device error at run time (logged with the device id) |
 | 7 | `selftest` or `bench` ran, but one or more checks failed |

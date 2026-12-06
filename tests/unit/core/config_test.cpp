@@ -74,6 +74,17 @@ const std::map<std::string, std::array<std::string, 3>>& sample_values() {
         {"max-num-seqs", {"1", "2", "3"}},
         {"max-num-batched-tokens", {"100", "200", "300"}},
         {"api-key-file", {"/run/a.key", "/run/b.key", "/run/c.key"}},
+        {"api-key", {"key-a", "key-b", "key-c"}},
+        {"served-model-name", {"a", "org/b", "c"}},
+        {"max-model-len", {"0", "512", "4096"}},
+        {"max-body-bytes", {"1024", "65536", "1048576"}},
+        {"max-queue", {"0", "4", "128"}},
+        {"max-prompt-tokens", {"0", "100", "2000"}},
+        {"max-output-tokens", {"0", "50", "1000"}},
+        {"max-stop-strings", {"0", "4", "16"}},
+        {"max-stop-len", {"1", "32", "1024"}},
+        {"max-messages", {"1", "64", "4096"}},
+        {"drain-timeout-s", {"0", "5", "120"}},
     };
     return samples;
 }
@@ -160,6 +171,9 @@ TEST(LoadConfig, DefaultsComeFromTheTable) {
 TEST(LoadConfig, PrecedenceDefaultFileEnvFlagForEveryKey) {
     for (const ulie::ConfigKeySpec& spec : ulie::config_keys()) {
         SCOPED_TRACE(std::string(spec.name));
+        if (spec.env_only) {
+            continue;  // secrets: covered by SecretKeyIsEnvOnly
+        }
         const auto& v = sample_values().at(std::string(spec.name));
         const TempToml file(toml_line(spec.name, v[0]));
         const std::string env_name(spec.env);
@@ -195,6 +209,38 @@ TEST(LoadConfig, PrecedenceDefaultFileEnvFlagForEveryKey) {
             }
         }
     }
+}
+
+// FR-A35 / NFR-S24: a secret comes from the environment only; a flag or file value is refused
+// with a message naming the env var and the file flag, and never echoing the value.
+TEST(LoadConfig, SecretKeyIsEnvOnly) {
+    const Config config =
+        load_ok({.config_file = "", .env = {{"ULIE_API_KEY", "s3cr3t"}}, .flags = {}});
+    EXPECT_EQ(config.api_key, "s3cr3t");
+    EXPECT_EQ(config.entry("api-key")->source, ConfigSource::kEnv);
+    EXPECT_EQ(ulie::config_to_json(config).find("s3cr3t"), std::string::npos);
+
+    const ulie::Status flag =
+        load_error({.config_file = "", .env = {}, .flags = {{"api-key", "s3cr3t"}}});
+    EXPECT_EQ(flag.code(), ulie::ErrorCode::kInvalidArgument);
+    EXPECT_NE(flag.message().find("ULIE_API_KEY"), std::string_view::npos);
+    EXPECT_NE(flag.message().find("--api-key-file"), std::string_view::npos);
+    EXPECT_EQ(flag.message().find("s3cr3t"), std::string_view::npos);
+
+    const TempToml file("api-key = \"s3cr3t\"\n");
+    const ulie::Status from_file = load_error({.config_file = file.path(), .env = {}, .flags = {}});
+    EXPECT_NE(from_file.message().find("ULIE_API_KEY"), std::string_view::npos);
+    EXPECT_EQ(from_file.message().find("s3cr3t"), std::string_view::npos);
+}
+
+TEST(LoadConfig, ServerLimitDefaults) {
+    const Config config = load_ok({});
+    EXPECT_EQ(config.api_key, "");
+    EXPECT_EQ(config.max_body_bytes, 8 << 20);
+    EXPECT_EQ(config.max_queue, 0);
+    EXPECT_EQ(config.max_stop_strings, 8);
+    EXPECT_EQ(config.max_stop_len, 256);
+    EXPECT_EQ(config.drain_timeout_s, 30);
 }
 
 TEST(LoadConfig, TypedFieldsFollowTheFinalValue) {
@@ -332,6 +378,16 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
         "max-num-seqs = 16\n"
         "max-num-batched-tokens = 4096\n"
         "api-key-file = \"/run/secrets/ulie.key\"\n"
+        "served-model-name = \"org/name\"\n"
+        "max-model-len = 2048\n"
+        "max-body-bytes = 65536\n"
+        "max-queue = 8\n"
+        "max-prompt-tokens = 1000\n"
+        "max-output-tokens = 500\n"
+        "max-stop-strings = 4\n"
+        "max-stop-len = 64\n"
+        "max-messages = 100\n"
+        "drain-timeout-s = 10\n"
         "\n");
     const Config config = load_ok({.config_file = file.path(), .env = {}, .flags = {}});
     EXPECT_EQ(config.log_level, ulie::LogLevel::kWarn);
@@ -344,8 +400,22 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_EQ(config.max_num_seqs, 16);
     EXPECT_EQ(config.max_num_batched_tokens, 4096);
     EXPECT_EQ(config.api_key_file, "/run/secrets/ulie.key");
+    EXPECT_EQ(config.served_model_name, "org/name");
+    EXPECT_EQ(config.max_model_len, 2048);
+    EXPECT_EQ(config.max_body_bytes, 65536);
+    EXPECT_EQ(config.max_queue, 8);
+    EXPECT_EQ(config.max_prompt_tokens, 1000);
+    EXPECT_EQ(config.max_output_tokens, 500);
+    EXPECT_EQ(config.max_stop_strings, 4);
+    EXPECT_EQ(config.max_stop_len, 64);
+    EXPECT_EQ(config.max_messages, 100);
+    EXPECT_EQ(config.drain_timeout_s, 10);
+    // Every key except the env-only secret can come from the file.
     for (const ulie::ConfigEntry& entry : config.entries) {
-        EXPECT_EQ(entry.source, ConfigSource::kFile) << entry.key;
+        const ulie::ConfigKeySpec* spec = ulie::find_config_key(entry.key);
+        ASSERT_NE(spec, nullptr);
+        EXPECT_EQ(entry.source, spec->env_only ? ConfigSource::kDefault : ConfigSource::kFile)
+            << entry.key;
     }
 }
 

@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: Apache-2.0
+// serve_command.cpp: `ulie serve`: load, bind, serve, drain on SIGINT/SIGTERM.
+
+#include "serve_command.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdint>
+#include <ctime>
+#include <filesystem>
+#include <memory>
+#include <ostream>
+#include <string>
+#include <thread>
+#include <utility>
+
+#include "backends/cpu/cpu_features.h"
+#include "backends/cpu/cpu_kernels.h"
+#include "commands.h"
+#include "models/cpu/llama_cpu_model.h"
+#include "server/api_server.h"
+#include "server/auth.h"
+#include "server/byte_codec.h"
+#include "server/cpu_greedy_runner.h"
+#include "server/fake_runner.h"
+#include "server/hf_text_codec.h"
+#include "server/http_server.h"
+#include "server/serial_engine.h"
+#include "ulie/config.h"
+#include "ulie/dtype.h"
+#include "ulie/log.h"
+#include "ulie/status.h"
+#include "ulie/version.h"
+
+namespace ulie::app {
+
+namespace {
+
+// Set by the signal handler; read by the watcher thread. A lock-free atomic is signal safe.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): signal handlers need a global
+std::atomic<int> g_stop_signal{0};
+
+extern "C" void on_stop_signal(int signal_number) {
+    g_stop_signal.store(signal_number);
+}
+
+int fail(std::ostream& err, int code, const std::string& message) {
+    err << "ulie serve: error: " << message << '\n';
+    return code;
+}
+
+bool is_loopback(const std::string& host) {
+    return host == "127.0.0.1" || host == "localhost" || host == "::1" || host.starts_with("127.");
+}
+
+// What the engine side of the server is made of.
+struct Backend {
+    // The model keeps a pointer to its kernel table, so the table lives here, beside the runner.
+    std::unique_ptr<ulie::cpu::CpuKernels> kernels;
+    std::unique_ptr<server::TextCodec> codec;
+    std::unique_ptr<server::SequenceRunner> runner;
+    server::ModelCard card;
+    int64_t model_max_len = 0;
+};
+
+int load_backend(const Config& config, const ServeArgs& args, Backend& backend, std::ostream& err) {
+    Logger& log = global_logger();
+    if (args.fake_engine) {
+        log.warn("serve",
+                 "FAKE ENGINE: replies are fixed test text, not model output (tests only)");
+        server::FakeRunnerOptions options;
+        options.token_delay = std::chrono::milliseconds(args.fake_token_delay_ms);
+        backend.codec = std::make_unique<server::ByteCodec>();
+        backend.runner = std::make_unique<server::FakeRunner>(options);
+        backend.card.id = config.served_model_name.empty() ? "ulie-fake" : config.served_model_name;
+        backend.card.source = "fake";
+        backend.card.architecture = "fake";
+        backend.card.engine = "fake";
+        backend.model_max_len = 4096;
+        return kExitOk;
+    }
+    if (config.model.empty()) {
+        return fail(err, kExitUsage, "--model DIR is required (or ULIE_MODEL / the model key)");
+    }
+    if (config.dtype.has_value() && *config.dtype != DType::kF32) {
+        return fail(err, kExitUnsupported,
+                    "the CPU path runs f32 only in this build; --dtype " +
+                        std::string(dtype_name(*config.dtype)) + " arrives later");
+    }
+    const std::filesystem::path dir = config.model;
+    backend.kernels = std::make_unique<ulie::cpu::CpuKernels>(
+        ulie::cpu::select_cpu_kernels(ulie::cpu::detect_cpu_features(), config.cpu_simd, &log));
+    auto model = models::cpu::LlamaCpuModel::load(dir, &log, *backend.kernels);
+    if (!model.ok()) {
+        return fail(err, kExitModelLoad, model.status().to_string());
+    }
+    auto codec = server::HfTextCodec::load(dir);
+    if (!codec.ok()) {
+        return fail(err, kExitModelLoad, codec.status().to_string());
+    }
+    backend.card.id =
+        config.served_model_name.empty() ? default_served_name(dir) : config.served_model_name;
+    backend.card.source = dir.string();
+    backend.card.architecture = model->config().architecture;
+    backend.model_max_len = model->config().max_position_embeddings;
+    backend.codec = std::move(codec).value();
+    backend.runner = std::make_unique<server::CpuGreedyRunner>(std::move(model).value(), &log);
+    return kExitOk;
+}
+
+server::RequestLimits make_limits(const Config& config, const Backend& backend) {
+    server::RequestLimits limits;
+    limits.max_model_len = config.max_model_len > 0
+                               ? std::min(config.max_model_len, backend.model_max_len)
+                               : backend.model_max_len;
+    limits.max_prompt_tokens = config.max_prompt_tokens > 0
+                                   ? std::min(config.max_prompt_tokens, limits.max_model_len)
+                                   : limits.max_model_len;
+    limits.max_output_tokens = config.max_output_tokens > 0
+                                   ? std::min(config.max_output_tokens, limits.max_model_len)
+                                   : limits.max_model_len;
+    limits.max_stop_strings = config.max_stop_strings;
+    limits.max_stop_len = config.max_stop_len;
+    limits.max_messages = config.max_messages;
+    limits.vocab_size = backend.codec->vocab_size();
+    return limits;
+}
+
+}  // namespace
+
+std::string default_served_name(const std::filesystem::path& model_dir) {
+    const std::filesystem::path dir = model_dir.lexically_normal();
+    for (const std::filesystem::path& part : dir) {
+        const std::string name = part.string();
+        if (name.starts_with("models--")) {
+            std::string rest = name.substr(8);
+            const auto sep = rest.find("--");
+            if (sep != std::string::npos) {
+                rest.replace(sep, 2, "/");
+            }
+            return rest;
+        }
+    }
+    std::string name = dir.filename().string();
+    if (name.empty()) {
+        name = dir.parent_path().filename().string();
+    }
+    return name.empty() ? std::string("model") : name;
+}
+
+int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, std::ostream& err) {
+    Logger& log = global_logger();
+    auto keys = server::ApiKeys::load(config.api_key, config.api_key_file);
+    if (!keys.ok()) {
+        return fail(err, kExitUsage, keys.status().to_string());
+    }
+    if (args.fake_token_delay_ms < 0 || args.fake_token_delay_ms > 60'000) {
+        return fail(err, kExitUsage, "--fake-token-delay-ms must be between 0 and 60000");
+    }
+    Backend backend;
+    if (const int code = load_backend(config, args, backend, err); code != kExitOk) {
+        return code;
+    }
+
+    server::ApiServerOptions options;
+    options.model = backend.card;
+    options.model.created = static_cast<int64_t>(std::time(nullptr));
+    options.limits = make_limits(config, backend);
+    options.keys = std::move(keys).value();
+    options.system_fingerprint = "ulie-" + std::string(ulie::version()) + "-cpu";
+    const auto max_queue =
+        static_cast<size_t>(config.max_queue > 0 ? config.max_queue : config.max_num_seqs);
+
+    server::SerialEngine engine(std::move(backend.runner), max_queue, &log);
+    engine.start();
+    const bool keys_enabled = options.keys.enabled();
+    const size_t key_count = options.keys.count();
+    server::ApiServer api(std::move(options), engine, *backend.codec, &log);
+
+    server::HttpServerOptions http_options;
+    http_options.max_body_bytes = static_cast<size_t>(config.max_body_bytes);
+    const std::unique_ptr<server::HttpServer> http = server::HttpServer::create(http_options);
+    http->set_handler([&api](const server::HttpRequest& request) { return api.handle(request); });
+    http->set_error_body([](int status) { return server::ApiServer::error_body(status); });
+    const Result<int> port = http->bind(config.host, config.port);
+    if (!port.ok()) {
+        engine.shutdown(std::chrono::milliseconds(0));
+        return fail(err, kExitRuntimeError, port.status().to_string());
+    }
+
+    if (!keys_enabled) {
+        log.warn("serve", "no API key set (ULIE_API_KEY or --api-key-file): every route is open");
+        if (!is_loopback(config.host)) {
+            log.warn("serve", "listening beyond localhost with no API key",
+                     {{"host", config.host}});
+        }
+    }
+    log.info("serve", "listening",
+             {{"host", config.host},
+              {"port", static_cast<int64_t>(*port)},
+              {"model", backend.card.id},
+              {"engine", backend.card.engine},
+              {"max_queue", static_cast<int64_t>(max_queue)},
+              {"max_body_bytes", config.max_body_bytes},
+              {"api_keys", static_cast<int64_t>(key_count)}});
+    const std::string shown_host =
+        config.host.find(':') != std::string::npos ? "[" + config.host + "]" : config.host;
+    out << "ulie serve: listening on http://" << shown_host << ':' << *port << " (model "
+        << backend.card.id << ")\n"
+        << std::flush;  // tests and scripts read this line to find the port
+
+    // SIGINT / SIGTERM: stop admitting, drain, then stop the HTTP server.
+    g_stop_signal.store(0);
+    const auto old_int = std::signal(SIGINT, on_stop_signal);
+    const auto old_term = std::signal(SIGTERM, on_stop_signal);
+    std::atomic<bool> served{false};
+    std::thread watcher([&] {
+        while (g_stop_signal.load() == 0 && !served.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        if (served.load()) {
+            return;
+        }
+        log.info("serve", "draining",
+                 {{"signal", static_cast<int64_t>(g_stop_signal.load())},
+                  {"timeout_s", config.drain_timeout_s}});
+        api.set_draining();
+        const bool clean = engine.shutdown(std::chrono::seconds(config.drain_timeout_s));
+        if (!clean) {
+            log.warn("serve", "drain timeout: cancelled the requests still running");
+        }
+        // stop() before the listener runs is a no-op in some libraries: repeat until served.
+        while (!served.load()) {
+            http->stop();
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    });
+    const Status served_status = http->serve();
+    served.store(true);
+    watcher.join();
+    static_cast<void>(std::signal(SIGINT, old_int));
+    static_cast<void>(std::signal(SIGTERM, old_term));
+    engine.shutdown(std::chrono::milliseconds(0));
+    if (!served_status.ok()) {
+        return fail(err, kExitRuntimeError, served_status.to_string());
+    }
+    log.info("serve", "stopped");
+    return kExitOk;
+}
+
+}  // namespace ulie::app

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// commands.cpp: the sub-command list. Each is a placeholder until its task lands (generate: T11).
+// commands.cpp: the sub-command list. Each is a placeholder until its task lands (generate: T11,
+// serve: T17).
 
 #include "commands.h"
 
@@ -11,7 +12,10 @@ namespace ulie::app {
 namespace {
 
 constexpr std::array<Command, 5> kCommands{{
-    {.name = "serve", .help = "Start the OpenAI-compatible HTTP server", .task = "T17"},
+    {.name = "serve",
+     .help = "Start the OpenAI-compatible HTTP server",
+     .task = "T17",
+     .built = true},
     {.name = "generate",
      .help = "Generate text for a prompt on the CPU (greedy), then exit",
      .task = "T11",
