@@ -2,10 +2,10 @@
 # Source properties are per directory, so marking the file HIP here does not change the CUDA
 # target (llama.cpp's ggml-hip does the same).
 set(ulie_gpu_dir "${PROJECT_SOURCE_DIR}/src/backends/cuda")
-set(ulie_hip_sources "${ulie_gpu_dir}/gpu_stub.cu")
+set(ulie_hip_sources "${ulie_gpu_dir}/gpu_stub.cu" "${ulie_gpu_dir}/gpu_device.cu")
 set_source_files_properties(${ulie_hip_sources} PROPERTIES LANGUAGE HIP)
 
-ulie_add_module(backend_hip SOURCES ${ulie_hip_sources})
+ulie_add_module(backend_hip SOURCES ${ulie_hip_sources} DEPENDS ulie::core ulie::ops)
 target_include_directories(ulie_backend_hip PUBLIC "${ulie_gpu_dir}")
 target_compile_definitions(ulie_backend_hip
   PUBLIC ULIE_WITH_HIP=1

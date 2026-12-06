@@ -1,6 +1,6 @@
 # Module: CUDA and HIP backend
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T19 device layer) · **Last updated:** 2026-12-02 · **Applies to:** v0.1.0 (December 2026)
 
 Folders: `src/backends/cuda/`, `src/backends/hip/` (vendor headers allowed). Part of
 [architecture v2](../README.md).
@@ -45,6 +45,70 @@ class GpuDevice final : public Device {          // one class, two builds (CUDA,
 
 void register_gpu_ops(OpsRegistry&, const DeviceCaps&);
 ```
+
+## As built (T19, branch feat/T19-device-layer)
+
+The device side of the backend: discovery, caps, memory, streams, events. No GPU kernels or
+cuBLAS yet (T20, T21). One source, `src/backends/cuda/gpu_device.cu`, built as CUDA by
+`ulie::backend_cuda` and as HIP by `ulie::backend_hip`; every vendor name goes through `vendor.h`.
+
+| Part | Where | Notes |
+|---|---|---|
+| Probe | `gpu_device.{h,cu}` | `gpu::device_probe()`: `cudaGetDeviceCount`. `cudaErrorInsufficientDriver` (no driver, or older than the runtime) and `cudaErrorNoDevice`: zero devices plus a one-line note; any other error: `kDeviceError`, which the registry logs once and skips. Never aborts |
+| Caps | same + `src/ops/gpu_arch_caps.cpp` | `cudaGetDeviceProperties` (name, major/minor, `gcnArchName` on HIP, warp size, SM/CU count, shared memory per block: the opt-in maximum on CUDA), `cudaMemGetInfo`, `cudaDeviceGetPCIBusId`, `cudaDriverGetVersion` / `cudaRuntimeGetVersion`. Dtype and matrix-unit flags come from the arch tables below, not from the name |
+| Code check | same | `cudaFuncGetAttributes` on an empty kernel: fails when the binary has no SASS for the device and no PTX it can JIT. Such a device is reported `unusable` |
+| Warp check | `gpu_device_caps` | The reported warp size must equal the size ULIE compiles for the arch (`ULIE_WARP`, D31): 64 on gfx9, 32 elsewhere. A mismatch makes the device `unusable` |
+| Memory | `GpuDevice::alloc` | `cudaMalloc` into an RAII `Buffer`; out of memory is `kResourceExhausted`; bytes held are counted for `memory_stats()` |
+| Streams, events | `GpuStream`, `GpuEvent` | Non-blocking stream; events without timing; `query()` maps `cudaErrorNotReady` to false |
+| Sticky errors | `GpuDevice::check` | `cudaErrorIllegalAddress`, `cudaErrorLaunchFailure`, `cudaErrorECCUncorrectable` are kept and returned by `last_error()`; other errors are cleared |
+
+### Capability tables
+
+Lookup: CUDA takes the last row at or below the device's compute capability; AMD takes the exact
+gfx name, else the family prefix with warp size and FP16 only. An arch with no row gets no flags,
+so nothing fast is picked for it by mistake. "Target" means it is in ULIE's compiled list (D23).
+
+| CUDA arch | Family | Warp | FP16 | BF16 | INT8 dot | FP8 | Tensor cores | Target |
+|---|---|---|---|---|---|---|---|---|
+| sm_61 | Pascal | 32 | yes | no | yes (dp4a) | no | no | no |
+| sm_70 | Volta | 32 | yes | no | yes | no | yes | no |
+| sm_75 | Turing | 32 | yes | no | yes | no | yes (FP16, INT8) | yes |
+| sm_80, sm_86 | Ampere | 32 | yes | yes | yes | no | yes | yes |
+| sm_89 | Ada | 32 | yes | yes | yes | yes | yes | yes |
+| sm_90 | Hopper | 32 | yes | yes | yes | yes | yes | yes |
+| sm_100, sm_120 | Blackwell | 32 | yes | yes | yes | yes | yes | yes |
+
+| AMD arch | Family | Wave | FP16 | BF16 | INT8 dot | FP8 | Matrix units | Target |
+|---|---|---|---|---|---|---|---|---|
+| gfx906 | GCN5 | 64 | yes | no | yes | no | no | no |
+| gfx908 | CDNA1 | 64 | yes | yes | yes | no | MFMA | no |
+| gfx90a | CDNA2 | 64 | yes | yes | yes | no | MFMA | yes |
+| gfx940, gfx941, gfx942 | CDNA3 | 64 | yes | yes | yes | yes (FNUZ) | MFMA | gfx942 |
+| gfx950 | CDNA4 | 64 | yes | yes | yes | yes | MFMA | no |
+| gfx1030 | RDNA2 | 32 | yes | no | yes | no | no | yes |
+| gfx1100, gfx1101, gfx1102 | RDNA3 | 32 | yes | yes | yes | no | WMMA | gfx1100 |
+| gfx1150, gfx1151 | RDNA3.5 | 32 | yes | yes | yes | no | WMMA | gfx1151 |
+| gfx1200, gfx1201 | RDNA4 | 32 | yes | yes | yes | yes | WMMA | no |
+| other gfx9 / gfx10 / gfx11 / gfx12 | family only | 64 / 32 / 32 / 32 | yes | no | no | no | no | no |
+
+Sources (vendor documentation; the rows were written from them on 2026-12-01 and have not been
+checked on hardware): NVIDIA CUDA C++ Programming Guide, "Compute Capabilities"; NVIDIA PTX ISA,
+"Warp Level Matrix Multiply-Accumulate Instructions" (BF16 `mma` needs sm_80, E4M3/E5M2 needs
+sm_89, `dp4a` needs sm_61); LLVM "User Guide for AMDGPU Backend" processor table (wavefront size,
+dot instructions); AMD ROCm "Data types and precision support" and the CDNA3, RDNA3 and RDNA4 ISA
+guides (MFMA, WMMA, FP8 formats). Tests: `tests/unit/ops/gpu_arch_caps_test.cpp`.
+
+### Checked on the laptop (no GPU, no driver)
+
+- `cuda` preset with nvcc 13.5.37 from NVIDIA's pip wheels (`nvidia-cuda-nvcc`, `-crt`, `nvvm`,
+  `-runtime`, `-cccl`), GCC 15 host, `CMAKE_CUDA_ARCHITECTURES=75-real;86-real`: builds with
+  `-DULIE_WERROR=ON` and no warnings; 482 tests pass (Qwen3-0.6B tests left out to save time).
+  The probe reports zero CUDA devices with the note "no NVIDIA driver found, or it is older than
+  the CUDA 13.5 runtime this binary was built with (cudaErrorInsufficientDriver: ...)". Real GPU
+  runs: Santhosh's A4000 and 3050, in the testing window.
+- HIP: not built here (no ROCm on the laptop). The same file is meant to compile in the CI
+  `hip` job; the HIP names in `vendor.h` (`hipDeviceProp_t`, `hipErrorECCNotCorrectable`, ...)
+  are unchecked until that job runs.
 
 ## Depends on
 

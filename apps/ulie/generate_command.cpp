@@ -15,6 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "backends/cpu/cpu_device.h"
 #include "backends/cpu/cpu_features.h"
 #include "backends/cpu/cpu_kernels.h"
 #include "commands.h"
@@ -22,6 +23,8 @@
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/sampling_params.h"
 #include "sampler/stop_checker.h"
+#include "ops/op_kind.h"
+#include "ops/ops_registry.h"
 #include "ulie/chat_template.h"
 #include "ulie/config.h"
 #include "ulie/dtype.h"
@@ -95,17 +98,26 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
     if (const Status s = sampler::validate(params, /*vocab_size=*/1); !s.ok()) {
         return fail(err, kExitUsage, std::string(s.message()));
     }
-    if (config.dtype.has_value() && *config.dtype != DType::kF32) {
-        return fail(err, kExitUnsupported,
-                    "the CPU path runs f32 only in this build; --dtype " +
-                        std::string(dtype_name(*config.dtype)) + " arrives later");
+    const Result<std::vector<ops::ForcedImpl>> forced = ops::parse_force_impl(config.force_impl);
+    if (!forced.ok()) {
+        return fail(err, kExitUsage, std::string(forced.status().message()));
     }
     Logger& log = global_logger();
+    // An explicit dtype the CPU kernels cannot run fails here, before any file is read (ADR-0005).
+    const cpu::CpuFeatures features = cpu::detect_cpu_features();
+    ops::OpsRegistry registry;
+    cpu::register_cpu_ops(registry);
+    const Result<DType> dtype = ops::resolve_dtype(registry, cpu::cpu_device_caps(features), "cpu",
+                                                   config.dtype, ops::kAllOpKinds, &log);
+    if (!dtype.ok()) {
+        return fail(err, kExitUnsupported, std::string(dtype.status().message()));
+    }
     const std::filesystem::path dir = config.model;
 
-    // Kernels: the cpu-simd setting (flag, env or file) picks the SIMD level.
-    const ulie::cpu::CpuKernels kernels =
-        ulie::cpu::select_cpu_kernels(ulie::cpu::detect_cpu_features(), config.cpu_simd, &log);
+    // Kernels: the cpu-simd and force-impl settings (flag, env or file) steer the choice.
+    const cpu::CpuKernels kernels = cpu::select_cpu_kernels(
+        features, cpu::CpuKernelOptions{
+                      .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log});
     auto model = models::cpu::LlamaCpuModel::load(dir, &log, kernels);
     if (!model.ok()) {
         return fail(err, kExitModelLoad, model.status().to_string());
@@ -168,7 +180,7 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
         {"prefill_tokens_per_s", per_second(ids->size(), result->prefill_seconds)},
         {"decode_ms", result->decode_seconds * 1000.0},
         {"decode_tokens_per_s", per_second(result->decode_forwards, result->decode_seconds)},
-        {"dtype", "f32"},
+        {"dtype", std::string(dtype_name(*dtype))},
         {"gemm", std::string(kernels.variant(ops::OpKind::kGemm))},
         {"kv_cache", args.kv_cache},
     };

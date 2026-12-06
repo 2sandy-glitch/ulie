@@ -22,8 +22,8 @@ struct Command {
     bool built = false;     // false: prints the placeholder message and exits kExitNotImplemented
 };
 
-// serve, generate, doctor, selftest, bench. generate (T11) and serve (T17) are built; the others
-// are placeholders until their tasks land.
+// serve, generate, doctor, selftest, bench. generate (T11), serve (T17) and doctor (T19) are built;
+// the others are placeholders until their tasks land.
 std::span<const Command> commands() noexcept;
 
 }  // namespace ulie::app

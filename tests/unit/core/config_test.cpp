@@ -71,6 +71,7 @@ const std::map<std::string, std::array<std::string, 3>>& sample_values() {
         {"model", {"/models/a", "/models/b", "/models/c"}},
         {"dtype", {"f32", "f16", "bf16"}},
         {"cpu-simd", {"scalar", "avx2", "neon"}},
+        {"force-impl", {"gemm:blocked", "rms_norm:scalar", "gemm:blas,add:scalar"}},
         {"max-num-seqs", {"1", "2", "3"}},
         {"max-num-batched-tokens", {"100", "200", "300"}},
         {"api-key-file", {"/run/a.key", "/run/b.key", "/run/c.key"}},
@@ -375,6 +376,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
         "model = \"/models/qwen3 0.6b\"  # path with a space\n"
         "dtype = \"bf16\"\n"
         "cpu-simd = \"scalar\"\n"
+        "force-impl = \"gemm:blocked\"\n"
         "max-num-seqs = 16\n"
         "max-num-batched-tokens = 4096\n"
         "api-key-file = \"/run/secrets/ulie.key\"\n"
@@ -397,6 +399,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_EQ(config.model, "/models/qwen3 0.6b");
     EXPECT_EQ(config.dtype, ulie::DType::kBF16);
     EXPECT_EQ(config.cpu_simd, "scalar");
+    EXPECT_EQ(config.force_impl, "gemm:blocked");
     EXPECT_EQ(config.max_num_seqs, 16);
     EXPECT_EQ(config.max_num_batched_tokens, 4096);
     EXPECT_EQ(config.api_key_file, "/run/secrets/ulie.key");

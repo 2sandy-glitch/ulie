@@ -15,6 +15,7 @@
 #include <CLI/CLI.hpp>
 
 #include "commands.h"
+#include "doctor_command.h"
 #include "generate_command.h"
 #include "serve_command.h"
 #include "ulie/config.h"
@@ -79,6 +80,7 @@ struct Parsed {
     std::vector<CLI::Option*> options;
     GenerateArgs generate;
     ServeArgs serve;
+    DoctorArgs doctor;
 };
 
 // The flags of `ulie generate`.
@@ -166,6 +168,9 @@ std::unique_ptr<CLI::App> make_app(Parsed& parsed) {
         if (command.name == "serve") {
             add_serve_flags(*sub, parsed.serve);
         }
+        if (command.name == "doctor") {
+            sub->add_flag("--json", parsed.doctor.json, "Print one JSON object instead of text");
+        }
     }
     return app;
 }
@@ -246,6 +251,9 @@ int run(std::span<const std::string> args, const EnvVars& env, std::ostream& out
     }
     if (chosen.front()->get_name() == "generate") {
         return run_generate(*config, parsed.generate, out, err);
+    }
+    if (chosen.front()->get_name() == "doctor") {
+        return run_doctor(*config, parsed.doctor, out, err);
     }
     for (const Command& command : commands()) {
         if (chosen.front()->get_name() == command.name && !command.built) {

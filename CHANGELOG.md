@@ -97,6 +97,13 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   (greedy, one request at a time) behind a narrow `EngineChannel` until T15/T16. A pinned
   `openai` SDK test (`tools/sdk-test/`, ctest label `sdk`). The `api-key` config key is
   environment-only; `port` 0 picks a free port.
+- Device layer, capability detection and fallback chain, task T19 (2026-12-02): `Device`,
+  `DeviceCaps`, `Buffer`, `Stream`, `Event` and a `DeviceRegistry` that always has the CPU and adds
+  CUDA/HIP GPUs when a driver is present (no driver: one log line, CPU only); CUDA/HIP
+  `GpuDevice` from one source; GPU capability tables for sm_75 to sm_120 and gfx90a to gfx1151;
+  an ops registry with per-implementation caps needs and ranks, a logged fallback walk,
+  `ULIE_FORCE_IMPL` (`force-impl`) and a dtype check at load; first `ulie doctor` (text and
+  `--json`).
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--
