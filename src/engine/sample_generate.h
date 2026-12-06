@@ -11,6 +11,7 @@
 #include <span>
 #include <vector>
 
+#include "engine/sequence_runner.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/sampling_params.h"
 #include "sampler/stop_checker.h"
@@ -32,6 +33,12 @@ struct SampleStep {
 // it to stop.add_text() here. A non-OK status stops generation and is returned.
 using SampleStepFn = std::function<Status(const SampleStep&)>;
 
+// KV cache for sample_generate; the tokens are the same on either (T14).
+struct SampleOptions {
+    KvCacheKind kv_cache = KvCacheKind::kPaged;
+    std::size_t block_size = 16;  // tokens per KV block (paged only), >= 1
+};
+
 struct SampleResult {
     std::vector<int32_t> tokens;  // generated ids (a final stop id included), without the prompt
     double prefill_seconds = 0.0;
@@ -46,6 +53,7 @@ struct SampleResult {
 Result<SampleResult> sample_generate(const models::cpu::LlamaCpuModel& model,
                                      std::span<const int32_t> prompt,
                                      const sampler::SamplingParams& params, uint64_t seed,
-                                     sampler::StopChecker& stop, const SampleStepFn& on_step = {});
+                                     sampler::StopChecker& stop, const SampleStepFn& on_step = {},
+                                     const SampleOptions& options = {});
 
 }  // namespace ulie::engine

@@ -28,7 +28,9 @@ namespace {
 
 using ulie::engine::greedy_generate;
 using ulie::engine::GreedyOptions;
+using ulie::engine::KvCacheKind;
 using ulie::engine::sample_generate;
+using ulie::engine::SampleOptions;
 using ulie::engine::SampleStep;
 using ulie::loader::testing::TempDir;
 using ulie::loader::testing::write_text;
@@ -61,9 +63,10 @@ protected:
     }
 
     // Generated ids with no EOS (ignore_eos) and no stop strings.
-    std::vector<int32_t> run(const SamplingParams& params, uint64_t seed) {
+    std::vector<int32_t> run(const SamplingParams& params, uint64_t seed,
+                             const SampleOptions& options = {}) {
         StopChecker stop(params, {});
-        auto r = sample_generate(*model_, kPrompt, params, seed, stop);
+        auto r = sample_generate(*model_, kPrompt, params, seed, stop, {}, options);
         EXPECT_TRUE(r.ok()) << r.status().to_string();
         return r.ok() ? r->tokens : std::vector<int32_t>{};
     }
@@ -95,6 +98,21 @@ TEST_F(TinySampled, SameSeedSameTokensNewSeedDiffers) {
     EXPECT_EQ(a.size(), 24U);
     EXPECT_EQ(run(p, 42), a);
     EXPECT_NE(run(p, 43), a);
+}
+
+// T14 + T16: the paged cache (default; block sizes that split the prompt differently) gives the
+// same sampled tokens as the contiguous reference for the same seed.
+TEST_F(TinySampled, PagedAndContiguousGiveTheSameTokens) {
+    const SamplingParams p = params(1.2F, 20);
+    const std::vector<int32_t> ref = run(p, 7, SampleOptions{.kv_cache = KvCacheKind::kContiguous});
+    ASSERT_EQ(ref.size(), 20U);
+    for (const std::size_t bs : {std::size_t{1}, std::size_t{3}, std::size_t{16}}) {
+        EXPECT_EQ(run(p, 7, SampleOptions{.kv_cache = KvCacheKind::kPaged, .block_size = bs}), ref)
+            << "block size " << bs;
+    }
+    StopChecker stop(p, {});
+    EXPECT_FALSE(
+        sample_generate(*model_, kPrompt, p, 7, stop, {}, SampleOptions{.block_size = 0}).ok());
 }
 
 TEST_F(TinySampled, StepsSeeTheEmitFlagAndLogits) {

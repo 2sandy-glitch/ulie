@@ -5,6 +5,7 @@ ulie_add_module(engine SOURCES
   greedy_generate.cpp
   batch_generate.cpp
   sample_generate.cpp
+  sequence_runner.cpp
   DEPENDS ulie::models_cpu ulie::kv_cache ulie::sampler)
 # Other modules include these headers as "engine/<name>.h".
 target_include_directories(ulie_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")

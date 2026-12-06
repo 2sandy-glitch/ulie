@@ -138,13 +138,17 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
     sampler::StopChecker stop(params, eos_ids);
     tokenizer::StreamingDecoder decoder(*tok, /*skip_special=*/true);
     auto result = engine::sample_generate(
-        *model, *ids, params, seed, stop, [&](const engine::SampleStep& step) -> Status {
+        *model, *ids, params, seed, stop,
+        [&](const engine::SampleStep& step) -> Status {
             if (step.emit) {
                 ULIE_ASSIGN_OR_RETURN(const std::string piece, decoder.push(step.token));
                 out << stop.add_text(piece) << std::flush;
             }
             return {};
-        });
+        },
+        engine::SampleOptions{.kv_cache = args.kv_cache == "contiguous"
+                                              ? engine::KvCacheKind::kContiguous
+                                              : engine::KvCacheKind::kPaged});
     if (!result.ok()) {
         out << '\n';
         return fail(err, kExitRuntimeError, result.status().to_string());

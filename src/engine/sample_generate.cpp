@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-#include "models/cpu/contiguous_kv_cache.h"
+#include "engine/sequence_runner.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/philox.h"
 #include "sampler/sampler.h"
@@ -30,7 +30,8 @@ double seconds_since(std::chrono::steady_clock::time_point start) {
 Result<SampleResult> sample_generate(const models::cpu::LlamaCpuModel& model,
                                      std::span<const int32_t> prompt,
                                      const sampler::SamplingParams& params, uint64_t seed,
-                                     sampler::StopChecker& stop, const SampleStepFn& on_step) {
+                                     sampler::StopChecker& stop, const SampleStepFn& on_step,
+                                     const SampleOptions& options) {
     if (prompt.empty()) {
         return Status::invalid_argument("generate: the prompt has no tokens");
     }
@@ -38,14 +39,16 @@ Result<SampleResult> sample_generate(const models::cpu::LlamaCpuModel& model,
     ULIE_RETURN_IF_ERROR(sampler::validate(params, vocab));
     const auto max_tokens = static_cast<std::size_t>(params.max_tokens);
     // The last new token is never fed back, so the cache needs prompt + max_tokens - 1 rows.
-    models::cpu::ContiguousKvCache cache = model.new_cache(prompt.size() + max_tokens - 1);
+    ULIE_ASSIGN_OR_RETURN(SequenceRunner runner,
+                          SequenceRunner::create(model, options.kv_cache, options.block_size,
+                                                 prompt.size() + max_tokens - 1));
     std::vector<float> logits(static_cast<std::size_t>(vocab));
     sampler::Sampler sampler;
     SampleResult result;
     result.tokens.reserve(max_tokens);
 
     auto start = std::chrono::steady_clock::now();
-    ULIE_RETURN_IF_ERROR(model.forward(prompt, cache, logits));
+    ULIE_RETURN_IF_ERROR(runner.forward(prompt, logits, nullptr));
     result.prefill_seconds = seconds_since(start);
     for (std::size_t step = 0;; ++step) {
         const sampler::DrawKey key{.seed = seed, .stream = 0, .position = prompt.size() + step};
@@ -60,7 +63,7 @@ Result<SampleResult> sample_generate(const models::cpu::LlamaCpuModel& model,
             break;
         }
         start = std::chrono::steady_clock::now();
-        ULIE_RETURN_IF_ERROR(model.forward(std::span<const int32_t>(&token, 1), cache, logits));
+        ULIE_RETURN_IF_ERROR(runner.forward(std::span<const int32_t>(&token, 1), logits, nullptr));
         result.decode_seconds += seconds_since(start);
         ++result.decode_forwards;
     }

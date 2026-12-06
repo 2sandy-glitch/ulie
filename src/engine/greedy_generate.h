@@ -10,16 +10,11 @@
 #include <span>
 #include <vector>
 
+#include "engine/sequence_runner.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "ulie/status.h"
 
 namespace ulie::engine {
-
-// Which KV cache greedy_generate uses. Both give bit-identical tokens and logits (T14).
-enum class KvCacheKind : uint8_t {
-    kPaged,       // the CPU backend's paged storage through a KvManager page table (default)
-    kContiguous,  // the T11 reference: one contiguous buffer per layer
-};
 
 struct GreedyOptions {
     std::size_t max_new_tokens = 16;
