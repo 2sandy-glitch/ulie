@@ -28,6 +28,7 @@ constexpr std::array<std::string_view, 5> kLogLevels = {"trace", "debug", "info"
 constexpr std::array<std::string_view, 2> kLogFormats = {"json", "text"};
 constexpr std::array<std::string_view, 4> kDTypes = {"auto", "f32", "f16", "bf16"};
 constexpr std::array<std::string_view, 5> kCpuSimd = {"auto", "scalar", "avx2", "avx512", "neon"};
+constexpr std::array<std::string_view, 2> kOnOff = {"on", "off"};
 
 // Parses all of `text` as a decimal integer. from_chars takes a [first, last) range, so the
 // missing null terminator that bugprone-suspicious-stringview-data-usage warns about is fine.
@@ -49,7 +50,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 23> kKeys{{
+constexpr std::array<ConfigKeySpec, 24> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -180,6 +181,18 @@ constexpr std::array<ConfigKeySpec, 23> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.kv_cache_mib); }},
+    {.name = "chunked-prefill",
+     .env = "ULIE_CHUNKED_PREFILL",
+     .type = ConfigValueType::kEnum,
+     .default_value = "on",
+     .help = "Split long prompts across engine steps (on); off needs max-num-batched-tokens to "
+             "hold prompt plus max_tokens",
+     .choices = kOnOff,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.chunked_prefill = t == "on";
+         return {};
+     },
+     .render = [](const Config& c) { return std::string(c.chunked_prefill ? "on" : "off"); }},
     {.name = "api-key-file",
      .env = "ULIE_API_KEY_FILE",
      .type = ConfigValueType::kPath,

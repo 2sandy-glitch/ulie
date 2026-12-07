@@ -47,6 +47,7 @@ Rules:
 | `max-num-seqs` | `ULIE_MAX_NUM_SEQS` | int, 1-1048576 | `64` | Most requests in one step |
 | `max-num-batched-tokens` | `ULIE_MAX_NUM_BATCHED_TOKENS` | int, 1-16777216 | `2048` | Token budget per step (scheduler) |
 | `kv-cache-mib` | `ULIE_KV_CACHE_MIB` | int, 1-1048576 | `2048` | Memory for the KV cache in MiB (CPU engine block pool); with Qwen3-0.6B in FP32 one token takes 224 KiB, so 2048 MiB holds about 9,300 tokens across all running requests |
+| `chunked-prefill` | `ULIE_CHUNKED_PREFILL` | enum: `on`, `off` | `on` | Split long prompts across engine steps so decodes keep running. `off` schedules each prompt whole; a request whose prompt plus `max_tokens` exceeds `max-num-batched-tokens` is then refused with 400. Output is the same either way |
 | `api-key-file` | `ULIE_API_KEY_FILE` | path | none | File with the API key(s), one per line (`#` comments and blank lines skipped); enables `Authorization: Bearer` checks (T17) |
 | `api-key` | `ULIE_API_KEY` | string, **secret** | none | One API key. **Environment only**: as a flag or a config file value it is refused (exit 2) with a message naming `ULIE_API_KEY` and `--api-key-file`. Shown as `<redacted>` (T17) |
 | `served-model-name` | `ULIE_SERVED_MODEL_NAME` | string | repo id or folder name | Name in `/v1/models`; a request's `model` must equal it (T17) |

@@ -75,6 +75,7 @@ const std::map<std::string, std::array<std::string, 3>>& sample_values() {
         {"max-num-seqs", {"1", "2", "3"}},
         {"max-num-batched-tokens", {"100", "200", "300"}},
         {"kv-cache-mib", {"64", "512", "4096"}},
+        {"chunked-prefill", {"off", "on", "off"}},
         {"api-key-file", {"/run/a.key", "/run/b.key", "/run/c.key"}},
         {"api-key", {"key-a", "key-b", "key-c"}},
         {"served-model-name", {"a", "org/b", "c"}},
@@ -392,6 +393,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
         "max-messages = 100\n"
         "drain-timeout-s = 10\n"
         "kv-cache-mib = 512\n"
+        "chunked-prefill = \"off\"\n"
         "\n");
     const Config config = load_ok({.config_file = file.path(), .env = {}, .flags = {}});
     EXPECT_EQ(config.log_level, ulie::LogLevel::kWarn);
@@ -416,6 +418,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_EQ(config.max_messages, 100);
     EXPECT_EQ(config.drain_timeout_s, 10);
     EXPECT_EQ(config.kv_cache_mib, 512);
+    EXPECT_FALSE(config.chunked_prefill);
     // Every key except the env-only secret can come from the file.
     for (const ulie::ConfigEntry& entry : config.entries) {
         const ulie::ConfigKeySpec* spec = ulie::find_config_key(entry.key);
