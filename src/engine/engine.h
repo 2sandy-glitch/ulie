@@ -56,8 +56,9 @@ struct EngineConfig {
 Status validate(const EngineConfig& config);
 
 struct EngineRequest {
-    RequestId id = 0;             // unique among live requests
-    std::vector<int32_t> prompt;  // not empty; ids below the vocabulary
+    RequestId id = 0;               // unique among live requests
+    std::vector<int32_t> prompt;    // not empty; ids below the vocabulary
+    Clock::time_point queued_at{};  // set by submit(); callers leave it
     // Sampling; params.max_tokens is the new-token limit. stop strings are the caller's (they
     // need text); stop_token_ids are added to the model's EOS ids unless ignore_eos.
     sampler::SamplingParams params;
@@ -81,6 +82,7 @@ struct EngineOutput {
     Status error;                   // set when finish == kError
     int64_t completion_tokens = 0;  // ids generated so far, these included
     uint64_t seed = 0;              // the seed the draws use (params.seed or the drawn one)
+    RequestTimes times;             // the request's times so far (T18 metrics)
 };
 
 // Called on the engine thread, once per request per step with new tokens, and exactly once with

@@ -8,6 +8,7 @@
 // CPU they are host structs. One engine thread owns the table; it is not thread-safe.
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
@@ -20,12 +21,23 @@
 namespace ulie::engine {
 
 using RequestId = kv::RequestId;
+using Clock = std::chrono::steady_clock;
+
+// When a request reached the engine (submit), was first put in a step's batch, and got its first
+// token (T18). A point not reached yet is Clock::time_point{}. A preempted request keeps its
+// first scheduled time, as in vLLM.
+struct RequestTimes {
+    Clock::time_point queued{};
+    Clock::time_point scheduled{};
+    Clock::time_point first_token{};
+};
 
 struct RowState {
     RequestId request = 0;
     sampler::SamplingParams params;  // validated at submit
     uint64_t seed = 0;               // resolved at submit (params.seed or a fresh one)
     std::vector<int32_t> eos_ids;    // finish with "stop" on these; empty with ignore_eos
+    RequestTimes times;
     bool in_use = false;
 };
 

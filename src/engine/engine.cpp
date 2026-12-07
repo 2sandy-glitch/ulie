@@ -31,7 +31,7 @@ namespace {
 
 // One output with every field set (the struct has defaults; this keeps -Wextra quiet).
 EngineOutput output(RequestId id, std::vector<int32_t> tokens, FinishReason finish, Status error,
-                    int64_t completion_tokens, uint64_t seed) {
+                    int64_t completion_tokens, uint64_t seed, RequestTimes times = {}) {
     EngineOutput o;
     o.id = id;
     o.tokens = std::move(tokens);
@@ -39,6 +39,7 @@ EngineOutput output(RequestId id, std::vector<int32_t> tokens, FinishReason fini
     o.error = std::move(error);
     o.completion_tokens = completion_tokens;
     o.seed = seed;
+    o.times = times;
     return o;
 }
 
@@ -147,6 +148,7 @@ Status Engine::submit(EngineRequest request) {
         if (inbox_.submits.size() + stats_.waiting >= config_.max_waiting + free_slots) {
             return Status::resource_exhausted("engine: the wait queue is full");
         }
+        request.queued_at = Clock::now();
         inbox_.submits.push_back(std::move(request));
     }
     work_cv_.notify_one();
@@ -255,6 +257,7 @@ void Engine::admit(EngineRequest& request) {
     RowState& state = rows_.at(*row);
     state.params = request.params;
     state.seed = sampler::resolve_seed(request.params);
+    state.times.queued = request.queued_at;
     if (!request.params.ignore_eos) {
         state.eos_ids = model_eos_;
     }
@@ -283,9 +286,10 @@ void Engine::cancel_now(RequestId id) {
     const auto done = static_cast<int64_t>(req->output.size());
     const int32_t row = rows_.find(id);
     const uint64_t seed = row >= 0 ? rows_.at(row).seed : 0;
+    const RequestTimes times = row >= 0 ? rows_.at(row).times : RequestTimes{};
     (void)scheduler_->abort(id);
     (void)rows_.release(id);
-    sink_(output(id, {}, FinishReason::kAbort, {}, done, seed));
+    sink_(output(id, {}, FinishReason::kAbort, {}, done, seed, times));
 }
 
 void Engine::fail(RequestId id, const Status& error) {
@@ -296,13 +300,14 @@ void Engine::fail(RequestId id, const Status& error) {
     const auto done = static_cast<int64_t>(req->output.size());
     const int32_t row = rows_.find(id);
     const uint64_t seed = row >= 0 ? rows_.at(row).seed : 0;
+    const RequestTimes times = row >= 0 ? rows_.at(row).times : RequestTimes{};
     (void)scheduler_->abort(id);
     (void)rows_.release(id);
     if (log_ != nullptr) {
         log_->warn("engine", "request failed",
                    {{"request", std::to_string(id)}, {"error", error.to_string()}});
     }
-    sink_(output(id, {}, FinishReason::kError, error, done, seed));
+    sink_(output(id, {}, FinishReason::kError, error, done, seed, times));
 }
 
 void Engine::fail_all(const Status& error) {
@@ -342,6 +347,13 @@ Result<bool> Engine::step() {
             return plan.status();  // the KV manager failed: the engine is broken
         }
         ULIE_RETURN_IF_ERROR(runner_->apply_diffs(kv_->take_diffs()));
+        const Clock::time_point now = Clock::now();
+        for (const scheduler::ScheduledItem& item : plan->items) {
+            const int32_t row = rows_.find(item.id);
+            if (row >= 0 && rows_.at(row).times.scheduled == Clock::time_point{}) {
+                rows_.at(row).times.scheduled = now;
+            }
+        }
         if (plan->items.empty()) {
             fail_all(Status::resource_exhausted(
                 "engine: no request can make progress (KV pool too small for the running "
@@ -379,8 +391,12 @@ Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, const scheduler:
             return Status::internal("engine: sampled request " + std::to_string(id) +
                                     " holds no state row");
         }
-        const RowState& state = rows_.at(row);
+        RowState& state = rows_.at(row);
+        if (state.times.first_token == Clock::time_point{}) {
+            state.times.first_token = Clock::now();
+        }
         const uint64_t seed = state.seed;
+        const RequestTimes times = state.times;
         const auto done =
             static_cast<int64_t>(live != nullptr ? live->output.size() : fin->output.size());
         const bool stop = std::ranges::find(state.eos_ids, token) != state.eos_ids.end();
@@ -396,7 +412,7 @@ Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, const scheduler:
         if (finish != FinishReason::kNone) {
             ULIE_RETURN_IF_ERROR(rows_.release(id));
         }
-        sink_(output(id, {token}, finish, {}, done, seed));
+        sink_(output(id, {token}, finish, {}, done, seed, times));
     }
     return {};
 }

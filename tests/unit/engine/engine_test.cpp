@@ -62,6 +62,8 @@ struct Collected {
     FinishReason finish = FinishReason::kNone;
     int finals = 0;
     int64_t completion = 0;
+    ulie::engine::RequestTimes first;  // times on the first output with a token
+    bool times_stable = true;          // later outputs repeat the same times
 };
 
 // Thread-safe sink target.
@@ -70,6 +72,15 @@ public:
     void add(const EngineOutput& out) {
         const std::lock_guard<std::mutex> lock(mutex_);
         Collected& c = by_id_[out.id];
+        if (!out.tokens.empty()) {
+            if (c.tokens.empty()) {
+                c.first = out.times;
+            } else if (out.times.queued != c.first.queued ||
+                       out.times.scheduled != c.first.scheduled ||
+                       out.times.first_token != c.first.first_token) {
+                c.times_stable = false;
+            }
+        }
         c.tokens.insert(c.tokens.end(), out.tokens.begin(), out.tokens.end());
         c.completion = out.completion_tokens;
         if (out.finish != FinishReason::kNone) {
@@ -242,6 +253,32 @@ TEST_F(TinyEngine, StopIdFinishesWithStop) {
     }
     EXPECT_EQ(got.tokens, want);
     EXPECT_EQ(e->stats().kv_blocks_used, 0);
+}
+
+TEST_F(TinyEngine, StampsQueuedScheduledAndFirstTokenTimesInOrder) {
+    EngineConfig config = small_config();
+    config.scheduler.max_num_seqs = 1;  // the second and third requests wait for the first
+    auto e = make(config);
+    ASSERT_NE(e, nullptr);
+    const std::vector<EngineRequest> reqs = requests(3, 4);
+    for (const EngineRequest& r : reqs) {
+        ASSERT_TRUE(e->submit(r).ok());
+    }
+    run_to_idle(*e);
+    const auto got = out_.snapshot();
+    const ulie::engine::Clock::time_point zero{};
+    ulie::engine::Clock::time_point previous_first{};
+    for (const EngineRequest& r : reqs) {
+        const Collected& c = got.at(r.id);
+        ASSERT_FALSE(c.tokens.empty());
+        EXPECT_TRUE(c.times_stable);
+        EXPECT_NE(c.first.queued, zero);
+        EXPECT_LE(c.first.queued, c.first.scheduled);
+        EXPECT_LE(c.first.scheduled, c.first.first_token);
+        // One at a time: each request is scheduled only after the one before it got going.
+        EXPECT_GE(c.first.scheduled, previous_first);
+        previous_first = c.first.first_token;
+    }
 }
 
 TEST_F(TinyEngine, BurstFillsFreeSlotsThenTheQueue) {
