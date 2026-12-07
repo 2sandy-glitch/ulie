@@ -86,6 +86,16 @@ ulie_add_gtest(ulie_models_cpu_tests
   LABELS unit)
 target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
 
+# Engine loop (T15): continuous batching equals each request alone, preemption, stop ids,
+# random cancels give back every block and row, the threaded engine (ThreadSanitizer target).
+ulie_add_gtest(ulie_engine_tests
+  SOURCES
+    unit/engine/engine_test.cpp
+  LINK ulie::engine ulie::models_cpu
+  LABELS unit)
+target_include_directories(ulie_engine_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
+
 # CPU FP32 forward pass and greedy generation (T11) against the locked goldens (D27): exact greedy
 # ids, top-20 and full logits, per-layer activations within tests/golden/tolerances.json. Weights
 # come from the Hugging Face cache at the pinned revision; without them each model is skipped.
