@@ -132,6 +132,23 @@ property test, the trace replay or a unit test.
 | Admission in a step that preempted | Plan mismatch and plan check; unit test |
 | Double free on finish | Cannot happen silently: `KvManager::free` refuses a second free with `kNotFound` (T12) |
 
+## As built (T30, 2026-12-07, branch feat/T30-chunked-prefill)
+
+Chunked prefill was already the T13 default (a prompt gets `min(remaining, budget left)` tokens).
+T30 adds the switch and the proof:
+
+| Item | What |
+|---|---|
+| `SchedulerConfig::enable_chunked_prefill` | vLLM's name; default on. Off: a request gets all its remaining tokens in one step or waits (FCFS, nobody jumps ahead) |
+| Door check | With chunking off, `add()` refuses a request whose `max_tokens()` exceeds `max_num_batched_tokens` (it could never run whole, also not after a recompute preemption); the engine refuses it at `submit` so the server answers 400 |
+| Validation | `long_prefill_token_threshold > 0` needs chunking on |
+| Config key | `chunked-prefill` (`ULIE_CHUNKED_PREFILL`), `on` or `off` |
+
+Done-check: on the tiny Qwen3, 8 mixed greedy and seeded requests give bit-identical tokens with
+chunking off, on with an 8-token budget, and on with a 3-token chunk cap (the chunked runs take
+more steps, so chunking really happened). Also checked through `ulie serve` on Qwen3-0.6B (see
+the commit). The GPU re-run is part of T34.
+
 ## Not in v0.1.0
 
 Priority policy, cache-aware admission, depth-2 overlap, k-token steps for speculative decoding,

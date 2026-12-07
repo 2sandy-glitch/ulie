@@ -115,6 +115,10 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   waiting, KV use, preemptions, token counters, histograms for queue time, prefill time, TTFT,
   inter-token latency, decode time and end-to-end latency); the engine stamps queued, scheduled
   and first-token times; one finish line per request with those timings.
+- Chunked prefill switch, task T30 (2026-12-07): `SchedulerConfig::enable_chunked_prefill` and
+  the `chunked-prefill` config key (`on`/`off`, default `on`). With chunking off a prompt runs
+  whole or waits, and a request longer than `max-num-batched-tokens` is refused with 400. Output
+  with chunking on equals output with it off, bit for bit, on CPU.
 
 ### Fixed
 
