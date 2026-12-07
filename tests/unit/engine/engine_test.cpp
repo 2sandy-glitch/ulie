@@ -244,6 +244,22 @@ TEST_F(TinyEngine, StopIdFinishesWithStop) {
     EXPECT_EQ(e->stats().kv_blocks_used, 0);
 }
 
+TEST_F(TinyEngine, BurstFillsFreeSlotsThenTheQueue) {
+    EngineConfig config = small_config();
+    config.scheduler.max_num_seqs = 2;
+    config.max_waiting = 2;
+    auto e = make(config);
+    ASSERT_NE(e, nullptr);
+    const std::vector<EngineRequest> reqs = requests(5, 5);
+    // A burst before any step: two take the free slots, two wait, the fifth is refused.
+    for (std::size_t i = 0; i < 4; ++i) {
+        ASSERT_TRUE(e->submit(reqs[i]).ok()) << i;
+    }
+    EXPECT_EQ(e->submit(reqs[4]).code(), ErrorCode::kResourceExhausted);
+    run_to_idle(*e);
+    EXPECT_EQ(out_.snapshot().size(), 4U);
+}
+
 TEST_F(TinyEngine, CancelAtRandomStepsGivesEverythingBack) {
     for (uint32_t seed = 1; seed <= 5; ++seed) {
         Outputs fresh;
@@ -336,7 +352,8 @@ TEST_F(TinyEngine, RefusesBadConfigsAndRequests) {
     EXPECT_EQ(ulie::engine::validate(no_blocks).code(), ErrorCode::kInvalidArgument);
 
     EngineConfig c = small_config();
-    c.max_waiting = 2;
+    c.scheduler.max_num_seqs = 1;
+    c.max_waiting = 2;  // one free slot plus two waiting: the fourth request is refused
     auto e = make(c);
     ASSERT_NE(e, nullptr);
     EngineRequest good = requests(1, 6)[0];
@@ -353,15 +370,15 @@ TEST_F(TinyEngine, RefusesBadConfigsAndRequests) {
     bad_temp.params.temperature = -1.0F;
     EXPECT_EQ(e->submit(bad_temp).code(), ErrorCode::kInvalidArgument);
 
-    EXPECT_TRUE(e->submit(good).ok());
-    good.id += 1;
-    EXPECT_TRUE(e->submit(good).ok());
-    good.id += 1;
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_TRUE(e->submit(good).ok()) << i;
+        good.id += 1;
+    }
     EXPECT_EQ(e->submit(good).code(), ErrorCode::kResourceExhausted);
     e->begin_drain();
     EXPECT_EQ(e->submit(good).code(), ErrorCode::kCancelled);
-    run_to_idle(*e);  // the two accepted requests still finish
-    EXPECT_EQ(out_.snapshot().size(), 2U);
+    run_to_idle(*e);  // the three accepted requests still finish
+    EXPECT_EQ(out_.snapshot().size(), 3U);
 }
 
 }  // namespace

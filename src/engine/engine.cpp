@@ -140,7 +140,11 @@ Status Engine::submit(EngineRequest request) {
         if (stop_ || draining_.load()) {
             return Status::cancelled("engine: draining, not accepting requests");
         }
-        if (inbox_.submits.size() + stats_.waiting >= config_.max_waiting) {
+        // Requests not yet admitted take the free running slots first; only the rest count
+        // against max_waiting. stats_ is from the last step, so this is a bound, not exact.
+        const auto seqs = static_cast<std::size_t>(config_.scheduler.max_num_seqs);
+        const std::size_t free_slots = seqs > stats_.running ? seqs - stats_.running : 0;
+        if (inbox_.submits.size() + stats_.waiting >= config_.max_waiting + free_slots) {
             return Status::resource_exhausted("engine: the wait queue is full");
         }
         inbox_.submits.push_back(std::move(request));
