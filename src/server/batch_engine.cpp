@@ -97,7 +97,12 @@ EngineState BatchEngine::state() const {
 
 EngineStats BatchEngine::stats() const {
     const engine::EngineStats s = engine_->stats();
-    return EngineStats{.waiting = s.waiting, .running = s.running, .max_waiting = s.max_waiting};
+    return EngineStats{.waiting = s.waiting,
+                       .running = s.running,
+                       .max_waiting = s.max_waiting,
+                       .kv_blocks_used = s.kv_blocks_used,
+                       .kv_blocks_total = s.kv_blocks_total,
+                       .preemptions = s.preemptions};
 }
 
 engine::EngineStats BatchEngine::engine_stats() const {
@@ -138,6 +143,9 @@ void BatchEngine::on_output(engine::EngineOutput out) {
     ev.finish = to_server(out.finish);
     ev.error = std::move(out.error);
     ev.completion_tokens = out.completion_tokens;
+    ev.times = {.queued = out.times.queued,
+                .scheduled = out.times.scheduled,
+                .first_token = out.times.first_token};
     stream->push(std::move(ev));
 }
 

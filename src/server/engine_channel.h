@@ -53,12 +53,23 @@ enum class FinishReason : std::uint8_t {
 // "stop", "length", "abort", "error", "" for kNone.
 std::string_view finish_reason_name(FinishReason reason) noexcept;
 
+using Clock = std::chrono::steady_clock;
+
+// When the engine queued the request, first scheduled it and produced its first token (T18
+// metrics). A point not reached yet is Clock::time_point{}.
+struct EngineTimes {
+    Clock::time_point queued{};
+    Clock::time_point scheduled{};
+    Clock::time_point first_token{};
+};
+
 // One step of a request's output. The last event of a request has finish != kNone.
 struct EngineEvent {
     std::vector<TokenId> tokens;  // new ids, in order (may be empty on the last event)
     FinishReason finish = FinishReason::kNone;
     Status error;                        // set when finish == kError
     std::int64_t completion_tokens = 0;  // ids generated so far, these included
+    EngineTimes times;                   // the request's engine times so far
 };
 
 // The per-request event queue. The engine thread pushes; one HTTP thread pops. Thread-safe.
@@ -89,6 +100,10 @@ struct EngineStats {
     std::size_t waiting = 0;  // admitted, not started
     std::size_t running = 0;
     std::size_t max_waiting = 0;
+    // Engines with a paged KV pool report it (0 total: not reported).
+    std::int64_t kv_blocks_used = 0;
+    std::int64_t kv_blocks_total = 0;
+    std::uint64_t preemptions = 0;  // since start
 };
 
 class EngineChannel {

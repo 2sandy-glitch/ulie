@@ -231,8 +231,10 @@ ulie_add_gtest(ulie_server_tests
     unit/server/server_parts_test.cpp
     unit/server/serial_engine_test.cpp
     unit/server/http_api_test.cpp
+    unit/server/server_metrics_test.cpp
   LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
   LABELS unit)
+target_include_directories(ulie_server_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability")
 
 # Metrics registry (T18): Prometheus text passes a strict format check, histograms stay exact
 # under concurrent observes (also under ThreadSanitizer), bad names are refused.
