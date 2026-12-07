@@ -247,7 +247,7 @@ and [recommended-stack.md](../../recommended-stack.md).
 **Do differently**
 | llama.cpp | ULIE | Why / decision |
 |---|---|---|
-| Token-granular cell pool, slots, fixed per-slot split when not unified | Paged blocks (start 16), block tables in CSR, ref counts, hash-chain prefix index | ADR-0016; the measured concurrency gap is our portfolio story |
+| Token-granular cell pool, slots, fixed per-slot split when not unified | Paged blocks (start 16), block tables in CSR, ref counts, hash-chain prefix index | ADR-0016; the measured concurrency gap is our main story |
 | One loop thread with slot logic | Token-budget step scheduler (vLLM V1 style), policy interface, recompute preemption | D17, ADR-0017 |
 | `GGML_ABORT` on CUDA error | Fail fast on sticky errors with clean exit, then worker-process isolation in v1.0 | D17, ADR-0012 |
 | Silent CPU fallback for unsupported ops | Fail at load unless `--allow-fallback` | ADR-0005 |

@@ -176,7 +176,7 @@ This is the same idea as vLLM's `--config` file and llama.cpp's `LLAMA_ARG_*` en
 
 | What | Where | Cost | Source |
 |---|---|---|---|
-| Code, issues, CPU CI, releases, attestations | GitHub (repo still named `tinyserve`) | Free on public repos; private repos get $12/month of compute on GitHub Free | [recommended-stack](../research/recommended-stack.md) §12 |
+| Code, issues, CPU CI, releases, attestations | GitHub (repo `ulie`) | Free on public repos; private repos get $12/month of compute on GitHub Free | [recommended-stack](../research/recommended-stack.md) §12 |
 | Container images | GitHub Container Registry (`ghcr.io`) | Not covered by the research (check before first push) | [ADR-0014](../adr/0014-deployment-and-hosting.md) |
 | GPU development and tests | Kaggle T4 (free); RunPod / Vast.ai (RTX 3090 / 4090 / L4, MI300X at $2.39/h); Modal (scheduled T4 jobs, about $0.59/h) | About $15-30 for the Docker work at M3 | [ADR-0014](../adr/0014-deployment-and-hosting.md); [recommended-stack](../research/recommended-stack.md) "Backend plan by phase" |
 | Managed cloud serving | None in v1 | – | [ADR-0014](../adr/0014-deployment-and-hosting.md) |

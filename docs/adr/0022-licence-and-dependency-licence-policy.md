@@ -16,7 +16,7 @@
 - An engine that downloads weights at run time does not redistribute them ([licensing](../research/domains/licensing-and-maintainability.md) section 5).
 
 ## Decision drivers
-- Fit with the ecosystem and with employers' legal teams (portfolio goal).
+- Fit with the ecosystem and with companies' legal teams.
 - Freedom to reuse any mature kernel or library.
 - Patent grant.
 - Low upkeep for one developer.
@@ -27,7 +27,7 @@
 | Apache-2.0 | Patent grant; same as vLLM, SGLang, FlashInfer | Needs a NOTICE file; not GPLv2-compatible |
 | MIT | Shortest; same as llama.cpp | No explicit patent grant |
 | BSD-3 | Same as CUTLASS, FlashAttention | No explicit patent grant |
-| GPLv3 / AGPLv3 | Forces openness | Clashes with the CUDA EULA; scares employers; rejected |
+| GPLv3 / AGPLv3 | Forces openness | Clashes with the CUDA EULA; puts off companies that might use it; rejected |
 
 ## Decision
 1. **Our code is Apache-2.0** (confirms D5), with a `NOTICE` file and `SPDX-License-Identifier: Apache-2.0` in every source file. Code copied from another project keeps its notice (for example the vLLM scheduler port credits vLLM).
@@ -44,7 +44,7 @@
 5. **Models:** CI and public benchmarks use only Apache-2.0 or MIT models (SmolLM2, GPT-2, Qwen2.5-0.5B/1.5B/7B, Qwen3, Mistral-7B-v0.3, Gemma 4). Avoid Qwen2.5-3B and Mistral research-licence models. Llama only for comparison runs, token as a CI secret. No weights in git or images. The engine reads and logs the model licence; it does not enforce it. Licence and revision are recorded with every result.
 
 ## Consequences
-- **Good:** any permissive kernel library can be reused (R2 becomes an effort question, not a legal one); familiar licence for employers.
+- **Good:** any permissive kernel library can be reused (R2 becomes an effort question, not a legal one); familiar licence for users and companies.
 - **Bad:** the SBOM list is kept by hand with FetchContent; Syft will not see FetchContent deps.
 - **Risks:** a transitive dependency brings in a blocked licence (mitigation: CI licence check). CUDA image redistribution terms unclear (mitigation: Dockerfiles first, images after review). Mixing up Qwen2.5-3B with its siblings (mitigation: model allow-list in CI).
 

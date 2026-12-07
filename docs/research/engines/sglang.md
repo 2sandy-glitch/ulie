@@ -15,9 +15,9 @@ Deeper source read: [../landscape/engines/sglang.md](../landscape/engines/sglang
 
 ## Questions
 1. What are SGLang's main parts and how does a request flow through them?
-2. How does RadixAttention work, and how does it compare with vLLM's hashed-block prefix caching? Which should tinyserve copy (PRD FR-K3)?
+2. How does RadixAttention work, and how does it compare with vLLM's hashed-block prefix caching? Which should ULIE copy (PRD FR-K3)?
 3. What is the "zero-overhead" overlap scheduler, and what does it need from the engine design?
-4. How is structured generation done, and should tinyserve reuse or build it?
+4. How is structured generation done, and should ULIE reuse or build it?
 5. How does disaggregated prefill/decode work, and is it realistic on our hardware?
 6. What hardware and OS does SGLang support today, and can we run it on a Kaggle/Colab T4 for benchmarks (R13)?
 7. **R2:** what does SGLang do about kernels: build, reuse, or both?
@@ -80,7 +80,7 @@ client ──HTTP/SSE──▶ HTTP server + TokenizerManager (main process; tok
 - The scheduler's loop is: receive requests → build next batch → run forward → process results. There is a normal loop and an overlap loop; the overlap loop is the default (`--disable-overlap-schedule` turns it off) (S5, S20).
 - Detokenising runs in its own process so string work does not stall the GPU loop (S20).
 - Recent releases are moving the CPU-side front end out of Python: a "multi-threaded Rust implementation" from ingress through tokenisation (v0.5.17), a Rust prefix-cache core by default (v0.5.21) (S2). The reason, stated by the SMG gateway authors: tokenisation behind the Python GIL became a bottleneck at scale (S14).
-- Lesson for us: SGLang's process split exists largely to escape Python's GIL. A C++ engine (D6) does not have that problem, so tinyserve can keep one process with a few threads for v1 and still copy the *ideas* (separate detokenise thread, overlap loop).
+- Lesson for us: SGLang's process split exists largely to escape Python's GIL. A C++ engine (D6) does not have that problem, so ULIE can keep one process with a few threads for v1 and still copy the *ideas* (separate detokenise thread, overlap loop).
 
 ### F3. RadixAttention and prefix caching
 How it works (S3 §3, S4):
@@ -199,7 +199,7 @@ Our own laptop (6-core CPU without AMX, likely) cannot run SGLang's CPU path use
 | Option | Effort | Performance | Learning value | Risk |
 |---|---|---|---|---|
 | P1. vLLM-style block hash chain (current FR-K3) | Low-medium | Same hit rate at block granularity | Medium | Weak "longest match" scheduling unless added |
-| P2. Radix tree over **pages** (SGLang today), ref counts, LRU leaf eviction | Medium | Same; enables cache-aware ordering and later cache-aware routing | High (classic data structure, interview topic) | Split/merge bugs; must stay page-aligned |
+| P2. Radix tree over **pages** (SGLang today), ref counts, LRU leaf eviction | Medium | Same; enables cache-aware ordering and later cache-aware routing | High (classic data structure, core engine technique) | Split/merge bugs; must stay page-aligned |
 | P3. Both, behind one `PrefixIndex` interface | Medium-high | Best for A/B | Highest | Two codepaths to test |
 
 ### R2: kernels
@@ -214,12 +214,12 @@ Our own laptop (6-core CPU without AMX, likely) cannot run SGLang's CPU path use
 |---|---|---|
 | T1. HTTP + JSON + SSE, OpenAI-compatible (earlier decision) | SGLang's only public transport | Enough for every client, including the `openai` SDK |
 | T2. T1 + public gRPC | SGLang has no public gRPC; gRPC is gateway↔engine | Extra API to version and secure; no client need |
-| T3. T1 now, plus an internal "tokens in, tokens out" engine boundary that can later be served over gRPC (optionally the SMG proto) | Mirrors the SGLang/SMG split | Low cost now (a clean C++ interface); a later portfolio stretch: "SMG can front tinyserve" |
+| T3. T1 now, plus an internal "tokens in, tokens out" engine boundary that can later be served over gRPC (optionally the SMG proto) | Mirrors the SGLang/SMG split | Low cost now (a clean C++ interface); a later stretch goal: "SMG can front ULIE" |
 | T4. Own Python SDK | SGLang's frontend DSL is niche; users use the `openai` SDK | Not worth it |
 
 ## Recommendation
 
-1. **Prefix cache: P2, a radix tree over pages, with FR-K3's guarantees kept** (shared, ref-counted, LRU among unreferenced leaves). Confidence: medium. Why: same hit rate as hashed blocks once page-aligned, but it supports longest-prefix-first scheduling and later cache-aware routing, and it is a stronger learning and portfolio piece. Keep the interface (`match_prefix`, `insert`, `lock/unlock`, `evict(n_pages)`) small so a hash-based index could be swapped in. If the tree slips the schedule, fall back to P1; the interface stays the same.
+1. **Prefix cache: P2, a radix tree over pages, with FR-K3's guarantees kept** (shared, ref-counted, LRU among unreferenced leaves). Confidence: medium. Why: same hit rate as hashed blocks once page-aligned, but it supports longest-prefix-first scheduling and later cache-aware routing, and it is a stronger learning piece. Keep the interface (`match_prefix`, `insert`, `lock/unlock`, `evict(n_pages)`) small so a hash-based index could be swapped in. If the tree slips the schedule, fall back to P1; the interface stays the same.
 2. **Scheduler:** design the step loop for **overlap later** (GPU-resident token buffers, no host sync per step, a "future token" slot). Implement plain first, overlap as a measured optimisation in M4. Add longest-prefix-first as a policy with an aging rule against starvation. Confidence: medium.
 3. **Structured output:** reuse **XGrammar** (C++ core) behind a `LogitsMask` hook. Do not write a grammar engine. Confidence: high.
 4. **Disaggregation:** Won't for v1. Add a KV export/import method to the cache manager so PD, CPU offload and tiered caching are possible later. Confidence: high.
@@ -240,7 +240,7 @@ Our own laptop (6-core CPU without AMX, likely) cannot run SGLang's CPU path use
 | Logits-mask hook in the sampler | **Build** | Small; engine-specific |
 | Tiered KV (HiCache-style host/disk) | **Defer**; abstract KV export/import now | Valuable but not v1 |
 | PD disaggregation, KV transfer (Mooncake/NIXL) | **Skip for v1**; reuse NIXL/Mooncake if ever done | Needs 2+ GPUs and RDMA |
-| Router / gateway, cache-aware routing | **Defer**; reuse SGLang router / SMG in front of tinyserve if multi-replica is ever shown | Out of scope for a single-engine v1 |
+| Router / gateway, cache-aware routing | **Defer**; reuse SGLang router / SMG in front of ULIE if multi-replica is ever shown | Out of scope for a single-engine v1 |
 | Public API | **Build** HTTP + SSE, OpenAI-compatible | SGLang's public surface; domain 9 |
 | gRPC | **Defer**; internal only; consider SMG proto | Used inside SGLang only |
 | Python frontend DSL / own SDK | **Skip** | `openai` SDK covers clients |

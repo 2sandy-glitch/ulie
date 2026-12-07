@@ -96,7 +96,7 @@ Two patterns stand out:
   - Termination: SIGTERM, then a grace period that "defaults to 30 seconds", then SIGKILL.
   - Restart backoff: 10 s, 20 s, 40 s and so on, capped at 300 s, reset after 10 minutes of healthy running. A configurable maximum has been beta since v1.35.
 - Docker restart policies and systemd `Restart=on-failure` give the same "external restart" in non-Kubernetes setups. That is standard behaviour, not re-verified here.
-- On a Windows desktop (`tinyserve.exe` run by hand) there is **no supervisor by default**. That is a point for an internal supervisor (goal 3, environment agnostic).
+- On a Windows desktop (`ulie.exe` run by hand) there is **no supervisor by default**. That is a point for an internal supervisor (goal 3, environment agnostic).
 
 ### F5. Killing orphans across OSes
 - If the front dies, a GPU worker left behind holds VRAM. vLLM's #19849 lists exactly this ("Clean up orphaned EngineCore processes ... so GPU memory is released"). SGLang uses `kill_itself_when_parent_died` (S7, S8).
@@ -123,18 +123,18 @@ None of the engines studied has a single documented policy here. llama.cpp quiet
 ## Options
 
 ### R9: process model
-| Option | What it is | Effort | Performance | Portability | Reliability gained | Learning / portfolio value |
+| Option | What it is | Effort | Performance | Portability | Reliability gained | Learning value |
 |---|---|---|---|---|---|---|
 | **A. One process, fail fast, external supervisor** (earlier decision D6, PRD NFR-R14) | HTTP + engine thread in one process. A sticky error leads to 503, failing in-flight requests and `exit(≠0)`. Docker, K8s or systemd restarts it | Lowest | Best (no IPC hop) | Fine on Linux and K8s. On a bare Windows desktop there is no automatic restart | Matches what vLLM, SGLang and TGI do. The listening socket goes away during restart, so clients see "connection refused" instead of a clean 503 | Medium |
 | **B. One process, in-place recovery** (catch the error, reset the device, reload) | Try to keep the process alive after a CUDA fault | Medium | Best | n/a | **Not viable for sticky errors**: CUDA docs say the process must be relaunched (F1). Works only for non-sticky errors such as OOM, which every option handles anyway | Low (it teaches a wrong pattern) |
-| **C. Front + one engine-worker process, internal supervisor** | The front owns HTTP, auth, tokenising, the bounded queue and health. The worker owns the scheduler, KV and device. The front restarts the worker with backoff and a crash-loop limit | Medium: IPC framing, spawn and kill on 2 OSes, abort and stream messages, shutdown ordering. **Estimated 1 to 3 weeks for this developer; unverified** | Small IPC cost per token batch. vLLM and SGLang accept it at much higher rates. Our C++ front has no GIL, so we gain no overlap benefit and only pay the cost | Works on Windows and Linux (Job Objects / PDEATHSIG, F5). Also helps on a bare desktop | Front stays up, `/health` keeps answering, and clients get clean 503s. Also isolates segfaults in **our own** CPU/GPU kernels, which is likely while learning. Still restarts in seconds, as in A | High: it is the shape of vLLM V1, llama.cpp router and Ollama, and a good interview topic |
+| **C. Front + one engine-worker process, internal supervisor** | The front owns HTTP, auth, tokenising, the bounded queue and health. The worker owns the scheduler, KV and device. The front restarts the worker with backoff and a crash-loop limit | Medium: IPC framing, spawn and kill on 2 OSes, abort and stream messages, shutdown ordering. **Estimated 1 to 3 weeks for this developer; unverified** | Small IPC cost per token batch. vLLM and SGLang accept it at much higher rates. Our C++ front has no GIL, so we gain no overlap benefit and only pay the cost | Works on Windows and Linux (Job Objects / PDEATHSIG, F5). Also helps on a bare desktop | Front stays up, `/health` keeps answering, and clients get clean 503s. Also isolates segfaults in **our own** CPU/GPU kernels, which is likely while learning. Still restarts in seconds, as in A | High: it is the shape of vLLM V1, llama.cpp router and Ollama, and a good learning topic |
 | **D. Full vLLM-style tree** (N API servers, engine core, a worker per GPU, DP coordinator) | Multi-GPU-ready process tree | High | Needed only for multi-GPU or very high request rates | Complex on Windows | Same as C for one GPU | High, but premature (Domain 8 says design the interfaces now, build later) |
 
 ### Supporting choices
 | Topic | Options | Trade-off |
 |---|---|---|
 | IPC transport (for C) | (1) own length-prefixed frames over loopback TCP / Unix socket / named pipe; (2) libzmq + cppzmq (MPL-2.0, Windows supported per its [README](https://github.com/zeromq/libzmq), checked 2026-11-24; used by vLLM and SGLang); (3) shared-memory ring buffer | (1) is small and teaches framing. (2) is mature and matches the references. (3) is fastest but hard and not needed for token-sized messages |
-| Process spawn | Raw `posix_spawn` / `CreateProcess` (~200 lines) vs a library such as [reproc](https://github.com/DaanDeMeyer/reproc) (cross-platform C/C++, licence **unverified**, assumed MIT) or Boost.Process | Same binary re-executes itself as `tinyserve --worker`, so there is one build and no version skew |
+| Process spawn | Raw `posix_spawn` / `CreateProcess` (~200 lines) vs a library such as [reproc](https://github.com/DaanDeMeyer/reproc) (cross-platform C/C++, licence **unverified**, assumed MIT) or Boost.Process | Same binary re-executes itself as `ULIE --worker`, so there is one build and no version skew |
 | Hang detection | Engine heartbeat per step, plus a watchdog in the front (or a thread in mode A) | Like SGLang: a hard timeout kills, a soft timeout dumps diagnostics |
 | Overload signal | 503 + `Retry-After` vs 429 | 429 means "you, slow down" (rate limit). 503 means "the server is full". Use both, for those two meanings |
 

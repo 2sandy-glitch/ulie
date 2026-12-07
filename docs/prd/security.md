@@ -189,4 +189,4 @@ These come from the research and do not reopen D1 to D21.
 | Question | Current default |
 |---|---|
 | Is multi-tenant serving a goal after v1? | No. Single-tenant v1, with the tenant ID designed in (NFR-S22, NFR-S23) |
-| Is "use a reverse proxy" enough for TLS in the portfolio demo? | Yes. Built-in TLS stays Could (NFR-S17) |
+| Is "use a reverse proxy" enough for TLS in the public demo? | Yes. Built-in TLS stays Could (NFR-S17) |

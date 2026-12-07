@@ -11,7 +11,7 @@ Scope as given: [brief.md, domain 14](../brief.md). This note holds the analysis
 - **A fair comparison needs the same model, GPU, precision, prompts, output length, cache settings and client.** Memory must be compared at the same KV-cache budget, because vLLM grabs 90% of the GPU by default.
 - **R13 (who to benchmark against):** keep **vLLM and llama.cpp as must-haves**, add **SGLang as a should-have** (cheap: same client, runs on a T4), and treat **TensorRT-LLM as a one-off "ceiling" run** on a rented L4/A10-class GPU, not a routine comparison. TensorRT-LLM does not officially support the T4 and is Linux-only.
 - **What you build yourself** is small but valuable: HF reference fixtures, the streaming/sampling/stop tests, a cold-start timer, a memory sampler, a "fake engine" to check the client is not the bottleneck, and the scripts that save every result with its environment.
-- **Honest numbers are the portfolio.** Publishing raw files, configs and losing results earns more trust than a single "faster than vLLM" chart.
+- **Honest numbers are the point.** Publishing raw files, configs and losing results earns more trust than a single "faster than vLLM" chart.
 
 ## Questions to answer
 - Functional test plan: loading, tokenization, generation, streaming, sampling, stops
@@ -71,7 +71,7 @@ All from the PyPI JSON API (`pypi.org/pypi/<name>/json`) and the GitHub releases
 | **llama-bench** | `llama-bench` | In-process (no server) | Fixed prompt (`-p`, pp) / generate (`-n`, tg) / depth (`-d`) | tokens/s ± std over `-r` repetitions (default 5) | md/csv/json/jsonl/sql | Kernel/engine-level, not serving. Useful for our own `bench` binary design and as llama.cpp's offline number. ([README](https://github.com/ggml-org/llama.cpp/blob/master/tools/llama-bench/README.md), checked 2026-11-24) |
 | llama.cpp server bench | k6 + xk6-sse | OpenAI chat | k6 scenarios | k6 metrics | k6 | Needs a custom k6 build; reuses vLLM's ShareGPT file. ([README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/bench/README.md), checked 2026-11-24) |
 
-Key point: **all four serving clients speak the OpenAI HTTP API.** If tinyserve exposes `/v1/completions` and `/v1/chat/completions` with SSE streaming and a `usage` field, every one of them works against tinyserve, vLLM, SGLang, llama-server and TensorRT-LLM's `trtllm-serve` (TRT-LLM's OpenAI server is **unverified** here; SGLang's client has a dedicated `trt` backend).
+Key point: **all four serving clients speak the OpenAI HTTP API.** If ULIE exposes `/v1/completions` and `/v1/chat/completions` with SSE streaming and a `usage` field, every one of them works against ULIE, vLLM, SGLang, llama-server and TensorRT-LLM's `trtllm-serve` (TRT-LLM's OpenAI server is **unverified** here; SGLang's client has a dedicated `trt` backend).
 
 ### F3. Metric definitions differ between tools
 - vLLM: **TPOT** = (E2E latency − TTFT) / (output tokens − 1), per request, then averaged. **ITL** = time between consecutive streamed chunks. With speculative decoding one chunk can hold several tokens, so TPOT ≠ ITL ([vLLM docs](https://docs.vllm.ai/en/latest/benchmarking/cli.html), checked 2026-11-24).
@@ -150,7 +150,7 @@ Caveat for A2: installing vLLM pulls PyTorch and CUDA wheels. The client can run
 |---|---|---|---|---|
 | D1. vLLM + llama.cpp only (earlier decision) | Lowest | Both yes | Throughput standard + portable C/C++ peer (same language, same CPU/GPU portability goal) | Good base, but leaves the prefix-cache/scheduling reference out |
 | D2. All four, routinely (brief) | High: TRT-LLM needs Ampere+, Linux, engine/model build per config | TRT-LLM no | Full picture | Over-scoped for routine runs |
-| D3. **vLLM + llama.cpp (must), SGLang (should, routine from the prefix-cache milestone), TensorRT-LLM (could, one-off "ceiling" run on L4/A10)** | Low–medium | 3 of 4 | Same as D2 for the portfolio, at a fraction of the cost | **Recommended** |
+| D3. **vLLM + llama.cpp (must), SGLang (should, routine from the prefix-cache milestone), TensorRT-LLM (could, one-off "ceiling" run on L4/A10)** | Low–medium | 3 of 4 | Same as D2 for credibility, at a fraction of the cost | **Recommended** |
 
 ## Recommendation
 
@@ -178,7 +178,7 @@ Caveat for A2: installing vLLM pulls PyTorch and CUDA wheels. The client can run
 
 ### Benchmark protocol additions (to fold into [benchmarking.md](../../design-history/benchmarking.md))
 1. **One client** (pinned `vllm bench serve`) for every engine in a comparison; AIPerf as a cross-check once per milestone. Record the client version.
-2. **Client sanity check:** a built-in "fake engine" mode in tinyserve that streams tokens at a fixed rate with no model. If the client cannot measure it accurately at 100 concurrency, the client box is the bottleneck.
+2. **Client sanity check:** a built-in "fake engine" mode in ULIE that streams tokens at a fixed rate with no model. If the client cannot measure it accurately at 100 concurrency, the client box is the bottleneck.
 3. **Fixed output length** with `ignore_eos` (or the equivalent) for synthetic runs; real-length runs on ShareGPT-style data separately.
 4. **Same tokenizer and chat template** for counting tokens; report the server `usage` counts too.
 5. **Cache settings declared:** prefix caching off for the main comparison, on for the shared-prefix workload; caches flushed between runs (`vllm bench sweep serve` or SGLang `--flush-cache`).
@@ -194,7 +194,7 @@ Caveat for A2: installing vLLM pulls PyTorch and CUDA wheels. The client can run
 | Component | Approach | Choice | Why |
 |---|---|---|---|
 | Serving load generator | **Reuse** | `vllm bench serve` (pinned), AIPerf as cross-check, GuideLLM optional for sweeps | Mature, Apache-2.0, all OpenAI-compatible; numbers comparable with the community |
-| Engine-internal micro-benchmark | **Build** (modelled on `llama-bench`) | `tinyserve-bench`: pp/tg tokens/s, repetitions, JSON/CSV out | Needs internal hooks; small; high learning value |
+| Engine-internal micro-benchmark | **Build** (modelled on `llama-bench`) | `ulie-bench`: pp/tg tokens/s, repetitions, JSON/CSV out | Needs internal hooks; small; high learning value |
 | Kernel test harness | **Build** (modelled on `test-backend-ops`) | GPU kernel vs CPU twin over a shape grid, error thresholds | Core of the "own kernels" learning goal (R2) |
 | HF reference fixtures | **Build** a script, **reuse** HF `transformers`/`tokenizers` as the oracle | `tools/make_reference.py` | Oracle must be the reference implementation |
 | Logprob comparison | **Reuse the idea** (vLLM `check_logprobs_close`), re-implement in C++/Python test code | — | Proven tolerance scheme |
@@ -235,7 +235,7 @@ Caveat for A2: installing vLLM pulls PyTorch and CUDA wheels. The client can run
 - The repo is private today. Make it public before heavy CI (free unlimited CPU runners), or stay within the private minute allowance?
 - Monthly GPU budget for testing/benchmarking (this note assumes ≤ $10)?
 - Which SLO to use for goodput on a T4 (proposal: TTFT ≤ 2 s, TPOT ≤ 100 ms)?
-- Is a one-off TensorRT-LLM run worth ~$3 and a day of setup for the portfolio?
+- Is a one-off TensorRT-LLM run worth ~$3 and a day of setup for the results?
 - Which small models are the fixed benchmark set (must be FP16-safe on T4 and have an official GGUF or convert cleanly)?
 
 ## Unverified items (to re-check)

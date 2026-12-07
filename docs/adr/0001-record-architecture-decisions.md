@@ -13,7 +13,7 @@
   and the way we will check the choice.
 - Phase 0 research settled R1-R13 ([../research/README.md](../research/README.md)). The
   reasoning is spread over 20 notes. Without a summary per decision, it gets lost.
-- One developer works on this. A reviewer or interviewer should be able to read one page per
+- One developer works on this. A reviewer or contributor should be able to read one page per
   decision.
 
 ## Decision drivers

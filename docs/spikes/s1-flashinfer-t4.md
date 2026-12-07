@@ -122,7 +122,7 @@ still catches a wrong page, head, mask or group mapping, which give errors near 
 ### 7.1 Local, no GPU (P1)
 
 ```bash
-cd ~/tinyserve/spikes/s1-flashinfer-t4
+cd ~/ulie/spikes/s1-flashinfer-t4
 ./fetch_flashinfer.sh                              # pinned clone, about 1.2 GB
 ./compile_in_docker.sh nvidia/cuda:12.9.1-devel-ubuntu22.04
 # optional, also CUDA 13:
@@ -133,7 +133,7 @@ If the image pull fails or Docker is not there, use the pip-wheel toolchain inst
 about 300 MB, cached in `~/.cache/ulie-s1-toolchain`). This is what was run on 2026-11-27:
 
 ```bash
-cd ~/tinyserve/spikes/s1-flashinfer-t4
+cd ~/ulie/spikes/s1-flashinfer-t4
 ./compile_with_wheels.sh                     # sm_75
 ARCHS="75 80 89" ./compile_with_wheels.sh    # more archs
 ```
@@ -144,7 +144,7 @@ The repo is private, so upload the spike folder as a private Kaggle dataset (wit
 `third_party/`, which the notebook fetches itself).
 
 1. On the laptop:
-   `cd ~/tinyserve/spikes && zip -r s1.zip s1-flashinfer-t4 -x 's1-flashinfer-t4/third_party/*' -x 's1-flashinfer-t4/build/*'`
+   `cd ~/ulie/spikes && zip -r s1.zip s1-flashinfer-t4 -x 's1-flashinfer-t4/third_party/*' -x 's1-flashinfer-t4/build/*'`
 2. Kaggle → Datasets → New dataset → upload `s1.zip`, name it `ulie-s1`, private.
 3. New notebook. Settings: Accelerator **GPU T4 x2** (not P100), **Internet on**. Add data → `ulie-s1`.
 4. Cells:

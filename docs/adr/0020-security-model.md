@@ -45,7 +45,7 @@
 10. **Supply chain:** C++ deps pinned by hash (FetchContent `URL_HASH`, D21, [ADR-0018](0018-build-and-dependencies.md)); GitHub Actions pinned by commit SHA; OSV-Scanner; SBOM from a hand-kept list + Syft over images; GitHub artifact attestations on releases.
 
 ## Consequences
-- **Good:** the most common real attacks (hostile files, single-request DoS, open admin routes, tag rewrites) are covered with free tools. Fuzzing is a visible portfolio signal.
+- **Good:** the most common real attacks (hostile files, single-request DoS, open admin routes, tag rewrites) are covered with free tools. Fuzzing is a visible quality signal.
 - **Bad:** no old pickle checkpoints; limits can reject legitimate large requests until tuned; a Rust and C++ dependency list to keep current.
 - **Risks:** a parser bug escapes fuzzing (mitigation: sanitizer builds in CI, child-process validation as a later option). cpp-httplib has its own CVE history and is blocking thread-per-connection (mitigation: pin and update it; slow-client timeouts; proxy for untrusted clients).
 

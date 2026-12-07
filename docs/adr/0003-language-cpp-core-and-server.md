@@ -24,7 +24,7 @@
 - One artefact: unzip and run, no admin, works offline and on Windows.
 - Small images (vLLM-class Python images are 7-15 GB).
 - Effort for one developer.
-- Learning value and portfolio story.
+- Learning value and engineering depth.
 - Keep the choice reversible.
 
 ## Options considered

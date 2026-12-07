@@ -146,7 +146,7 @@ Why GGUF matters for this project's goals:
   7B-class models on CPUs.
 - R13 (benchmark against llama.cpp): running the **same GGUF file** in both engines is the fairest
   CPU comparison.
-- Portfolio: "loads the files people actually download" is visible value.
+- Usefulness: "loads the files people actually download" is visible value.
 
 ### F5. PyTorch pickle checkpoints
 - `torch.load` now defaults to `weights_only=True`, which limits unpickling to tensors and basic

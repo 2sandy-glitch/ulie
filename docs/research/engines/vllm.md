@@ -187,7 +187,7 @@ For each decision, the options this teardown supports. Effort is for one develop
 |---|---|---|---|---|
 | A. Reuse everything (FlashAttention/FlashInfer + cuBLAS) | Low-medium (C++ integration of FlashInfer/FA without PyTorch is work; FlashInfer C++ header API availability **unverified**) | Best on Ampere+ | **No**: FA2 needs CC ≥ 8.0, FlashInfer native 8.x–9.x ([S11](https://docs.vllm.ai/en/latest/design/attention_backends.html)) | Low |
 | B. Own everything incl. GEMM | Very high | Poor GEMM for months | Yes | Highest, but GEMM is a project of its own |
-| C. Vendor GEMM (cuBLAS/hipBLAS, D7) + own LLM-specific kernels (attention, norms, RoPE, KV write, sampling) + slot for reused attention later | Medium | Good on T4; behind FA/FlashInfer on newer GPUs until optimised | Yes | High, and what interviews ask about |
+| C. Vendor GEMM (cuBLAS/hipBLAS, D7) + own LLM-specific kernels (attention, norms, RoPE, KV write, sampling) + slot for reused attention later | Medium | Good on T4; behind FA/FlashInfer on newer GPUs until optimised | Yes | High, and the core technique of modern engines |
 
 vLLM itself is option C+A: it reuses attention and GEMM but still writes its own norms, RoPE, KV-cache, sampler and all-reduce kernels in `csrc/` ([S2](https://github.com/vllm-project/vllm/tree/main/csrc)).
 

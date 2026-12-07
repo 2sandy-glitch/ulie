@@ -143,7 +143,7 @@ Source for the evidence row: [PagedAttention paper, §4.5 and §7.3](https://arx
 ### F7. Priority, fairness and starvation
 - **FCFS + preempt-latest is starvation-free** for a single class: the oldest request is never the victim, so it always makes progress (vLLM paper §4.5).
 - **Priority classes add starvation risk.** A steady stream of high-priority work can starve low priority forever. vLLM's docs describe no aging; SGLang uses a minimum priority gap (default 10) before preempting (F3, F4). A small "aging" rule (raise priority with waiting time) or a max-wait bound fixes this; it is cheap to add.
-- **Per-client fairness:** the Virtual Token Counter (VTC) counts served input+output tokens per client and serves the client with the least service, with a proven 2× bound on the service gap between two backlogged clients. It works on top of continuous batching. Source: [Sheng et al., OSDI 2024](https://www.usenix.org/conference/osdi24/presentation/sheng) (checked 2026-11-24). It is a small, well-defined algorithm: a good later portfolio feature, not a v1 need.
+- **Per-client fairness:** the Virtual Token Counter (VTC) counts served input+output tokens per client and serves the client with the least service, with a proven 2× bound on the service gap between two backlogged clients. It works on top of continuous batching. Source: [Sheng et al., OSDI 2024](https://www.usenix.org/conference/osdi24/presentation/sheng) (checked 2026-11-24). It is a small, well-defined algorithm: a good later feature, not a v1 need.
 - **Output length is unknown in advance**, so shortest-job-first is only possible with predictions (e.g. FastServe, https://arxiv.org/abs/2305.05920, not re-checked). Not worth it for v1.
 
 ### F8. Backpressure, limits and cancellation
@@ -182,7 +182,7 @@ Source for the evidence row: [PagedAttention paper, §4.5 and §7.3](https://arx
 ### Option B: Slot-based scheduler (llama.cpp style)
 - Fixed N slots; each slot is one request; batch = all active slots; prompts processed in micro-batches.
 - Effort: low. Performance: fine for few users and CPU. Portability: excellent.
-- Learning value: medium. Weak on long-prompt interference, preemption and memory-aware admission. Does not show the techniques employers ask about (token budgets, chunked prefill, paged KV preemption).
+- Learning value: medium. Weak on long-prompt interference, preemption and memory-aware admission. Does not show the core techniques of modern engines (token budgets, chunked prefill, paged KV preemption).
 
 ### Option C: Phase-separated scheduler (vLLM V0 / SGLang style)
 - Separate prefill and decode batches; prefill-first or decode-first rule; chunked prefill as an extra mode.
@@ -218,7 +218,7 @@ Why:
 Concrete design rules:
 - **Interface:** `add_request`, `abort_request(id)` (safe at any time), `schedule() -> StepPlan {id: num_tokens, block tables, preempted, finished}`, `update(step_result)`. The model runner never decides who runs.
 - **KV manager boundary:** the scheduler only calls `can_allocate / allocate_slots(req, n) / free(req) / prefix_hit(req)`; it never touches block internals. Keep an `export/import blocks` hook for future offload and disaggregation.
-- **Policy plug-in:** a small `Policy` interface (waiting-queue order + victim choice). Ship FCFS; priority with aging later; VTC fairness as an optional portfolio item.
+- **Policy plug-in:** a small `Policy` interface (waiting-queue order + victim choice). Ship FCFS; priority with aging later; VTC fairness as an optional extra.
 - **Preemption:** recompute, all-or-nothing, victim = latest admitted (FCFS) or lowest priority. No swap in v1. Offer a "no-evict" admission mode, and make it the default on the CPU backend (F6 caveat).
 - **Order:** decode-first with a token budget (vLLM rule) plus a long-prefill cap. Make prefill-first a config switch only if measurements justify it.
 - **Backpressure:** bounded waiting queue by count **and** pending tokens; 503 + `Retry-After` when full; per-request max queue time and max total time; 429 kept for per-client rate limits.
@@ -260,7 +260,7 @@ Requirements (mapped to the draft [functional requirements](../../prd/functional
 | FR-D7 speculative decoding | Keep as Later; add a Must design requirement: "scheduler supports >1 token per decode step and rollback" | F10 |
 | New: FR-S10 | Scheduler `Policy` and KV-manager interfaces documented and unit-tested (ties to NFR-Q7) | Extensibility goal |
 | New: FR-S11 | Fake model runner + trace replay for CPU-only scheduler tests in CI | Constraints; F4 simulator precedent |
-| New: FR-S12 (Could) | Per-client fair scheduling (VTC) | F7; portfolio value |
+| New: FR-S12 (Could) | Per-client fair scheduling (VTC) | F7; learning value |
 | Scope table | Disaggregation stays Won't for v1; async scheduling becomes Later (measured) | F9, F11 |
 
 Metrics to add or confirm (PRD observability): preemptions per request, scheduled tokens per step (budget use), prefill vs decode tokens per step, queue time, rejected-by-reason (queue full / timeout / too long).
@@ -276,5 +276,5 @@ Risks:
 Open questions for the owner:
 1. Full queue: 503 (recommended) or 429 as in the draft PRD?
 2. Is priority scheduling wanted in v1 (it is cheap), or kept as Could?
-3. Is per-client fairness (VTC) interesting as a portfolio feature after v1?
+3. Is per-client fairness (VTC) interesting as a feature after v1?
 4. Should chunked prefill move from v0.14 to v0.7, since it comes almost free with the token budget?

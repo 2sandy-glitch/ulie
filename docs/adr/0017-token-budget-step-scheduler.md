@@ -15,7 +15,7 @@
 - vLLM EngineCore and the SGLang scheduler both own all scheduler and KV state on one thread.
 
 ## Decision drivers
-- Best-known design, and what interviewers ask about.
+- Best-known design, and the core technique of modern engines.
 - Pure CPU logic: testable without a GPU, on the owner's laptop.
 - Extensibility: speculative decoding and priority must fit without a rewrite (goal 6).
 - Reliability: no lock bugs; cancellation safe at any point.

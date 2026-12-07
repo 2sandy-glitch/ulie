@@ -73,7 +73,7 @@ Short version; the full per-layer tables are in [recommended-stack.md](recommend
 | cpp-httplib, nlohmann::json, CLI11 | `EngineChannel` (in-process / IPC) | Memory-bound kernels, paged decode attention, GGUF dequant, int8 KV |
 | NCCL / RCCL (later) | `Communicator`, `StepPlan` + `Executor` | OpenAI API layer, SSE, auth, limits |
 | vllm bench serve, AIPerf, lm-eval | `GrammarBackend`, `ToolParser`, scheduler `Policy` | Metrics registry, device report, watchdog, supervisor |
-| Prometheus, Grafana, exporters, Nsight/rocprof | `TS_RANGE` profiler markers | Kernel test harness, tinyserve-bench, fault injection |
+| Prometheus, Grafana, exporters, Nsight/rocprof | `TS_RANGE` profiler markers | Kernel test harness, ulie-bench, fault injection |
 
 ## 5. Hardware and cost plan
 Prices per GPU-hour, on demand, checked 2026-11-24. RunPod from its
@@ -119,7 +119,7 @@ FlashInfer fast paths, FP8, AMD); stop pods when idle; commit results so runs ar
 | 4 | **Silent wrong output** (RoPE layout, GGUF layout, prefix-cache ref counts, FP16 overflow on T4) | Fluent garbage that tests miss | HF logprob-closeness tests per model; cache on/off A/B; kernel-vs-CPU-twin grids; ggml as oracle for GGUF; FP16-safe model list for T4 |
 | 5 | **HIP portability rots** without regular AMD runs | AMD milestone becomes a rewrite | Compile-only ROCm CI job from phase 1-2; one vendor header; MI300X run at each milestone. MI300X is wave64, so RDNA (wave32) stays untested |
 | 6 | Security bugs in own C++ parsers (llama.cpp's GGUF parser had several CVEs) | Crash or RCE from a model file | Fuzzing + sanitizers from v0.1; strict caps; optional child-process validation |
-| 7 | Our engine looks slow next to vLLM / llama.cpp | Weak portfolio numbers | Make the story concurrency, memory efficiency and honest roofline percentages; publish own-vs-library kernels; tuned competitor flags |
+| 7 | Our engine looks slow next to vLLM / llama.cpp | Weak benchmark numbers | Make the story concurrency, memory efficiency and honest roofline percentages; publish own-vs-library kernels; tuned competitor flags |
 | 8 | Fast-moving upstreams (vLLM release every ~2 weeks, TensorRT-LLM 1.3 removed its C++ runtime, ROCm renumbered 7.x → 10.x) | Facts and comparisons go stale | Pin every version; record versions in benchmark results; re-check before the PRD freeze |
 | 9 | Rust toolchain in a C++ build (tokenizers shim) | Windows/cross builds harder | tokenizers-cpp fallback; llama.cpp `llama_vocab` (C++) as GGUF fallback |
 | 10 | Model licences trap (Qwen2.5-3B and Mistral research licences; Llama gated) | Can't publish results | Apache/MIT models only in CI and public benchmarks; licence recorded per result |
@@ -146,7 +146,7 @@ scope, not as commitments. Total for phases 1-4: roughly **30-50 person-weeks**.
 | Tokenizer shim (HF tokenizers) | Token ids identical to HF on the test corpus |
 | CPU forward pass + sampling + stop handling | Greedy output matches HF; logprobs within tolerance |
 | CUDA backend: device report, allocator, own kernels + cuBLAS, HIP compile-only job | Qwen3-0.6B FP16 on T4 matches HF; HIP build compiles in CI |
-| Kernel test harness + tinyserve-bench | Every GPU kernel passes its CPU twin grid; tok/s recorded |
+| Kernel test harness + ulie-bench | Every GPU kernel passes its CPU twin grid; tok/s recorded |
 
 ### Phase 2: performance engine (≈ 10-16 weeks)
 | Step | Done when |

@@ -93,7 +93,7 @@ Other data types scale linearly: int8 or FP8 = × 0.5 (plus a few % for scales),
 Take-aways:
 - Qwen2.5-1.5B is the right first GPU model: it leaves most of a T4 for KV, so batching and paging effects are visible.
 - 7B/8B models in fp16 need an L4 or bigger. On a T4 they need weight quantization (domain 7) first.
-- Llama-3.1-8B has 2.3× the KV per token of Qwen2.5-7B (8 KV heads and 32 layers vs 4 and 28). With the same memory it serves less than half the tokens. Good material for a portfolio write-up.
+- Llama-3.1-8B has 2.3× the KV per token of Qwen2.5-7B (8 KV heads and 32 layers vs 4 and 28). With the same memory it serves less than half the tokens. Good material for a write-up.
 - On the owner's laptop (14 GB RAM, CPU only): Qwen2.5-1.5B fp16 = 2.9 GiB weights + 0.88 GiB for a full 32K context. Comfortable for CPU tests.
 
 ### F2. Why paging: fragmentation numbers
@@ -233,7 +233,7 @@ Facts that matter for R2:
 - **FlashAttention** 2.8.3.post2 (Oct 2026, BSD-3): Ampere/Ada/Hopper only; T4 not supported by the main repo ([GitHub](https://github.com/Dao-AILab/flash-attention), [PyPI](https://pypi.org/project/flash-attn/), checked 2026-11-24). Its paged API needs 256-token pages, which clashes with fine-grained prefix caching.
 - On a **T4**, vLLM itself falls back to Triton- or Flex-attention backends ([vLLM attention backends](https://docs.vllm.ai/en/latest/design/attention_backends/)). Triton is a Python JIT, which the C++ core (D6) rules out at run time.
 - A first paged-decode kernel is a few hundred lines of CUDA. Decode attention is memory-bound (one query per sequence), so a simple kernel that reads KV with coalesced loads can reach a decent share of memory bandwidth. Prefill attention is compute-bound and needs tensor cores, tiling and online softmax: far harder to make competitive (FlashAttention took several papers). These are general engineering facts, not measured here.
-- Interview value: hiring for inference roles asks about PagedAttention, block tables, prefix caching and KV quantization constantly. The manager logic is where these questions live; the kernel shows CUDA depth.
+- Learning value: PagedAttention, block tables, prefix caching and KV quantization are the core techniques of modern engines. The manager logic is where they live; the kernel shows CUDA depth.
 
 ## Options
 
@@ -269,8 +269,8 @@ Facts that matter for R2:
 
 ## Recommendation
 
-1. **Build the KV cache manager ourselves (M3 + P1).** Paged block pool allocated once at start-up; append-only block tables; ref counts; LRU free queue that doubles as the prefix-cache eviction list; chained block hashes with LoRA/cache-salt extra keys and a token compare on hit. Copy FlashInfer's CSR page-table format (`indptr / indices / last_page_len`, int32) so our own kernels and FlashInfer can read the same tables. Confidence: **high**. This is pure C++ host logic, the heart of the brief's "dedicated KV cache manager", and the best interview material.
-2. **Block size: configurable, default 16 to start, then measure 16 / 32 / 64.** 16 suits fine-grained prefix caching and short prompts; vLLM's move to 64 says big blocks win for kernel speed on modern GPUs. Make it a benchmark result in the portfolio write-up, not a guess. Confidence: medium.
+1. **Build the KV cache manager ourselves (M3 + P1).** Paged block pool allocated once at start-up; append-only block tables; ref counts; LRU free queue that doubles as the prefix-cache eviction list; chained block hashes with LoRA/cache-salt extra keys and a token compare on hit. Copy FlashInfer's CSR page-table format (`indptr / indices / last_page_len`, int32) so our own kernels and FlashInfer can read the same tables. Confidence: **high**. This is pure C++ host logic, the heart of the brief's "dedicated KV cache manager", and the best learning material.
+2. **Block size: configurable, default 16 to start, then measure 16 / 32 / 64.** 16 suits fine-grained prefix caching and short prompts; vLLM's move to 64 says big blocks win for kernel speed on modern GPUs. Make it a benchmark result in the milestone write-up, not a guess. Confidence: medium.
 3. **Radix tree later (P2), only if** the benchmark shows hash-based reuse leaves hits on the table, or when cache-aware scheduling is added. Confidence: medium.
 4. **Preemption by recompute first; CPU offload later.** Recompute needs no extra memory tier and becomes cheap with prefix caching. Add host-memory offload (pinned buffer, async copies) after v1, because a T4's small pool is exactly where it helps. Confidence: high.
 5. **KV quantization: int8 per-token-head first (Q1), FP8 second (Q2) on an L4, KIVI-style 2-bit as a stretch (Q3).** Change the draft FR-K4 from "KIVI per-channel keys" to per-token-head for 8-bit. Confidence: medium-high.

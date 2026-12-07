@@ -21,7 +21,7 @@ unless marked otherwise.
 - **Build the parts that make an engine an engine:** KV cache manager, scheduler, model registry,
   safetensors and GGUF readers, the small memory-bound GPU kernels, a paged decode-attention
   kernel, the OpenAI-compatible API layer, metrics and reliability logic. These are also where the
-  learning and the portfolio story are.
+  learning and the main story are.
 - **Abstract where hardware or libraries differ:** every kernel sits behind one registry with a CPU
   version, an own-GPU version and (where it exists) a library version, chosen by device
   capability at load time. Fast attention from FlashInfer plugs in here, if a short test shows it
@@ -150,7 +150,7 @@ Notes on attention libraries (checked 2026-11-24, details in the linked notes):
 | Backend | Plan | Approach | Why | Confidence | Source note |
 |---|---|---|---|---|---|
 | Backend interface | Two layers modelled on ggml-backend and ONNX Runtime's plugin EP: Device / Buffer / Stream / Event + the ops registry; `supports(op, dtype)`, `memory_stats()`, `api_version` | abstract | The brief's single `execute()` class is too coarse for a kernel-level engine | medium | [hardware-and-accelerators](domains/hardware-and-accelerators.md), [llama-cpp](engines/llama-cpp.md), [onnx-runtime](engines/onnx-runtime.md) |
-| Device detection + `tinyserve info` | Wrapper over CUDA runtime + NVML, HIP + amd-smi, CPUID/HWCAP; checks driver vs runtime, arch vs compiled code, ISA, memory before model load | build | The brief requires clear failure on unsupported setups | high | [hardware-and-accelerators](domains/hardware-and-accelerators.md), [deployment-and-environments](domains/deployment-and-environments.md) |
+| Device detection + `ulie info` | Wrapper over CUDA runtime + NVML, HIP + amd-smi, CPUID/HWCAP; checks driver vs runtime, arch vs compiled code, ISA, memory before model load | build | The brief requires clear failure on unsupported setups | high | [hardware-and-accelerators](domains/hardware-and-accelerators.md), [deployment-and-environments](domains/deployment-and-environments.md) |
 | Fallback policy | Explicit device selection; refuse on missing device or unsupported dtype (e.g. BF16 on T4) unless `--allow-fallback`; effective backend/dtype logged and in metrics | build | Brief: never change precision silently. ONNX Runtime falls back to CPU silently by default; we deliberately differ | high | [hardware-and-accelerators](domains/hardware-and-accelerators.md), [onnx-runtime](engines/onnx-runtime.md), [reliability](domains/reliability.md) |
 | NVIDIA | CUDA C++, sm_75 (T4) to sm_90 + PTX; CUDA 13.x build (driver ≥ 580) **and** a CUDA 12.x build if Kaggle's driver is older | build | T4 is free; CUDA 13 dropped Maxwell/Pascal/Volta but keeps Turing ([CUDA release notes](https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html), checked 2026-11-24) | high | [hardware-and-accelerators](domains/hardware-and-accelerators.md), [deployment-and-environments](domains/deployment-and-environments.md) |
 | AMD GPU | Same CUDA sources compiled with HIP through one vendor header (llama.cpp pattern); no inline PTX in shared kernels; warp size from the capability struct; compile-only ROCm job in CI early; MI300X (gfx942) runs at milestones | abstract | Only realistic AMD rental is MI300X at $2.39/GPU-hr on RunPod Secure ([RunPod MI300X](https://www.runpod.io/gpu-models/mi300x), checked 2026-11-24). Latest ROCm is 10.2.0 ([release notes](https://rocm.docs.amd.com/en/docs-10.2.0/about/release-notes.html), checked 2026-11-24) | high | [hardware-and-accelerators](domains/hardware-and-accelerators.md), [llama-cpp](engines/llama-cpp.md) |
@@ -178,7 +178,7 @@ Notes on attention libraries (checked 2026-11-24, details in the linked notes):
 | v1 seams | `ParallelConfig`, `Communicator` (with `NullCommunicator`), per-weight sharding rules + `load(rank, world)`, layers sized from local head counts, KV sized from local heads, `StepPlan` + `Executor`, typed fatal/recoverable errors | abstract | Hardest things to retrofit | high | [distributed-inference](domains/distributed-inference.md) |
 | CPU TP test | TP=2 with a thread communicator must match TP=1 | build | Tests sharding without a GPU | high | [distributed-inference](domains/distributed-inference.md) |
 | Collectives | NCCL (NVIDIA), RCCL (AMD, same API); oneCCL if Intel ever lands | reuse | Brief: never build comms | high | [distributed-inference](domains/distributed-inference.md) |
-| Tensor parallelism | Megatron-style layers; first TP=2 on Kaggle 2× T4 (7B), then TP=4 rented | defer (post-v1) | Free to test; strong interview story | high | [distributed-inference](domains/distributed-inference.md) |
+| Tensor parallelism | Megatron-style layers; first TP=2 on Kaggle 2× T4 (7B), then TP=4 rented | defer (post-v1) | Free to test; strong learning value | high | [distributed-inference](domains/distributed-inference.md) |
 | PP, EP, CP, multi-node, Ray | Not planned for v1 | defer / skip | Need hardware outside budget | high | [distributed-inference](domains/distributed-inference.md) |
 
 ### 10. Observability
@@ -225,7 +225,7 @@ Notes on attention libraries (checked 2026-11-24, details in the linked notes):
 | Item | Plan | Approach | Why | Confidence | Source note |
 |---|---|---|---|---|---|
 | Load generator | `vllm bench serve` (pinned) as the single client for all engines; AIPerf as cross-check; GenAI-Perf not used (being phased out) | reuse | Same client = same metric definitions | high | [testing-and-benchmarking](domains/testing-and-benchmarking.md) |
-| Engine micro-bench | Own `tinyserve-bench` modelled on llama-bench | build | Needs hooks inside the engine | high | [testing-and-benchmarking](domains/testing-and-benchmarking.md) |
+| Engine micro-bench | Own `ulie-bench` modelled on llama-bench | build | Needs hooks inside the engine | high | [testing-and-benchmarking](domains/testing-and-benchmarking.md) |
 | Kernel tests | Each GPU kernel vs its CPU twin over a shape grid (llama.cpp test-backend-ops style) | build | Central to the own-kernels goal | high | [testing-and-benchmarking](domains/testing-and-benchmarking.md) |
 | Model correctness | Top-k logprob closeness vs HF (vLLM method) + 99% greedy-match target at batch 1; tolerance rules across batches | reuse | Proven tolerance scheme | high | [testing-and-benchmarking](domains/testing-and-benchmarking.md) |
 | Other tests | Statistical sampler tests, stop strings across token boundaries, fake-engine mode, cold-start breakdown, fault injection, soak/leak checks | build | Engine-specific | high | [testing-and-benchmarking](domains/testing-and-benchmarking.md), [reliability](domains/reliability.md) |
@@ -234,14 +234,14 @@ Notes on attention libraries (checked 2026-11-24, details in the linked notes):
 
 ## What we build ourselves and why
 The brief says: don't build kernels, tokenizers or comms from scratch without a compelling
-reason. The owner's goal is a portfolio that proves inference-engineering depth. Both are fair.
+reason. The owner's goal is an engine that proves inference-engineering depth. Both are fair.
 The evidence lets us satisfy both, mostly, by splitting along one line: **reuse what is
 compute-bound, huge or security-critical text processing; build what is serving-specific,
 memory-bound or small.**
 
 | We build | Why it is worth it | Honest cost |
 |---|---|---|
-| KV cache manager, scheduler, prefix cache, admission control | No reusable library exists outside full engines. This is what interviewers ask about. Pure CPU logic, testable on the laptop | Moderate. Bugs here give silently wrong output, so cache on/off A/B tests are required |
+| KV cache manager, scheduler, prefix cache, admission control | No reusable library exists outside full engines. This is the core technique of modern engines. Pure CPU logic, testable on the laptop | Moderate. Bugs here give silently wrong output, so cache on/off A/B tests are required |
 | Memory-bound kernels (norm, RoPE, activation, KV write, sampling) | Arithmetic intensity below 1, so the target is a clear bandwidth roofline. Small, measurable, great for learning CUDA | Small |
 | Paged decode attention | Memory-bound; the biggest decode cost at high batch and long context. Needed on AMD and as a reference for FlashInfer | Medium. May stay slower than FlashInfer on NVIDIA; that is fine and reported |
 | Own prefill attention (FlashAttention-style) | Learning milestone only | High effort; will very likely trail the libraries. Shipped as an option, not the default |

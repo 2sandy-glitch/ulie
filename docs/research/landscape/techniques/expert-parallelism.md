@@ -4,7 +4,7 @@
 |---|---|
 | Topic | Expert parallelism: all-to-all dispatch/combine, DeepEP, load balancing, EPLB, wide-EP |
 | Written | 2026-11-25 |
-| For | ULIE (repo `tinyserve`), owner learning inference engineering |
+| For | ULIE (repo `ulie`), owner learning inference engineering |
 | Related ULIE docs | [decisions.md](../../../decisions.md) D14, D12, D20; [architecture.md](../../../design-history/architecture.md) (MoE expert compute, `ParallelConfig`, `Communicator`, AR-10); [recommended-stack.md](../../recommended-stack.md); [distributed-inference](../../domains/distributed-inference.md); [model-architectures](../../domains/model-architectures.md) |
 | Verdict for ULIE | Support MoE on one GPU first (v1 Should). EP is a **post-v1 learning milestone** (Phase 5), tested on CPU threads and Kaggle 2x T4. No DeepEP: it needs Hopper + NVLink + RDMA. |
 

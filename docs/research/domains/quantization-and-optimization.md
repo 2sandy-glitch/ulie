@@ -187,14 +187,14 @@ Licence summary: every reusable open kernel library found is permissive (BSD-3, 
 | Perplexity on Wikitext-2 | Overall degradation | Minutes on GPU |
 | KL divergence vs FP16 logits + "same top token" % (llama.cpp method) | Subtle shifts perplexity hides; best single number for "is this quant OK" | Needs a stored FP16 logit file (11 GiB Llama 2, 37 GiB Llama 3 on full Wikitext-2), so use a slice |
 | Small task set (e.g. a few hundred items of MMLU / GSM8K via lm-evaluation-harness) | Task-level harm, reasoning loss | Tens of minutes; harness licence not checked |
-| Compare against the same checkpoint in vLLM / llama.cpp | Our loader or kernels vs a mature engine | Low, and great for the portfolio |
+| Compare against the same checkpoint in vLLM / llama.cpp | Our loader or kernels vs a mature engine | Low, and great for honest numbers |
 
 Calibration data: GPTQ/AWQ/SmoothQuant/imatrix all use a few hundred samples of generic text (C4, Wikitext, or a chat mix). The engine only needs this if it quantizes itself; reading pre-quantized checkpoints needs no calibration.
 
 ## Options
 
 ### R2: GPU kernels: own vs reuse
-| Option | Effort | Performance | Portability | Learning / portfolio value |
+| Option | Effort | Performance | Portability | Learning value |
 |---|---|---|---|---|
 | A. All own kernels (D7 as written: own attention, norms, RoPE, sampling, KV) | High; months per competitive kernel | Below FA2/FlashInfer for a long time (they reach 50-75% of peak with years of work) | Own HIP port possible, but you test each GPU yourself | Highest learning; risk of slow engine and unfinished features |
 | B. Reuse everything (FlashInfer/FA, Marlin, vendor BLAS, ggml for CPU) | Low-medium; integration and build pain | Near state of the art | Bound to each library's hardware list (FA2 not on T4; FlashInfer NVIDIA only) | Weak: "glue around libraries" is less impressive for an inference-engineering job |
@@ -220,7 +220,7 @@ Calibration data: GPTQ/AWQ/SmoothQuant/imatrix all use a few hundred samples of 
 
 ### R2: hybrid (option C). Confidence: medium-high
 - **Reuse for the fast path:** cuBLAS(Lt)/hipBLASLt for GEMM (keeps D7's GEMM choice). FlashInfer as the main NVIDIA attention library (it is the only top library that runs from T4 to Blackwell, Apache-2.0, built for paged KV and serving). FlashAttention/CK or AITER for AMD when that backend arrives. Marlin-style kernels for INT4 GPTQ/AWQ.
-- **Build your own, on purpose:** a reference set that must exist anyway for correctness and fallbacks: RMSNorm(+residual), RoPE, SiLU-mul, sampling (top-k/top-p), a paged decode-attention kernel, Q8_0/Q4_K dequant(+GEMV), and FP8/INT8 KV write/read. These are small, teach the hardware, and give the "own vs FlashInfer" benchmark that makes the portfolio honest.
+- **Build your own, on purpose:** a reference set that must exist anyway for correctness and fallbacks: RMSNorm(+residual), RoPE, SiLU-mul, sampling (top-k/top-p), a paged decode-attention kernel, Q8_0/Q4_K dequant(+GEMV), and FP8/INT8 KV write/read. These are small, teach the hardware, and give the "own vs FlashInfer" benchmark that keeps the results honest.
 - **One kernel interface (ops registry):** each backend declares supported ops x dtypes x arch; the engine picks the best available and falls back (library → own CUDA → CPU). This is what makes goals (1) and (6) real.
 - **Why not A:** FA3 reaches 75% of H100 peak with Hopper-specific tricks; FlashInfer and Marlin carry years of tuning. One learning developer would spend the whole budget on attention and still lose. **Why not B:** pure glue undersells the learning goal and leaves T4 and AMD gaps unhandled.
 - **Condition:** this assumes FlashInfer (or another attention library) can be called from the C++ core. FlashInfer's Python-first JIT packaging may conflict with D6 ("no Python at run time"). If it cannot be used from C++ cleanly, fall back to vLLM's or FA's compiled CUDA sources, or keep own attention longer. Verify this in the R1 work (domain 1 / vLLM teardown) before the PRD is final.
@@ -270,7 +270,7 @@ Requirements to add or change:
 - **Architecture:** an ops/kernel registry with capability declarations and fallbacks; backends register kernels; quant methods are plug-ins (a "quant method" = weight layout + loader + kernels).
 - **FR (optimization):** CUDA graphs for decode; fused norm/RoPE/activation kernels; quantized KV cache.
 - **NFR (quality):** each claimed quant type ships with perplexity, KL divergence and top-token agreement vs FP16, on a fixed small model and dataset slice, re-run in CI on CPU for at least one GGUF type.
-- **Benchmarks:** "own kernel vs library kernel" results are a named deliverable (portfolio).
+- **Benchmarks:** "own kernel vs library kernel" results are a named deliverable.
 - **Decisions:** amend D7 per R2 above; record R2 and R7 as new decisions after owner review.
 
 Risks:

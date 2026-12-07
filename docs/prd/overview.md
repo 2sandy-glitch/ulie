@@ -15,7 +15,7 @@ once through an OpenAI-compatible HTTP API ([brief](../research/brief.md) §1, [
 
 | Fact | Value | Source |
 |---|---|---|
-| Name | ULIE; binary `ulie`. The GitHub repo is still named `tinyserve` | [D8](../decisions.md), [ADR-0002](../adr/0002-project-name-ulie.md) |
+| Name | ULIE; binary `ulie`; GitHub repo `ulie` | [D8](../decisions.md), [ADR-0002](../adr/0002-project-name-ulie.md) |
 | Language | C++20 core and C++ HTTP server in one binary. Python only in `tools/` and tests, never at run time | [D9](../decisions.md), [ADR-0003](../adr/0003-language-cpp-core-and-server.md) |
 | API | OpenAI-compatible HTTP/1.1 + JSON + Server-Sent Events. The official `openai` SDK is the client | [D16](../decisions.md), [ADR-0011](../adr/0011-openai-compatible-http-api.md) |
 | Hardware in v1.0 | x86-64 CPU and NVIDIA (T4 sm_75 to sm_90) validated; AMD MI300X validated in one run at M5 through the same HIP-compiled source (ROCm compile-only CI on every push before that) | [D12](../decisions.md), [D13](../decisions.md), [feasibility](../research/feasibility.md) §1 |
@@ -81,8 +81,8 @@ Source: [recommended stack](../research/recommended-stack.md), "How the six goal
 
 | User | What they want | Detail |
 |---|---|---|
-| Engine developer (the owner) | Learn inference engineering deeply; a portfolio centrepiece for inference-engineering roles | [section 3](users-and-use-cases.md) |
-| Reviewer (hiring managers, peers) | Read the write-ups, clone the repo, reproduce one benchmark | [section 3](users-and-use-cases.md) |
+| Engine developer (the owner) | Learn inference engineering deeply; build a complete, well-tested engine | [section 3](users-and-use-cases.md) |
+| Reviewer (engineers, peers) | Read the write-ups, clone the repo, reproduce one benchmark | [section 3](users-and-use-cases.md) |
 | Application developer | Point an existing OpenAI client at a self-hosted model | [section 3](users-and-use-cases.md) |
 | Self-hosting operator | Run a small, readable OpenAI-compatible server on one GPU or a CPU, in Docker or from an archive | [section 3](users-and-use-cases.md) |
 | Evaluator | Score models through the API with standard tools (lm-eval) | [section 3](users-and-use-cases.md) |

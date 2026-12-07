@@ -5,10 +5,10 @@
 Scope as given: [brief.md, domain 9](../brief.md). This note holds the analysis.
 
 ## Plain-English summary
-- **Speak OpenAI's language, over plain HTTP.** Almost every LLM client (the `openai` SDKs, LangChain, LiteLLM, IDE plugins) talks to `POST /v1/chat/completions` over HTTP with Server-Sent Events (SSE) for streaming. vLLM, SGLang and llama.cpp all do this. tinyserve should too, from the first server release.
+- **Speak OpenAI's language, over plain HTTP.** Almost every LLM client (the `openai` SDKs, LangChain, LiteLLM, IDE plugins) talks to `POST /v1/chat/completions` over HTTP with Server-Sent Events (SSE) for streaming. vLLM, SGLang and llama.cpp all do this. ULIE should too, from the first server release.
 - **Chat Completions first, Responses later.** OpenAI now recommends its newer Responses API for new projects, and an open, vendor-neutral version of it ("Open Responses") exists. But Chat Completions is still supported and is what open-source tools use most. Build Chat Completions well; add a *stateless* Responses subset afterwards.
 - **No gRPC, WebSocket or own Python SDK in v1 (R8).** No public client needs them. The official `openai` Python SDK already works against any compatible server by changing `base_url`. gRPC is worth it later only as an *internal* link between processes.
-- **The server language matters less than the boundary (R1).** Python API servers are a measured bottleneck at very high load (vLLM is moving its front end to Rust for that reason). At tinyserve's scale (one T4, tens of users) that will not show. The real question is effort and "one binary". Recommendation: keep the HTTP layer in C++ inside the same binary (as llama.cpp does), behind a narrow "tokens in, tokens out" engine interface, so a Python or Rust front end can be added later without a rewrite.
+- **The server language matters less than the boundary (R1).** Python API servers are a measured bottleneck at very high load (vLLM is moving its front end to Rust for that reason). At ULIE's scale (one T4, tens of users) that will not show. The real question is effort and "one binary". Recommendation: keep the HTTP layer in C++ inside the same binary (as llama.cpp does), behind a narrow "tokens in, tokens out" engine interface, so a Python or Rust front end can be added later without a rewrite.
 - **One process in v1, but built to split (R9).** Keep HTTP threads and the engine thread apart and talk only through a bounded queue and per-request streams. On a fatal engine error, fail fast and let Docker/systemd/Kubernetes restart the process. A separate supervisor process comes later. Splitting processes alone does not give recovery: vLLM splits them and still treats an engine crash as unrecoverable.
 - **Reuse grammar engines; don't write one.** For JSON-schema outputs and tool calling, use a grammar library (xgrammar or llguidance) behind a small interface. Both are mature and used by the big engines.
 - **Secure by default.** Bind to localhost, optional API keys that protect *every* endpoint except health checks (vLLM's docs show what goes wrong otherwise), a bounded queue that returns `429` with `Retry-After`, and strict request limits.
@@ -66,7 +66,7 @@ All checked 2026-11-24. Numbered so findings can cite them as [S#].
 ### F1. The OpenAI Chat Completions contract (what "compatible" means)
 Source: [S1], [S2] (checked 2026-11-24).
 
-| Area | What the spec says | Note for tinyserve |
+| Area | What the spec says | Note for ULIE |
 |---|---|---|
 | Messages | `messages[]`; user `content` is a string **or** an array of parts: `text`, `image_url` (`url` or base64 data URI, `detail`), `input_audio` (base64 `data`, `format` wav/mp3), `file` | Accept the array form from day one (many clients send it even for text). Non-text parts → clear 400 until multimodal lands |
 | Length | `max_tokens` is **deprecated** in favour of `max_completion_tokens` | Accept both; prefer the new one |
@@ -97,7 +97,7 @@ The legacy `POST /v1/completions` (raw prompt) is still served by vLLM [S8] and 
 - llama.cpp's README lists "responses" as a supported route, but I could not confirm the exact path or coverage. **Unverified** [S19].
 
 ### F3. Transports: SSE, WebSocket, gRPC
-| Transport | Who uses it for LLM serving | Evidence | Verdict for tinyserve |
+| Transport | Who uses it for LLM serving | Evidence | Verdict for ULIE |
 |---|---|---|---|
 | HTTP/1.1 + JSON + **SSE** | OpenAI Chat Completions and Responses, vLLM, SGLang, llama.cpp | [S2], [S6], [S8], [S19] | The standard. Simple text format (`data:`/`event:`/`id:`/`retry:` lines, blank line ends an event) [S31]. Works through proxies and `curl` |
 | **WebSocket** | OpenAI Responses "WebSocket mode" for long, tool-heavy agent loops: one connection to `/v1/responses`, `response.create` events, up to ~40% faster end-to-end for 20+ tool calls (vendor figure), 60-minute connection cap, up to 16 in-flight responses per connection [S4]. Open Responses added an optional WebSocket transport in its 2026-04-24 version (its page says one in-flight response at a time) [S6] | [S4], [S6] (checked 2026-11-24) | Real but niche, and only for Responses. The gain comes from *not resending context*, which needs server-side state. Defer |
@@ -129,7 +129,7 @@ What this means:
 - The Python front end becomes the bottleneck when the GPU is very fast, the model tiny and concurrency huge. The causes named are the asyncio event loop, GC and the GIL [S14].
 - The fix vLLM chose is a compiled front end. It did **not** move the engine. Tokenization, chat templates and detokenization moved with the front end [S13].
 - The same direction shows elsewhere: SGLang's router and gRPC path are Rust [S18]; TGI's router was Rust [S21]; llama.cpp is C++ end to end [S19].
-- **At tinyserve's scale the effect is small.** One T4 running a 0.5–7B model serves tens of concurrent streams, not 1024. A Python front end would add some milliseconds of TTFT, not seconds. So R1 should be decided on effort, packaging and the learning goal, not on front-end speed. (This is a reasoned estimate; I did not measure it.)
+- **At ULIE's scale the effect is small.** One T4 running a 0.5–7B model serves tens of concurrent streams, not 1024. A Python front end would add some milliseconds of TTFT, not seconds. So R1 should be decided on effort, packaging and the learning goal, not on front-end speed. (This is a reasoned estimate; I did not measure it.)
 
 ### F6. Structured outputs: grammar engines
 Versions from PyPI [S25] and crates.io [S26] (checked 2026-11-24).
@@ -175,7 +175,7 @@ Versions from [S25], [S26] (checked 2026-11-24). GitHub release tags for the C++
 | Python client | `openai` 3.58.0 (23 Nov 2026) | Apache-2.0 | — | Works with any compatible server via `base_url`; this is the "Python SDK" users expect |
 | gRPC (Python) | grpcio 1.85.3 | Apache-2.0 | — | Only if a gRPC API is added |
 
-Practical meaning of cpp-httplib's model: every open SSE stream ties up one thread. With a pool that grows to 4× its base, a 6-core box gets about 32 threads (estimate from the documented formula). That is fine for tinyserve's target of tens of streams, but it is a hard ceiling to document and to load-test. The HTTP layer should therefore sit behind a small interface so it can be swapped for an async library later.
+Practical meaning of cpp-httplib's model: every open SSE stream ties up one thread. With a pool that grows to 4× its base, a 6-core box gets about 32 threads (estimate from the documented formula). That is fine for ULIE's target of tens of streams, but it is a hard ceiling to document and to load-test. The HTTP layer should therefore sit behind a small interface so it can be swapped for an async library later.
 
 ### F10. Process model evidence (feeds R9)
 - vLLM splits the API server and the engine into separate processes over ZMQ [S12]. But `EngineDeadError` is documented as "Raised when the EngineCore dies. Unrecoverable." A separate `EngineGenerateError` is recoverable [S15].
@@ -186,7 +186,7 @@ Practical meaning of cpp-httplib's model: every open SSE stream ties up one thre
 ## Options
 
 ### Option set A: the serving layer's language and placement (R1, API slice)
-| # | Option | Effort | Performance at tinyserve scale | Portability (Win/Linux/Docker) | Learning / portfolio value | Main risk |
+| # | Option | Effort | Performance at ULIE scale | Portability (Win/Linux/Docker) | Learning value | Main risk |
 |---|---|---|---|---|---|---|
 | A1 | **C++ HTTP server in the engine binary** (cpp-httplib + nlohmann::json + a C++ Jinja subset), like llama.cpp | Medium–high: OpenAI schema, SSE, templates and tool parsers by hand | Best; no IPC, no GIL | One binary, no Python runtime; matches D6 | High: shows streaming, cancellation and backpressure end to end in one language | C++ chat templates and tool parsers are tedious; blocking HTTP lib caps streams |
 | A2 | Python FastAPI server **in-process** with the C++ engine through bindings (pybind11/nanobind) | Low for the API; medium for bindings | Fine at low concurrency; GIL contention with the engine's callbacks (NVIDIA hit GIL deadlocks in similar code [S29]) | Python packaging on every OS; breaks "one binary" | Medium: common industry pattern, less depth | GIL and the engine share a process; a Python crash kills the engine |
@@ -199,7 +199,7 @@ Practical meaning of cpp-httplib's model: every open SSE stream ties up one thre
 | B1 | HTTP/1.1 + JSON + SSE only | Low | Covers every OpenAI-compatible client | Baseline |
 | B2 | B1 + public gRPC API | Medium (proto, codegen, a second API to version and secure; no auth by default, as vLLM notes [S10]) | No client asks for it | Defer; revisit as an internal protocol when the process split happens |
 | B3 | B1 + WebSocket (Responses WebSocket mode) | Medium; needs stored state | Agent loops only [S4] | Defer to after a stateful Responses API, if ever |
-| B4 | Own Python SDK | Medium, ongoing maintenance | Low: `openai` SDK already works via `base_url` | Skip; document the `openai` SDK; maybe a thin `tinyserve` package later for offline use and extensions |
+| B4 | Own Python SDK | Medium, ongoing maintenance | Low: `openai` SDK already works via `base_url` | Skip; document the `openai` SDK; maybe a thin `ULIE` package later for offline use and extensions |
 
 ### Option set C: process model of serving (R9)
 | # | Option | Effort | Reliability | Verdict |
@@ -221,7 +221,7 @@ Practical meaning of cpp-httplib's model: every open SSE stream ties up one thre
 ### R1 (API slice): **keep the serving layer in C++, in the same binary, for v1** — confidence **medium**
 - Choose **A1**, with one firm design rule: the HTTP layer talks to the engine only through a narrow, versioned **"tokens in, token stream out" request API** (submit, stream, cancel, stats). Expose it as a C ABI so Python bindings (tests, offline use) and a later out-of-process front end (A3 or A4) are possible without touching the engine. vLLM's Rust crate split (`vllm-llm` token-in/token-out facade, `vllm-chat`, `vllm-server`) is the model to copy [S13].
 - **Why not the brief's "Python API server first":**
-  - The engine is C++ under D6. A Python server adds a binding layer, GIL issues and Python packaging on every OS. That undoes the "one binary" goal without a measurable speed gain at tinyserve's scale (F5).
+  - The engine is C++ under D6. A Python server adds a binding layer, GIL issues and Python packaging on every OS. That undoes the "one binary" goal without a measurable speed gain at ULIE's scale (F5).
   - The industry is moving front ends **out** of Python for overhead reasons [S14], [S18], [S21]. A from-scratch engine does not need to start where others are migrating away from.
   - llama.cpp proves that a C++ OpenAI-compatible server with tools, grammars and multimodal is workable [S19], [S20].
 - **What the brief gets right, and the cost accepted:** Python is faster to write for the schema, Jinja templates and tool parsers. So keep v1's API surface small (chat + completions + models + health/ready/metrics), and add tool parsing family by family.
@@ -232,7 +232,7 @@ Practical meaning of cpp-httplib's model: every open SSE stream ties up one thre
 - Every OpenAI-compatible client uses HTTP + SSE (F3). The "Python SDK" users expect is the official `openai` package pointed at `base_url`; make "the official `openai` Python and Node SDKs pass our tests" the requirement (already FR-A11 in the draft PRD).
 - gRPC: only as an **internal** protocol when the process split (C2) or multi-replica routing happens. Then it doubles as an external option behind the network boundary, without auth (as vLLM's docs warn [S10]).
 - WebSocket: only after a *stored* Responses API exists. The gain comes from server-side state, not from the socket [S4].
-- Optional later: a tiny `tinyserve` Python package (offline generate through the C ABI, typed helpers for tinyserve extensions). That is a "Could", not an SDK project.
+- Optional later: a tiny `ulie` Python package (offline generate through the C ABI, typed helpers for ULIE extensions). That is a "Could", not an SDK project.
 
 ### R9: **one process in v1, built so it can split; supervisor-based worker restart later** — confidence **medium**
 - **C1 now:**
@@ -311,7 +311,7 @@ Changes to [../../prd/api.md](../../prd/api.md) and related sections (proposals;
 
 **Open questions for the owner**
 1. Is "one binary, no Python at run time" still a hard goal (D6)? It is the main reason behind A1 over the brief's Python server.
-2. Is the Responses API wanted for the portfolio story (agents) or is Chat Completions enough for v1.x?
+2. Is the Responses API wanted for the project story (agents) or is Chat Completions enough for v1.x?
 3. Which model family should get tool calling first (Qwen is the suggestion, since it is already in the model plan)?
 4. Is a reverse proxy acceptable as the TLS and per-tenant quota answer, or should the binary terminate TLS itself?
 
@@ -322,4 +322,4 @@ Changes to [../../prd/api.md](../../prd/api.md) and related sections (proposals;
 - llama.cpp's Responses route coverage and the name of its Jinja engine.
 - Latest release tags of cpp-httplib, Drogon and gRPC C++ (GitHub API rate-limited); Boost.Beast and uWebSockets not checked.
 - Whether vLLM's "engine child dies unnoticed" report still applies to v0.34.
-- The estimate that a Python front end costs only milliseconds of TTFT at tinyserve's scale, and the IPC-cost estimate, are reasoned, not measured.
+- The estimate that a Python front end costs only milliseconds of TTFT at ULIE's scale, and the IPC-cost estimate, are reasoned, not measured.

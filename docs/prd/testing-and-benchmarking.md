@@ -44,7 +44,7 @@ restated:
 | 4 | **Most tests need no GPU.** The dev machine has none, and CPU CI is free on public repos | 8-core/16-thread AVX2 (Ryzen 7 7735HS) laptop; GPU CI is never free | [testing F7](../research/domains/testing-and-benchmarking.md) |
 | 5 | **Reuse the measuring tools, build the engine-specific tests.** No own load generator | Reviewers trust standard clients; metric definitions differ between clients | [testing F2, F3, option A](../research/domains/testing-and-benchmarking.md) |
 | 6 | **One client, one stopwatch.** Every engine in one comparison is measured by the same pinned client | Numbers from two clients are not comparable | [testing F3](../research/domains/testing-and-benchmarking.md), NFR-P05 |
-| 7 | **Publish misses.** Raw files, settings and losing results are published | Honest numbers are the portfolio | [testing summary](../research/domains/testing-and-benchmarking.md), NFR-P01 |
+| 7 | **Publish misses.** Raw files, settings and losing results are published | Honest numbers are the point | [testing summary](../research/domains/testing-and-benchmarking.md), NFR-P01 |
 
 ## 14.2 Test layers
 

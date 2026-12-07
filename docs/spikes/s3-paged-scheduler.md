@@ -90,7 +90,7 @@ write down what was wrong (plan/milestones.md §4).
 Laptop or any Linux box, no GPU:
 
 ```bash
-cd ~/tinyserve/spikes/s3-paged-scheduler
+cd ~/ulie/spikes/s3-paged-scheduler
 
 # (b), (c) and the mutants: Python only
 python3 run_spike.py fake
@@ -115,8 +115,8 @@ python3 run_spike.py trace --out traces/s3_seed1.jsonl
 Kaggle (optional, if the laptop is busy; CPU session is enough):
 
 ```python
-!git clone <your private repo URL> tinyserve   # or upload spikes/s3-paged-scheduler as a dataset
-%cd tinyserve/spikes/s3-paged-scheduler
+!git clone <your private repo URL> ulie   # or upload spikes/s3-paged-scheduler as a dataset
+%cd ulie/spikes/s3-paged-scheduler
 !pip -q install "transformers==4.57.3"         # Kaggle images already have torch
 !python run_spike.py all --requests 16 --json s3_kaggle.json
 ```

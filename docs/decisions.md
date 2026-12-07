@@ -122,7 +122,7 @@ followed, and that is said below. Any of these can be overturned at review; the 
 ## D8. Name: ULIE (settles R12)
 - **Decision:** the project is **ULIE (Universal LLM Inference Engine)**; the binary is `ulie`.
 - **Why:** the owner's brief defines it that way; "TinyServe" also collides with an existing LLM-serving paper.
-- **Not changed yet:** the GitHub repo name (`tinyserve`); renaming it is the owner's action.
+- **Repo:** renamed from `tinyserve` to `ulie` by the owner on 2026-12-07.
 
 ## D9. Language: C++ core and C++ server in one binary (settles R1; amends D6)
 - **Decision:** C++20 core with a small C API; C++ HTTP server in the same binary; Python only in

@@ -11,7 +11,7 @@ This section is a **summary**. The performance requirements are defined once, in
 Performance is one of the six goals in the [owner's brief](../research/brief.md). For ULIE it has two parts:
 
 1. **Speed close to the hardware limit.** At batch 1, decode is limited by memory bandwidth. So the target is a share of the measured bandwidth roofline, not a fixed tokens/s ([inference-fundamentals F2-F4](../research/domains/inference-fundamentals.md)).
-2. **Honest numbers.** This is a portfolio project. A number is only worth something if a reviewer can trust it. So the method rules (NFR-P01 to NFR-P06) are Must, even where a speed target is only Should ([feasibility risk 7](../research/feasibility.md)).
+2. **Honest numbers.** This is a public learning project. A number is only worth something if a reviewer can trust it. So the method rules (NFR-P01 to NFR-P06) are Must, even where a speed target is only Should ([feasibility risk 7](../research/feasibility.md)).
 
 ## 10.2 Rules every number follows
 

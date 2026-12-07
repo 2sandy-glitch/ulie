@@ -23,7 +23,7 @@ people the project must convince or serve.
 | **Application developer** | Has an app that already uses the OpenAI API | Point the official `openai` SDK at `base_url` and have it work, streaming included | Compatibility, clear errors, predictable stop and finish behaviour ([api-and-serving](../research/domains/api-and-serving.md)) | Environment agnostic | UC-02, UC-03, UC-05, UC-06, UC-08 |
 | **Self-hosting operator** | One Linux box with one NVIDIA GPU (or CPU only), serving a small team; maybe no internet, maybe no admin rights | Run one model as a service with Docker or a tarball, and keep it running | Safe defaults, health checks, metrics, clean restarts, clear start-up failures ([deployment-and-environments](../research/domains/deployment-and-environments.md)) | Production reliability, environment agnostic | UC-04, UC-07, UC-09 to UC-15 |
 | **Evaluator** | Runs quality or speed tests against a local server | Score a model through the server (lm-eval needs `/v1/completions` with logprobs); compare ULIE with vLLM and llama.cpp | Logprobs, determinism at temperature 0, fair comparisons ([testing-and-benchmarking](../research/domains/testing-and-benchmarking.md)) | Performance | UC-03, UC-16, UC-17 |
-| **Reviewer** (hiring manager, interviewer) | Has 15 minutes and a laptop, maybe one rented GPU | Judge the engineering quality; maybe reproduce one result | README, results tables, a CPU build whose tests just pass, published misses as well as wins ([NFR-P01](../nfr.md)) | All six, as evidence | UC-19, UC-17 |
+| **Reviewer** (engineers, peers) | Has 15 minutes and a laptop, maybe one rented GPU | Judge the engineering quality; maybe reproduce one result | README, results tables, a CPU build whose tests just pass, published misses as well as wins ([NFR-P01](../nfr.md)) | All six, as evidence | UC-19, UC-17 |
 | **Contributor** (future) | Knows C++; wants to add a model family or a backend | Add it without reading the whole engine | Small, documented seams: model registry, ops registry, backend interface ([ADR-0005](../adr/0005-backend-abstraction.md), [ADR-0009](../adr/0009-model-architecture-registry-and-scope.md)) | Hardware and model agnostic, extensibility | UC-20, UC-21 |
 
 ## 3.2 Who v1.0 is not for
@@ -371,5 +371,5 @@ This list is the demo script for each milestone review.
 
 | Point | Why it matters |
 |---|---|
-| The "Reviewer" user is a portfolio audience, not an engine user | It shapes the README and results pages; drop it if the owner wants a product-only PRD |
+| The "Reviewer" user is an evaluator audience, not an engine user | It shapes the README and results pages; drop it if the owner wants a product-only PRD |
 | UC-22 is Should at M3 | It relies on Kaggle 2x T4 being available; if not, it moves to a rented two-GPU box at M5 |

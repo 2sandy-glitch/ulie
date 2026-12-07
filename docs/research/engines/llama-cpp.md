@@ -28,7 +28,7 @@ This note gives evidence and a recommendation on **R1, R2, R3, R4, R5 and R7** (
 - **The server is good for a few users, weak for many.** It has slots, continuous batching, a shared
   KV pool and prefix reuse. But one thread runs the whole loop, and published tests show its
   throughput flattening under load while vLLM keeps rising. A CUDA error aborts the process.
-  That is the gap a "small vLLM" can fill, and it is a good portfolio story.
+  That is the gap a "small vLLM" can fill, and it is a good project story.
 - **Reuse ggml as a whole? No for v1.** It would hand us 14 backends, but its graph model and op set
   would own our KV layout, kernels and scheduler, which is exactly the learning the project is about.
   **Reuse its ideas, its file format, its quant block layouts and its code as a reference (MIT);
@@ -327,7 +327,7 @@ reference**, plus its role as the **CPU/portable baseline** in benchmarks.
 - GGUF kernel cost is under-estimated: three K-quant types plus their GPU versions.
 - ggml APIs change fast; even with v1.0 semver, any code we copy must be pinned and credited (MIT
   notice in our licence files and SBOM).
-- Our server may not beat llama.cpp at 1 user on CPU or on a T4; the portfolio story must be about
+- Our server may not beat llama.cpp at 1 user on CPU or on a T4; the main story must be about
   concurrency and memory efficiency, measured honestly.
 - The Red Hat comparison may understate llama.cpp (slot setting not shown); our own runs must use
   tuned llama.cpp settings, or the comparison will be unfair.
