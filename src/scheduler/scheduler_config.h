@@ -25,6 +25,11 @@ struct SchedulerConfig {
     // so one long prompt cannot take a whole step from the waiting queue. 0 = off (as in S3).
     int64_t long_prefill_token_threshold = 0;
     AdmissionMode admission = AdmissionMode::kRecompute;
+    // Chunked prefill (T30, vLLM's enable_chunked_prefill). Off: a request gets all its remaining
+    // tokens in one step or waits, and a request whose max_tokens() exceeds the step budget is
+    // refused at add() because it could never be scheduled whole (vLLM's rule: the budget must
+    // hold the model length). The threshold above needs chunking on.
+    bool enable_chunked_prefill = true;
 };
 
 // kInvalidArgument naming the bad field: budget and max_num_seqs must be >= 1, the threshold >= 0.

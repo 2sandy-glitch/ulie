@@ -221,6 +221,51 @@ TEST(Scheduler, LongPrefillCapLimitsAChunk) {
     EXPECT_EQ(h.step().items, items({{.id = 1, .num_computed = 3, .num_tokens = 3}}));
 }
 
+TEST(Scheduler, ChunkingOffSchedulesAllRemainingTokensOrWaits) {
+    const SchedulerConfig on{.max_num_batched_tokens = 10, .max_num_seqs = 8};
+    SchedulerConfig off = on;
+    off.enable_chunked_prefill = false;
+    Harness chunked(on, 64, 4);
+    Harness whole(off, 64, 4);
+    for (Harness* h : {&chunked, &whole}) {
+        ASSERT_TRUE(h->sched().add(make_req(1, 4, 3)).ok());
+        ASSERT_TRUE(h->sched().add(make_req(2, 5, 2)).ok());
+        ASSERT_TRUE(h->sched().add(make_req(3, 3, 1)).ok());
+    }
+    // On: request 3 gets the last budget token as a chunk. Off: it waits for room for all 3.
+    EXPECT_EQ(chunked.step().items, items({{.id = 1, .num_computed = 0, .num_tokens = 4},
+                                           {.id = 2, .num_computed = 0, .num_tokens = 5},
+                                           {.id = 3, .num_computed = 0, .num_tokens = 1}}));
+    EXPECT_EQ(whole.step().items, items({{.id = 1, .num_computed = 0, .num_tokens = 4},
+                                         {.id = 2, .num_computed = 0, .num_tokens = 5}}));
+    std::vector<RequestId> finished;
+    EXPECT_EQ(whole.step(&finished).items, items({{.id = 1, .num_computed = 4, .num_tokens = 1},
+                                                  {.id = 2, .num_computed = 5, .num_tokens = 1},
+                                                  {.id = 3, .num_computed = 0, .num_tokens = 3}}));
+    // Never a part-done prefill with chunking off.
+    for (int guard = 0; guard < 100 && whole.sched().has_work(); ++guard) {
+        for (const ScheduledItem& it : whole.step(&finished).items) {
+            const Request* r = whole.sched().find(it.id);
+            if (r != nullptr && it.num_computed < static_cast<int64_t>(r->prompt.size())) {
+                EXPECT_EQ(it.num_computed + it.num_tokens, r->num_tokens());
+            }
+        }
+    }
+    EXPECT_EQ(finished.size(), 3U);
+}
+
+TEST(Scheduler, ChunkingOffRefusesWhatCouldNeverBeScheduledWhole) {
+    SchedulerConfig off{.max_num_batched_tokens = 8, .max_num_seqs = 8};
+    off.enable_chunked_prefill = false;
+    Harness h(off, 64, 4);
+    EXPECT_EQ(h.sched().add(make_req(1, 6, 3)).code(), ErrorCode::kInvalidArgument);  // 9 > 8
+    EXPECT_TRUE(h.sched().add(make_req(2, 6, 2)).ok());                               // 8 fits
+    SchedulerConfig bad = off;
+    bad.long_prefill_token_threshold = 4;  // a chunk cap without chunking
+    auto kv = kv::KvManager::create({.num_blocks = 4, .block_size = 2}).value();
+    EXPECT_EQ(Scheduler::create(bad, kv).status().code(), ErrorCode::kInvalidArgument);
+}
+
 TEST(Scheduler, NoEvictAdmitsOnlyWhatCanFinish) {
     // 4 blocks of 2: each request needs 3 blocks at max_tokens (3 + 3 = 6 tokens).
     Harness h(

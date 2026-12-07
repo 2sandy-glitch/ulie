@@ -45,6 +45,13 @@ Status Scheduler::add(Request request) {
                                           std::to_string(request.max_tokens()) +
                                           " tokens can never fit in the KV pool");
     }
+    if (!config_.enable_chunked_prefill && request.max_tokens() > config_.max_num_batched_tokens) {
+        return Status::invalid_argument(
+            req_str(request.id) + ": " + std::to_string(request.max_tokens()) +
+            " tokens exceed max_num_batched_tokens (" +
+            std::to_string(config_.max_num_batched_tokens) +
+            ") with chunked prefill off, so it could never be scheduled whole");
+    }
     request.state = RequestState::kWaiting;
     const RequestId id = request.id;
     requests_.emplace(id, std::move(request));
@@ -73,7 +80,11 @@ const Request* Scheduler::find(RequestId id) const {
 }
 
 int64_t Scheduler::tokens_for(const Request& r, int64_t budget) const {
-    int64_t n = std::min(r.num_tokens() - r.num_computed, budget);
+    const int64_t remaining = r.num_tokens() - r.num_computed;
+    if (!config_.enable_chunked_prefill) {
+        return remaining;  // all or nothing; the caller checks it against the budget
+    }
+    int64_t n = std::min(remaining, budget);
     const int64_t cap = config_.long_prefill_token_threshold;
     if (cap > 0 && n > cap) {
         n = cap;
@@ -122,6 +133,9 @@ Result<StepPlan> Scheduler::schedule() {
     while (i < running_.size() && budget > 0) {
         const RequestId id = running_[i];
         const int64_t n = tokens_for(requests_.at(id), budget);
+        if (n > budget) {
+            break;  // chunking off: this request waits for a step with room for all of it
+        }
         bool scheduled = true;
         while (!kv_->can_allocate(id, n)) {
             // FCFS: the victim is the LAST running request. It is never one already scheduled
@@ -150,6 +164,9 @@ Result<StepPlan> Scheduler::schedule() {
             const RequestId id = waiting_.front();
             Request& r = requests_.at(id);
             const int64_t n = tokens_for(r, budget);  // chunk if needed
+            if (n > budget) {
+                break;  // chunking off: FCFS, so nobody behind it jumps ahead
+            }
             if (config_.admission == AdmissionMode::kNoEvict && !fits_no_evict(r)) {
                 break;
             }

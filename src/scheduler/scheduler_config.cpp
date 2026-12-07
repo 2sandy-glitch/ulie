@@ -21,6 +21,10 @@ Status validate(const SchedulerConfig& config) {
             "long_prefill_token_threshold must be >= 0 (0 = off), got " +
             std::to_string(config.long_prefill_token_threshold));
     }
+    if (!config.enable_chunked_prefill && config.long_prefill_token_threshold > 0) {
+        return Status::invalid_argument(
+            "long_prefill_token_threshold needs enable_chunked_prefill (it caps chunks)");
+    }
     return {};
 }
 
