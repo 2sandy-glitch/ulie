@@ -46,6 +46,7 @@ if(ULIE_BACKEND_HIP)
 endif()
 
 add_subdirectory(src/core)
+add_subdirectory(src/observability)
 add_subdirectory(src/kv_cache)
 add_subdirectory(src/scheduler)
 add_subdirectory(src/loader)
