@@ -21,7 +21,7 @@ ULIE follows the OpenAI HTTP API so existing clients work unchanged
 | `GET /v1/models/{id}` | One model; another id gets 404 `model_not_found` | key |
 | `GET /health` | Liveness: 200 `{"status":"ok"}` | open |
 | `GET /ready` | Readiness: 200 `{"status":"ready"}`, else 503 `{"status":"draining"}` (or `loading`, `stopped`) | open |
-| `GET /metrics` | Prometheus text. T17 has only `ulie_requests_waiting` and `ulie_requests_running`; T18 adds the full set | key |
+| `GET /metrics` | Prometheus text with vLLM-style names (`ulie_` prefix): queue, running, KV use, token counters, and histograms for queue time, prefill time, TTFT, inter-token latency, decode time and end-to-end latency. List: [observability](../design/modules/observability.md#as-built-t18-2026-12-07) | key |
 
 Any other path gets 404, and a wrong method on a known path gets 405, both as JSON errors.
 

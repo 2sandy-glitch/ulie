@@ -110,6 +110,17 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   diffs (D28); stop ids, max tokens, cancel, drain and shutdown; `server::BatchEngine` so
   `ulie serve` batches requests; new config key `kv-cache-mib`. A batched request gets exactly
   its single-request tokens with the row-invariant GEMM, also under recompute preemption.
+- Metrics and request logs, task T18 (2026-12-07): `ulie::observability` registry (counters,
+  gauges, fixed-bucket histograms, Prometheus text); `/metrics` with vLLM-style names (running,
+  waiting, KV use, preemptions, token counters, histograms for queue time, prefill time, TTFT,
+  inter-token latency, decode time and end-to-end latency); the engine stamps queued, scheduled
+  and first-token times; one finish line per request with those timings.
+
+### Fixed
+
+- Engine admission (T15, found in the T18 load check): a burst of requests submitted together
+  could fill the queue bound even while running slots were free, so 2 slots with a queue of 2
+  accepted only 2 of 8 requests. Free running slots now count before the queue bound.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

@@ -1,6 +1,6 @@
 # Module: observability
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T18 built) · **Last updated:** 2026-12-07 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/observability/`. Part of [architecture v2](../README.md).
 
@@ -63,6 +63,42 @@ Spread over days 9-15 (2026-12-08 to 2026-12-14), next to the modules that repor
 ## Not in v0.1.0
 
 OpenTelemetry export, Grafana dashboard JSON, alert rules, watchdog.
+
+## As built (T18, 2026-12-07)
+
+| Part | Where | What |
+|---|---|---|
+| Registry | `src/observability/metrics.{h,cpp}` | Counter, Gauge, Histogram (fixed buckets, relaxed atomics, no lock on update); `Registry` with constant labels; Prometheus text 0.0.4 writer with escaping |
+| Serving metrics | `src/server/server_metrics.{h,cpp}` | The metric set below; engine gauges are read at scrape time, request metrics are recorded once when a request ends |
+| Engine times | `engine::RequestTimes`, `server::EngineTimes` | The engine stamps queued (submit), first scheduled and first token; every output carries them |
+| Finish line | `ApiServer::log_finish` | One `request finished` line per request with `queue_ms`, `prefill_ms`, `ttft_ms`, `decode_ms`, `itl_ms` (mean), `e2e_ms`; -1 where the request never got that far |
+
+Labels on every series: `model_name`, `backend`, `device`, `worker` (`0`). `finished_reason` is
+the only other label, from a closed set.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `ulie_num_requests_running`, `ulie_num_requests_waiting` | gauge | Engine queue state |
+| `ulie_kv_cache_usage_perc` | gauge | KV blocks in use, 0 to 1 |
+| `ulie_num_preemptions_total` | counter | Scheduler preemptions since start |
+| `ulie_prompt_tokens_total`, `ulie_generation_tokens_total` | counter | Tokens of ended requests |
+| `ulie_request_success_total{finished_reason}` | counter | stop, length, abort |
+| `ulie_request_failure_total` | counter | Requests that ended with an error |
+| `ulie_request_queue_time_seconds` | histogram | Engine queued to first scheduled |
+| `ulie_request_prefill_time_seconds` | histogram | First scheduled to first token (all prefill chunks) |
+| `ulie_time_to_first_token_seconds` | histogram | HTTP request received to first token seen by the server |
+| `ulie_inter_token_latency_seconds` | histogram | Gap between tokens, one sample per token |
+| `ulie_request_decode_time_seconds` | histogram | First to last token |
+| `ulie_e2e_request_latency_seconds` | histogram | HTTP request received to request end |
+
+TTFT = server time before submit + queue time + prefill time. On the laptop load check (Qwen3-0.6B
+FP32, 8 requests, 2 running slots) TTFT equalled queue + prefill within 5 ms for every request.
+
+Tests: a strict Prometheus text checker (`tests/unit/observability/prometheus_text_check.h`,
+promtool's structural rules) runs on every output, including the real `/metrics` page of that
+load check; concurrent observes from 8 threads give exact totals under ThreadSanitizer.
+
+Not yet: fallback counters, memory accounting, profiling markers (`ULIE_RANGE`), `promtool` in CI.
 
 ## Decisions
 
