@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <filesystem>
@@ -20,14 +21,18 @@
 #include "backends/cpu/cpu_device.h"
 #include "backends/cpu/cpu_features.h"
 #include "backends/cpu/cpu_kernels.h"
+#include "backends/cpu/paged_kv.h"
 #include "commands.h"
+#include "engine/engine.h"
+#include "kv_cache/block_pool.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
+#include "scheduler/scheduler_config.h"
 #include "server/api_server.h"
 #include "server/auth.h"
+#include "server/batch_engine.h"
 #include "server/byte_codec.h"
-#include "server/cpu_greedy_runner.h"
 #include "server/fake_runner.h"
 #include "server/hf_text_codec.h"
 #include "server/http_server.h"
@@ -64,7 +69,8 @@ struct Backend {
     // The model keeps a pointer to its kernel table, so the table lives here, beside the runner.
     std::unique_ptr<ulie::cpu::CpuKernels> kernels;
     std::unique_ptr<server::TextCodec> codec;
-    std::unique_ptr<server::SequenceRunner> runner;
+    std::unique_ptr<server::SequenceRunner> runner;     // fake engine only
+    std::unique_ptr<models::cpu::LlamaCpuModel> model;  // real model: the T15 engine loop
     server::ModelCard card;
     int64_t model_max_len = 0;
 };
@@ -118,10 +124,36 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
         config.served_model_name.empty() ? default_served_name(dir) : config.served_model_name;
     backend.card.source = dir.string();
     backend.card.architecture = model->config().architecture;
+    backend.card.engine = "batch";
     backend.model_max_len = model->config().max_position_embeddings;
     backend.codec = std::move(codec).value();
-    backend.runner = std::make_unique<server::CpuGreedyRunner>(std::move(model).value(), &log);
+    backend.model = std::make_unique<models::cpu::LlamaCpuModel>(std::move(model).value());
     return kExitOk;
+}
+
+// The engine loop's settings: scheduler limits from the config, the CPU no-evict admission
+// (ADR-0017), and as many 16-token KV blocks as kv-cache-mib holds for this model.
+Result<engine::EngineConfig> make_engine_config(const Config& config,
+                                                const models::cpu::LlamaCpuModel& model,
+                                                std::size_t max_queue) {
+    engine::EngineConfig ec;
+    ec.scheduler.max_num_seqs = static_cast<int32_t>(config.max_num_seqs);
+    ec.scheduler.max_num_batched_tokens = config.max_num_batched_tokens;
+    ec.scheduler.admission = scheduler::AdmissionMode::kNoEvict;
+    ec.max_waiting = std::max<std::size_t>(max_queue, 1);
+    ec.block_size = 16;
+    const models::ModelConfig& mc = model.config();
+    const ulie::cpu::CpuKvLayout layout{
+        .num_layers = static_cast<std::size_t>(mc.num_hidden_layers),
+        .num_blocks = 1,
+        .block_size = static_cast<std::size_t>(ec.block_size),
+        .kv_heads = static_cast<std::size_t>(mc.num_key_value_heads),
+        .head_dim = static_cast<std::size_t>(mc.head_dim)};
+    const auto budget = static_cast<uint64_t>(config.kv_cache_mib) * 1024U * 1024U;
+    ULIE_ASSIGN_OR_RETURN(ec.num_blocks,
+                          kv::BlockPool::num_blocks_for_budget(budget, layout.bytes_per_block()));
+    ULIE_RETURN_IF_ERROR(engine::validate(ec));
+    return ec;
 }
 
 server::RequestLimits make_limits(const Config& config, const Backend& backend) {
@@ -187,8 +219,33 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
     const auto max_queue =
         static_cast<size_t>(config.max_queue > 0 ? config.max_queue : config.max_num_seqs);
 
-    server::SerialEngine engine(std::move(backend.runner), max_queue, &log);
-    engine.start();
+    std::unique_ptr<server::EngineChannel> engine_owner;
+    if (backend.runner) {  // --fake-engine: one request at a time
+        auto serial =
+            std::make_unique<server::SerialEngine>(std::move(backend.runner), max_queue, &log);
+        serial->start();
+        engine_owner = std::move(serial);
+    } else {  // the T15 engine loop: continuous batching on the CPU
+        const Result<engine::EngineConfig> engine_config =
+            make_engine_config(config, *backend.model, max_queue);
+        if (!engine_config.ok()) {
+            return fail(err, kExitUsage, std::string(engine_config.status().message()));
+        }
+        auto batch = server::BatchEngine::create(*engine_config, *backend.model, &log);
+        if (!batch.ok()) {
+            return fail(err, kExitRuntimeError, batch.status().to_string());
+        }
+        log.info("serve", "engine loop ready",
+                 {{"max_num_seqs", engine_config->scheduler.max_num_seqs},
+                  {"max_num_batched_tokens", engine_config->scheduler.max_num_batched_tokens},
+                  {"kv_blocks", engine_config->num_blocks},
+                  {"kv_block_size", engine_config->block_size},
+                  {"kv_tokens",
+                   static_cast<int64_t>(engine_config->num_blocks) * engine_config->block_size}});
+        (*batch)->start();
+        engine_owner = std::move(batch).value();
+    }
+    server::EngineChannel& engine = *engine_owner;
     const bool keys_enabled = options.keys.enabled();
     const size_t key_count = options.keys.count();
     server::ApiServer api(std::move(options), engine, *backend.codec, &log);

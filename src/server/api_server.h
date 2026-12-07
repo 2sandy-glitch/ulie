@@ -37,7 +37,7 @@ struct ModelCard {
     std::string architecture;
     std::string backend = "cpu";
     std::string dtype = "f32";
-    std::string engine = "serial";  // "serial" (one request at a time) or "fake"
+    std::string engine = "serial";  // "batch" (T15 engine loop), "serial" or "fake"
 };
 
 struct ApiServerOptions {

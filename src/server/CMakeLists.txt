@@ -14,6 +14,7 @@ ulie_add_module(server SOURCES
   openai_json.cpp
   request_parser.cpp
   serial_engine.cpp
+  batch_engine.cpp
   stop_matcher.cpp
   DEPENDS ulie::core ulie::engine ulie::models_cpu ulie::tokenizer nlohmann_json::nlohmann_json)
 target_link_libraries(ulie_server PRIVATE httplib::httplib)

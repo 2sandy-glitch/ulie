@@ -49,7 +49,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 22> kKeys{{
+constexpr std::array<ConfigKeySpec, 23> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -168,6 +168,18 @@ constexpr std::array<ConfigKeySpec, 22> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.max_num_batched_tokens); }},
+    {.name = "kv-cache-mib",
+     .env = "ULIE_KV_CACHE_MIB",
+     .type = ConfigValueType::kInt,
+     .default_value = "2048",
+     .help = "Memory for the KV cache in MiB; sets how many tokens the running requests can hold",
+     .min_value = 1,
+     .max_value = 1 << 20,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.kv_cache_mib = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.kv_cache_mib); }},
     {.name = "api-key-file",
      .env = "ULIE_API_KEY_FILE",
      .type = ConfigValueType::kPath,

@@ -47,6 +47,7 @@ struct Config {
     std::string force_impl;  // "op:impl[,op:impl]" (ULIE_FORCE_IMPL); checked by the ops registry
     int64_t max_num_seqs = 0;
     int64_t max_num_batched_tokens = 0;
+    int64_t kv_cache_mib = 0;       // CPU KV cache budget in MiB (the engine's block pool)
     std::string api_key_file;       // path only; the file is never read or printed here
     std::string api_key;            // secret: ULIE_API_KEY only, never a flag or file value (D18)
     std::string served_model_name;  // empty: the model's repo id or folder name
