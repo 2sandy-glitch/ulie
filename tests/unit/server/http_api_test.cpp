@@ -19,6 +19,7 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 
+#include "prometheus_text_check.h"
 #include "server/api_server.h"
 #include "server/byte_codec.h"
 #include "server/fake_runner.h"
@@ -307,12 +308,61 @@ TEST(HttpApi, Models) {
     expect_error(s.get("/v1/models/other"), 404, "not_found_error", "model_not_found");
 }
 
-TEST(HttpApi, MetricsPlaceholderNeedsTheKey) {
+TEST(HttpApi, MetricsAreValidPrometheusTextAndMoveWithRequests) {
+    TestServer s(
+        {.fake = {.reply = "Hello!", .token_delay = 2ms, .eos_after = -1, .fail_after = -1}});
+    const auto before = s.get("/metrics");
+    ASSERT_TRUE(before);
+    EXPECT_EQ(before->status, 200);
+    EXPECT_EQ(ulie_test::check_prometheus_text(before->body), "") << before->body;
+    const std::string labels = R"(model_name="test-model",backend="cpu",device="cpu",worker="0")";
+    EXPECT_NE(before->body.find("ulie_num_requests_waiting{" + labels + "} 0\n"), std::string::npos)
+        << before->body;
+    EXPECT_NE(before->body.find("ulie_e2e_request_latency_seconds_count{" + labels + "} 0\n"),
+              std::string::npos);
+
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_EQ(s.post("/v1/chat/completions", chat_body(5))->status, 200);
+    }
+    const auto after = s.get("/metrics");
+    ASSERT_TRUE(after);
+    const std::string& m = after->body;
+    EXPECT_EQ(ulie_test::check_prometheus_text(m), "") << m;
+    for (const std::string name :
+         {"ulie_request_queue_time_seconds", "ulie_request_prefill_time_seconds",
+          "ulie_time_to_first_token_seconds", "ulie_request_decode_time_seconds",
+          "ulie_e2e_request_latency_seconds"}) {
+        EXPECT_NE(m.find(name + "_count{" + labels + "} 2\n"), std::string::npos) << name;
+    }
+    // Two requests of 5 tokens: 4 gaps each.
+    EXPECT_NE(m.find("ulie_inter_token_latency_seconds_count{" + labels + "} 8\n"),
+              std::string::npos)
+        << m;
+    EXPECT_NE(m.find("ulie_generation_tokens_total{" + labels + "} 10\n"), std::string::npos);
+    EXPECT_NE(m.find("ulie_request_success_total{" + labels + R"(,finished_reason="length"} 2)"),
+              std::string::npos);
+    EXPECT_NE(m.find("ulie_prompt_tokens_total{" + labels + "} "), std::string::npos);
+    EXPECT_EQ(m.find("ulie_prompt_tokens_total{" + labels + "} 0\n"), std::string::npos);
+
+    // One finish line per request, with the timings.
+    const std::string logs = s.logs();
+    std::size_t lines = 0;
+    for (std::size_t at = logs.find("request finished"); at != std::string::npos;
+         at = logs.find("request finished", at + 1)) {
+        ++lines;
+    }
+    EXPECT_EQ(lines, 2U);
+    for (const char* key : {"\"queue_ms\":", "\"prefill_ms\":", "\"ttft_ms\":", "\"itl_ms\":",
+                            "\"decode_ms\":", "\"e2e_ms\":"}) {
+        EXPECT_NE(logs.find(key), std::string::npos) << key;
+    }
+}
+
+TEST(HttpApi, MetricsNeedTheKey) {
     TestServer s;
-    const auto res = s.get("/metrics");
+    const auto res = s.get("/metrics", {});
     ASSERT_TRUE(res);
-    EXPECT_EQ(res->status, 200);
-    EXPECT_NE(res->body.find("ulie_requests_waiting 0"), std::string::npos);
+    EXPECT_EQ(res->status, 401);
 }
 
 // ---- Plain responses ---------------------------------------------------------------------------

@@ -23,6 +23,7 @@
 #include "http_server.h"
 #include "openai_json.h"
 #include "request_types.h"
+#include "server_metrics.h"
 #include "stop_matcher.h"
 #include "text_codec.h"
 #include "ulie/log.h"
@@ -90,6 +91,11 @@ private:
         std::int64_t completion_tokens = 0;
         ResponseMeta meta;
         bool include_usage = false;
+        // T18 timings: server clock points and the engine's times from the latest event.
+        Clock::time_point received{};
+        Clock::time_point first_token_seen{};
+        Clock::time_point last_token_seen{};
+        EngineTimes engine_times;
     };
 
     struct Outcome {
@@ -103,7 +109,7 @@ private:
     [[nodiscard]] HttpResponse handle_ready() const;
     [[nodiscard]] HttpResponse handle_models() const;
     [[nodiscard]] HttpResponse handle_model(std::string_view id) const;
-    [[nodiscard]] HttpResponse handle_metrics() const;
+    [[nodiscard]] HttpResponse handle_metrics();
     HttpResponse handle_chat(const HttpRequest& request, const std::string& request_id);
     HttpResponse handle_completion(const HttpRequest& request, const std::string& request_id);
 
@@ -122,7 +128,8 @@ private:
     [[nodiscard]] std::optional<ApiError> check_model(
         const std::optional<std::string>& model) const;
     [[nodiscard]] HttpResponse error_response(const ApiError& error) const;
-    void log_finish(const Generation& gen, std::string_view finish) const;
+    // Records the request's metrics and writes its one finish line (T18).
+    void log_finish(const Generation& gen, std::string_view finish);
 
     ApiServerOptions options_;
     EngineChannel& engine_;
@@ -130,6 +137,7 @@ private:
     Logger* log_;
     std::atomic<bool> draining_{false};
     std::atomic<RequestId> next_id_{1};
+    ServerMetrics metrics_;
 };
 
 // Request ids (NFR-LG08): a client X-Request-Id of 1-64 characters from [A-Za-z0-9._-] is

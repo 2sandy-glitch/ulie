@@ -23,6 +23,9 @@ struct HttpRequest {
     std::string path;    // without the query string
     HttpHeaders headers;
     std::string body;
+    // When the request object was made, which the HTTP layer does on receipt (TTFT and end-to-end
+    // latency start here, T18).
+    std::chrono::steady_clock::time_point received = std::chrono::steady_clock::now();
     // True once the client has gone away (non-streamed requests poll it while they wait).
     std::function<bool()> is_connection_closed = [] {
         return false;

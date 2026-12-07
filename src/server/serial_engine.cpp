@@ -21,11 +21,13 @@ namespace ulie::server {
 
 namespace {
 
-EngineEvent final_event(FinishReason reason, Status error, std::int64_t completion_tokens) {
+EngineEvent final_event(FinishReason reason, Status error, std::int64_t completion_tokens,
+                        const EngineTimes& times) {
     EngineEvent event;
     event.finish = reason;
     event.error = std::move(error);
     event.completion_tokens = completion_tokens;
+    event.times = times;
     return event;
 }
 
@@ -66,7 +68,9 @@ Result<std::shared_ptr<RequestStream>> SerialEngine::submit(EngineRequest reques
             return Status::resource_exhausted("the wait queue is full (" +
                                               std::to_string(max_waiting_) + " requests)");
         }
-        waiting_.push_back({.request = std::move(request), .stream = stream});
+        waiting_.push_back({.request = std::move(request),
+                            .stream = stream,
+                            .times = {.queued = Clock::now(), .scheduled = {}, .first_token = {}}});
     }
     work_cv_.notify_one();
     return stream;
@@ -81,7 +85,7 @@ void SerialEngine::cancel(RequestId id) {
     const auto it =
         std::ranges::find_if(waiting_, [id](const Pending& p) { return p.request.id == id; });
     if (it != waiting_.end()) {
-        it->stream->push(final_event(FinishReason::kAbort, {}, 0));
+        it->stream->push(final_event(FinishReason::kAbort, {}, 0, it->times));
         waiting_.erase(it);
         idle_cv_.notify_all();
     }
@@ -118,7 +122,7 @@ bool SerialEngine::shutdown(std::chrono::milliseconds timeout) {
         if (!idle) {
             clean = false;
             for (const Pending& p : waiting_) {
-                p.stream->push(final_event(FinishReason::kAbort, {}, 0));
+                p.stream->push(final_event(FinishReason::kAbort, {}, 0, p.times));
             }
             waiting_.clear();
             cancel_running_.store(true);
@@ -158,14 +162,19 @@ void SerialEngine::loop() {
 
 void SerialEngine::run_one(Pending& pending) {
     std::int64_t generated = 0;
+    pending.times.scheduled = Clock::now();
     const SequenceRunner::EmitFn emit = [&](TokenId token) {
         if (cancel_running_.load()) {
             return false;
         }
         ++generated;
+        if (generated == 1) {
+            pending.times.first_token = Clock::now();
+        }
         EngineEvent event;
         event.tokens.push_back(token);
         event.completion_tokens = generated;
+        event.times = pending.times;
         pending.stream->push(std::move(event));
         return true;
     };
@@ -183,11 +192,12 @@ void SerialEngine::run_one(Pending& pending) {
                         {{"request_id", pending.request.public_id},
                          {"error", result.status().to_string()}});
         }
-        pending.stream->push(final_event(FinishReason::kError, result.status(), generated));
+        pending.stream->push(
+            final_event(FinishReason::kError, result.status(), generated, pending.times));
         return;
     }
     const FinishReason reason = cancel_running_.load() ? FinishReason::kAbort : *result;
-    pending.stream->push(final_event(reason, {}, generated));
+    pending.stream->push(final_event(reason, {}, generated, pending.times));
 }
 
 }  // namespace ulie::server

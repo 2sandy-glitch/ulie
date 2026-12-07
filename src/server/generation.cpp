@@ -126,6 +126,7 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
     gen->decoder = codec_.make_decoder();
     gen->stops = StopMatcher(params.stop);
     gen->include_usage = params.include_usage;
+    gen->received = request.received;
     gen->meta = {.endpoint = endpoint,
                  .id = request_id,
                  .created = static_cast<std::int64_t>(std::time(nullptr)),
@@ -280,6 +281,18 @@ ApiServer::Outcome ApiServer::drive(Generation& gen,
                 continue;
             }
         }
+        gen.engine_times = event->times;
+        if (!event->tokens.empty()) {
+            const Clock::time_point now = Clock::now();
+            if (gen.first_token_seen == Clock::time_point{}) {
+                gen.first_token_seen = now;
+            } else {
+                metrics_.observe_token_gap(
+                    std::chrono::duration<double>(now - gen.last_token_seen).count(),
+                    static_cast<std::int64_t>(event->tokens.size()));
+            }
+            gen.last_token_seen = now;
+        }
         for (const TokenId token : event->tokens) {
             ++gen.completion_tokens;
             Result<std::string> piece = gen.decoder->push(token);
@@ -328,17 +341,30 @@ ApiServer::Outcome ApiServer::drive(Generation& gen,
     }
 }
 
-void ApiServer::log_finish(const Generation& gen, std::string_view finish) const {
+void ApiServer::log_finish(const Generation& gen, std::string_view finish) {
+    const RequestTiming t = request_timing(gen.received, gen.first_token_seen, gen.last_token_seen,
+                                           Clock::now(), gen.completion_tokens, gen.engine_times);
+    metrics_.record_finish(t, finish, gen.prompt_tokens, gen.completion_tokens);
     if (log_ == nullptr) {
         return;
     }
+    // Milliseconds; -1 where the request never got that far (no token yet, never scheduled).
+    const auto ms = [](std::optional<double> s) {
+        return s.has_value() ? *s * 1000.0 : -1.0;
+    };
     log_->info(
         "server", "request finished",
         {{"request_id", gen.meta.id},
          {"endpoint", std::string(gen.meta.endpoint == Endpoint::kChat ? "chat" : "completions")},
          {"prompt_tokens", gen.prompt_tokens},
          {"completion_tokens", gen.completion_tokens},
-         {"finish_reason", std::string(finish)}});
+         {"finish_reason", std::string(finish)},
+         {"queue_ms", ms(t.queue_s)},
+         {"prefill_ms", ms(t.prefill_s)},
+         {"ttft_ms", ms(t.ttft_s)},
+         {"decode_ms", ms(t.decode_s)},
+         {"itl_ms", t.itl_mean_s * 1000.0},
+         {"e2e_ms", t.e2e_s * 1000.0}});
 }
 
 }  // namespace ulie::server

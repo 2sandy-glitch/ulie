@@ -61,7 +61,11 @@ HttpResponse json_response(int status, const json& body) {
 
 ApiServer::ApiServer(ApiServerOptions options, EngineChannel& engine, const TextCodec& codec,
                      Logger* log)
-    : options_(std::move(options)), engine_(engine), codec_(codec), log_(log) {
+    : options_(std::move(options)),
+      engine_(engine),
+      codec_(codec),
+      log_(log),
+      metrics_(options_.model.id, options_.model.backend, options_.model.backend) {
 }
 
 std::span<const RouteInfo> ApiServer::routes() noexcept {
@@ -203,21 +207,11 @@ HttpResponse ApiServer::handle_model(std::string_view id) const {
         200, {{"id", m.id}, {"object", "model"}, {"created", m.created}, {"owned_by", "ulie"}});
 }
 
-// A minimal Prometheus text page until T18 adds the full metric set.
-HttpResponse ApiServer::handle_metrics() const {
-    const EngineStats stats = engine_.stats();
+// Prometheus text (T18): engine gauges read now, request metrics as recorded at each finish.
+HttpResponse ApiServer::handle_metrics() {
     HttpResponse res;
     res.content_type = "text/plain; version=0.0.4";
-    res.body =
-        "# HELP ulie_requests_waiting Requests admitted and waiting for the engine.\n"
-        "# TYPE ulie_requests_waiting gauge\n"
-        "ulie_requests_waiting " +
-        std::to_string(stats.waiting) +
-        "\n"
-        "# HELP ulie_requests_running Requests the engine is generating.\n"
-        "# TYPE ulie_requests_running gauge\n"
-        "ulie_requests_running " +
-        std::to_string(stats.running) + "\n";
+    res.body = metrics_.render(engine_.stats());
     return res;
 }
 

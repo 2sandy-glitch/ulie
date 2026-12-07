@@ -64,6 +64,7 @@ private:
     struct Pending {
         EngineRequest request;
         std::shared_ptr<RequestStream> stream;
+        EngineTimes times;  // queued at submit; the rest set by run_one
     };
 
     void loop();
