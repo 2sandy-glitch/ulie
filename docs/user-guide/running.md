@@ -9,7 +9,7 @@
 
 | Command | What it does | Loads a model |
 |---|---|---|
-| `ulie serve` | Starts the HTTP server ([API](api.md)); built in T17 (CPU, FP32, one request at a time) | Yes |
+| `ulie serve` | Starts the HTTP server ([API](api.md)); built in T17, continuous batching since T15 (CPU, FP32) | Yes |
 | `ulie generate` | Generates text for one prompt, then exits (built in T11: CPU, FP32, greedy; sampling and stop strings since T16; a file of prompts is planned). Used for correctness checks | Yes |
 | `ulie doctor` | Reports OS, CPU, GPUs, capabilities and chosen kernels | No |
 | `ulie selftest` | Runs built-in correctness checks against locked golden outputs | Small built-in model or the given one |
@@ -72,9 +72,12 @@ token for Qwen3-0.6B. Speed depends on the BLAS library: build with OpenBLAS
 
 ## 1b. `ulie serve` (built, T17)
 
-The OpenAI-compatible HTTP server ([API](api.md)). Until the engine loop (T15) and sampler (T16)
-land, it runs the T11 CPU path behind a bounded queue: **one request at a time, greedy, FP32**.
-Sampling fields are checked but not applied yet (a warning is logged once).
+The OpenAI-compatible HTTP server ([API](api.md)). It runs the T15 engine loop on the CPU in FP32:
+**continuous batching** of up to `--max-num-seqs` requests with a `--max-num-batched-tokens` step
+budget (long prompts are split into chunks), a paged KV cache of `--kv-cache-mib` MiB, and the T16
+sampler. The startup log line `engine loop ready` shows how many KV tokens fit. With OpenBLAS a
+request's text can differ in rare near-ties between running alone and in a batch, because OpenBLAS
+results depend on how many rows a call has; `--force-impl gemm:blocked` makes them identical.
 
 ```sh
 export ULIE_API_KEY="$(openssl rand -hex 24)"      # optional; without a key every route is open

@@ -83,7 +83,8 @@ One job per file:
 |---|---|
 | `engine_channel.h/.cpp` | The narrow engine interface (FR-A04): `submit(EngineRequest) -> RequestStream`, `cancel(id)`, `state()`, `stats()`, `begin_drain()`, `shutdown(timeout)`. `EngineEvent` = new token ids, `finish` (`stop`, `length`, `abort`, `error`), error status, completion count |
 | `serial_engine.h/.cpp` | `SerialEngine`: one engine thread, a bounded wait queue (`max-queue`; full = `kResourceExhausted`), cancel of a queued or the running request, drain and shutdown with a timeout. Runs a `SequenceRunner` |
-| `cpu_greedy_runner.h/.cpp` | `SequenceRunner` over `engine::greedy_generate` (T11). Greedy only; logs once that sampling settings are not applied |
+| `batch_engine.h/.cpp` | `BatchEngine` (T15): the `EngineChannel` over `engine::Engine`, the engine loop with continuous batching; one `RequestStream` per live request, filled by the engine thread. What `ulie serve` runs for a real model |
+| `cpu_greedy_runner.h/.cpp` | `SequenceRunner` over `engine::greedy_generate` (T11). Greedy only; no longer used by `ulie serve` since T15 (kept for single-sequence tests) |
 | `fake_runner.h/.cpp` | Deterministic fake runner (tests and `--fake-engine` only): bytes of a fixed reply, delay, EOS-after, fail-after, pause/resume |
 | `text_codec.h`, `hf_text_codec.*`, `byte_codec.*` | What the API needs from a tokenizer: `encode_prompt`, `encode_chat` (template + encode, `enable_thinking`), a streaming decoder, `vocab_size`. HF = the model's tokenizer and `ChatTemplate`; byte = one id per byte for the fake engine |
 | `request_types.h`, `request_parser.cpp` | Strict parsing of chat and completion JSON into structs; every field type- and range-checked; deny-list; unknown fields collected by name; token limits and context check; JSON depth pre-check (64) |

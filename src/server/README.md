@@ -12,7 +12,7 @@ The HTTP front end: OpenAI-compatible API with Server-Sent Events.
 | Depends on | engine, obs, tokenizer; cpp-httplib, nlohmann/json |
 | Planned build day | Day 8, 2026-12-07 (T17); /metrics Day 9 (T18) |
 
-T17 builds `ulie::server`: the `EngineChannel` interface with a one-thread `SerialEngine`, request
+T17 builds `ulie::server`: the `EngineChannel` interface (T15 adds `BatchEngine`, the engine loop with continuous batching, which `ulie serve` runs; the one-thread `SerialEngine` remains for the fake engine), request
 parsing and limits, OpenAI JSON and SSE, auth, and the cpp-httplib `HttpServer`. File list:
 [server-api, As built](../../docs/design/modules/server-api.md#as-built-t17-2026-12-02).
 

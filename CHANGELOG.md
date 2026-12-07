@@ -104,6 +104,12 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   an ops registry with per-implementation caps needs and ranks, a logged fallback walk,
   `ULIE_FORCE_IMPL` (`force-impl`) and a dtype check at load; first `ulie doctor` (text and
   `--json`).
+- Engine loop with continuous batching on CPU, task T15 (2026-12-07): `ulie::engine::Engine`, one
+  engine thread at loop depth 1 over the T13 scheduler, the T14 paged forward and the T16 sampler;
+  state rows apart from batch slots; a page-table mirror updated only from staged block-table
+  diffs (D28); stop ids, max tokens, cancel, drain and shutdown; `server::BatchEngine` so
+  `ulie serve` batches requests; new config key `kv-cache-mib`. A batched request gets exactly
+  its single-request tokens with the row-invariant GEMM, also under recompute preemption.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

@@ -6,9 +6,10 @@ ULIE follows the OpenAI HTTP API so existing clients work unchanged
 ([ADR-0011](../adr/0011-openai-compatible-http-api.md)). Field-by-field requirements:
 [prd/api.md](../prd/api.md). Start the server with `ulie serve` ([running](running.md)).
 
-> **T17 state.** Until the engine loop (T15) and the sampler (T16) land, the server runs the
-> single-sequence CPU path: one request at a time (others wait in a bounded queue), FP32, greedy.
-> `temperature`, `top_p`, `top_k` and `seed` are checked but not applied yet.
+> **State (T15).** The server runs the engine loop on the CPU in FP32: continuous batching (up to
+> `max-num-seqs` requests per step, `max-num-batched-tokens` tokens per step, long prompts in
+> chunks), a paged KV cache sized by `kv-cache-mib`, and the T16 sampler (`temperature`, `top_p`,
+> `top_k`, `seed` are applied). Requests over `max-queue` get 503.
 
 ## 1. Endpoints
 
