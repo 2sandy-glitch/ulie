@@ -263,7 +263,7 @@ Finish reasons must map to the OpenAI values (`stop`, `length`, plus errors).
 All of these try to produce more than one token per weight read, which only pays off while decode
 is memory-bound (F4).
 
-| Method | Needs | Output exactness | Fit for tinyserve |
+| Method | Needs | Output exactness | Fit for ULIE |
 |---|---|---|---|
 | Speculative decoding with a draft model ([Leviathan](https://arxiv.org/abs/2211.17192), [Chen](https://arxiv.org/abs/2302.01318)) | A small model with the same tokenizer | Lossless via rejection sampling | Later; two models to load and schedule |
 | N-gram / prompt lookup; suffix decoding | Nothing extra | Lossless | Best first step: no extra model, good on RAG/code/chat with repetition |
@@ -308,7 +308,7 @@ Facts that matter:
 | Option | Effort | Comparability | Notes |
 |---|---|---|---|
 | M1. Own definitions (draft PRD: server-side TTFT) | Low | Poor: numbers not comparable with vLLM/SGLang | Rejected |
-| **M2. Copy vLLM's `bench serve` definitions exactly; also run SGLang's tool; expose server-side histograms with vLLM-style names** | Low | High; can run `vllm bench serve` against tinyserve directly since it speaks OpenAI API | Recommended |
+| **M2. Copy vLLM's `bench serve` definitions exactly; also run SGLang's tool; expose server-side histograms with vLLM-style names** | Low | High; can run `vllm bench serve` against ULIE directly since it speaks OpenAI API | Recommended |
 | M3. Write our own load generator | Medium | Risky: subtle definition drift | Only if the tools cannot drive our server |
 
 ### R2: GPU kernels
@@ -316,7 +316,7 @@ Facts that matter:
 |---|---|---|---|---|---|
 | K1. **All own kernels incl. GEMM** | Very high | GEMM likely 30-70% of cuBLAS for a long time (**estimate**) | Full control | Highest | Prefill and TTFT targets missed; months on GEMM alone |
 | K2. **Earlier D7:** vendor GEMM; own attention, norms, RoPE, sampling, KV kernels | High | Decode near roofline is realistic for simple ops; prefill attention below FlashAttention for a long time (**estimate**) | Full; one CUDA/HIP source | High | Prefill attention is the hard part; no fallback if own kernel is slow or wrong |
-| K3. **Brief:** reuse everything (cuBLAS + FlashAttention/FlashInfer + library sampling) | Low-medium | Best early numbers | Gaps: FA2 no T4, FlashInfer no AMD, Python-JIT packaging clashes with C++-only build (R1) | Low on kernels; shifts learning to runtime/scheduler | Engine becomes glue; weaker portfolio story for "inference engineer"; dependency churn (FlashInfer requires exact wheel matching) |
+| K3. **Brief:** reuse everything (cuBLAS + FlashAttention/FlashInfer + library sampling) | Low-medium | Best early numbers | Gaps: FA2 no T4, FlashInfer no AMD, Python-JIT packaging clashes with C++-only build (R1) | Low on kernels; shifts learning to runtime/scheduler | Engine becomes glue; weaker project story for an inference engine; dependency churn (FlashInfer requires exact wheel matching) |
 | K4. **Split by roofline class, all behind one kernel interface:** vendor GEMM; own memory-bound kernels (norms, RoPE, activations, residual fusion, KV write, sampling, paged-decode attention); prefill attention own as a learning step but with a library path (FlashInfer/FA on NVIDIA, CK/aiter-FA on AMD) as baseline and fallback where it builds | Medium-high | Library path guarantees competitive prefill; own decode kernels measurable against bandwidth roofline | Own kernels cover gaps (T4, AMD) where libraries don't; library used where it exists | High, and every own kernel has an honest comparison point | Two paths to test per op; mitigated by shared tests (CPU twin + library twin) |
 
 ## Recommendation
@@ -325,7 +325,7 @@ Facts that matter:
    timing, TTFT at the first chunk with `choices`, ITL per chunk, TPOT = (e2el − TTFT) ÷ (n − 1),
    goodput = requests/s meeting every given SLO. Also report SGLang-style SLO attainment (failures
    count as misses). Publish numbers measured with the real `vllm bench serve` and
-   `sglang.benchmark.serving` against tinyserve, pinned to stated versions. Expose server-side
+   `sglang.benchmark.serving` against ULIE, pinned to stated versions. Expose server-side
    histograms with matching names and formulas. Stream one token per SSE chunk by default, so ITL
    and TPOT agree; document it when they do not (speculative decoding).
 2. **Roofline as a first-class tool (high confidence):** every GPU in the reference configs gets a

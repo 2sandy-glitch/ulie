@@ -17,7 +17,7 @@ batching, a paged KV cache and prefix caching ([brief](../research/brief.md) §1
 [D8](../decisions.md), [D9](../decisions.md)). Serving, runtime and hardware backends are separate
 layers, so a new GPU vendor or model family is an addition, not a rewrite
 ([architecture](../design-history/architecture.md) §2). It is built by one developer as a learning project and
-an inference-engineering portfolio ([D1](../decisions.md)). So depth, correctness and honest
+a showcase of inference-engineering depth ([D1](../decisions.md)). So depth, correctness and honest
 measurement matter more than breadth.
 
 ## 2.2 How to read the tables
@@ -48,7 +48,7 @@ observability) and the owner's constraints (correctness first, learning, small b
 | G-08 | **Drop-in OpenAI-compatible API.** Existing apps work by changing `base_url`. The official `openai` SDK (pinned) works for chat and text completions, streaming and non-streaming, with no ULIE SDK. Transport is HTTP/1.1 + JSON + SSE only | Must | Pinned `openai` SDK test suite in CI against `/v1/chat/completions`, `/v1/completions`, `/v1/models`; FR-A requirements in [section 9](api.md) | M2 | [api-and-serving](../research/domains/api-and-serving.md); [D16](../decisions.md); [ADR-0011](../adr/0011-openai-compatible-http-api.md) |
 | G-09 | **Safe with hostile input.** Every model file and request body is treated as hostile. No pickle, no remote code, strict and fuzzed weight parsers, hash-checked weights, input limits that turn bad input into 4xx, and API keys on every route except health and readiness | Must | Security baseline in [nfr.md](../nfr.md) §2: NFR-S01, NFR-S03, NFR-S10, NFR-S13; invalid input gives 4xx (AR-12); fuzzers run in CI | M1 (M2 API auth) | [security-and-supply-chain](../research/domains/security-and-supply-chain.md); [ADR-0020](../adr/0020-security-model.md) |
 | G-10 | **Visible.** An operator can see what ULIE is doing: Prometheus metrics with vLLM-compatible definitions (TTFT, TPOT, queue time, KV use), labelled by model, backend and device; the backend and precision actually in use; structured logs; profiler markers | Must | `/metrics` served (NFR-M01); metrics overhead < 1% (NFR-M12); effective backend and dtype visible in logs and metrics (NFR-R15, NFR-LG18) | M2 (M3 full metric list) | [observability](../research/domains/observability.md); [ADR-0019](../adr/0019-observability-metrics-and-profiling-markers.md) |
-| G-11 | **Learning and portfolio.** Each milestone ends in a working demo, a short write-up (concept, design, tests, numbers, problems, trade-offs) and a reproducible `results/` folder. Own kernels are benchmarked against the libraries they sit beside, and the gap is published. The PRD says openly that some parts are built for learning | Must | Milestone review: write-up and `results/<version>/` with raw files and `environment.json` exist (NFR-P02); own-vs-library kernel table published from M3 | M1 | [D1](../decisions.md), [D10](../decisions.md); [recommended-stack](../research/recommended-stack.md) "What we build ourselves and why"; [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md) |
+| G-11 | **Learning and write-ups.** Each milestone ends in a working demo, a short write-up (concept, design, tests, numbers, problems, trade-offs) and a reproducible `results/` folder. Own kernels are benchmarked against the libraries they sit beside, and the gap is published. The PRD says openly that some parts are built for learning | Must | Milestone review: write-up and `results/<version>/` with raw files and `environment.json` exist (NFR-P02); own-vs-library kernel table published from M3 | M1 | [D1](../decisions.md), [D10](../decisions.md); [recommended-stack](../research/recommended-stack.md) "What we build ourselves and why"; [ADR-0004](../adr/0004-kernel-strategy-split-hybrid.md) |
 | G-12 | **Fits one developer and a small budget.** Development runs on the laptop CPU and free Kaggle T4 first; GPUs are rented only for what a T4 cannot show (BF16, FlashInfer fast path, FP8, AMD). Target: about $100-170 of rented GPU time across M1-M5, plus up to $40 optional after v1.0 ([feasibility](../research/feasibility.md) §5; [section 17.11](milestones.md)). Public benchmarks and CI use only Apache-2.0 or MIT licensed models | Should | Spend log per milestone in the milestone write-up; model licence recorded with every result (NFR-P02) | M1 | [feasibility](../research/feasibility.md) §5 cost rules, §6 risks 1 and 10, §7; [hardware-and-accelerators](../research/domains/hardware-and-accelerators.md) |
 
 ### What the goals do not promise
@@ -74,7 +74,7 @@ at review.
 |---|---|---|
 | 1 | Correct output (G-07) | Fluent wrong output is the worst failure and the hardest to notice ([feasibility](../research/feasibility.md) risk 4) |
 | 2 | Safety and reliability (G-09, G-05) | The brief: a production engine "cannot simply crash when one request fails" ([brief](../research/brief.md) Domain 11) |
-| 3 | Honest measurement (G-04 method, NFR-P01) | A tuned or hidden number is worthless as evidence and as a portfolio piece |
+| 3 | Honest measurement (G-04 method, NFR-P01) | A tuned or hidden number is worthless as evidence and as a published result |
 | 4 | Performance (G-04 targets) | Targets can be missed and published; the first three cannot be traded away |
 | 5 | Breadth (G-01, G-02, G-03 beyond Tier 1) | Depth over breadth for one developer ([feasibility](../research/feasibility.md) risk 1) |
 
@@ -146,7 +146,7 @@ has requirements behind it.
 | G-08 OpenAI API | FR-A | [section 9](api.md) |
 | G-09 Security | NFR-S | [nfr.md](../nfr.md) §2, [section 13](security.md) |
 | G-10 Observability | NFR-M, NFR-LG | [nfr.md](../nfr.md) §3-4, [section 12](observability.md) |
-| G-11 Learning and portfolio | Milestone exit criteria | [section 17](milestones.md) |
+| G-11 Learning and write-ups | Milestone exit criteria | [section 17](milestones.md) |
 | G-12 Budget | Milestone cost lines, risks | [section 17](milestones.md), [section 18](risks-and-open-questions.md) |
 
 ## 2.6 Open points for owner review

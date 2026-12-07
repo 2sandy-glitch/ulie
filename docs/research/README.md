@@ -90,7 +90,7 @@ None of these is settled. The owner decides each one, and it is then recorded in
 ## Constraints that every recommendation must respect
 - One developer, learning as he builds. Claude writes code; he reviews every step.
 - No local GPU: GPU work runs on rented or free cloud GPUs. Every hardware claim must be testable on hardware he can actually rent.
-- Portfolio goal: a GenAI / AI engineer job (inference engineering). The project must show real engineering depth and honest numbers, and reach usable milestones early.
+- Goal: show real inference-engineering depth. The project must show honest numbers and reach usable milestones early.
 - Public models, datasets and papers only; no employer code or data.
 
 ## Outputs of phase 0

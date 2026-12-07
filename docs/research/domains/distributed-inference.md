@@ -167,7 +167,7 @@ What engines do in practice:
 ### A. When to add multi-GPU at all
 | Option | Effort | Value | Risk |
 |---|---|---|---|
-| A1. Never; single GPU only, scale by running copies | None | Low learning; a 70B model only via INT4 on one 48-80 GB GPU | Misses a core interview topic |
+| A1. Never; single GPU only, scale by running copies | None | Low learning; a 70B model only via INT4 on one 48-80 GB GPU | Misses a core technique of modern engines |
 | **A2. Single GPU in v1, interfaces ready; TP inside one node in a later phase** | Small now, medium later | High: TP is the most asked-about distributed topic, and testable free on Kaggle 2× T4 | Low, if interfaces are in place |
 | A3. TP in v1 | Medium-high now | Same learning, earlier | Delays the core engine (KV cache, batching), which matters more |
 | A4. Multi-node in early versions | High | Medium | Needs RDMA hardware we cannot rent cheaply; the brief says no |
@@ -237,7 +237,7 @@ Why: the brief says "don't implement multi-node in the first version, but design
 **Add**
 - AR-new: the seven seams S1-S7 as Must for v1 architecture (S1-S6 as interfaces with single-GPU implementations; S7 as error typing). Test: unit tests that run the model with `ParallelConfig` all ones, and a CPU test that runs TP=2 with a thread-based communicator and matches TP=1 output to a tolerance.
 - FR-E4 (TP over 2+ GPUs) refined: TP=2 first, verified on Kaggle 2× T4 with a 7B model (output matches TP=1 within tolerance); then TP=4 on a rented 4-GPU node. Benchmark against vLLM at the same TP.
-- A "70B on rented 4× 80 GB, TP=4" milestone as a stretch portfolio demo (budget ~$10-20 for a session).
+- A "70B on rented 4× 80 GB, TP=4" milestone as a stretch public demo (budget ~$10-20 for a session).
 - Platform note: multi-GPU is **Linux only** (NCCL has no native Windows x86; oneCCL Windows only via WSL2). Windows stays single-GPU.
 - Reliability: "a fatal error on any rank of a TP group aborts and restarts the whole group; communicators run non-blocking with a timeout" (Later, with FR-E4).
 
@@ -255,6 +255,6 @@ Why: the brief says "don't implement multi-node in the first version, but design
 - Version churn: NCCL ships often (2.32.x in Nov 2026); RCCL lags NCCL by several minor versions.
 
 **Open questions for the owner**
-1. Is TP a v1.x goal (good interview story, free to test on Kaggle) or strictly "later"?
+1. Is TP a v1.x goal (good learning value, free to test on Kaggle) or strictly "later"?
 2. If R1 ends as a Python hybrid, do we reuse `torch.distributed` instead of calling NCCL directly? (That trades learning for speed of delivery.)
 3. Is a one-off ~$10-20 spend for a 70B TP=4 demo acceptable?

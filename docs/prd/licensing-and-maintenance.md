@@ -29,7 +29,7 @@ ULIE is Apache-2.0, like vLLM, SGLang, TensorRT-LLM and FlashInfer ([licensing ย
 | Code copied from other projects | Keeps its own licence notice (for example the vLLM scheduler port credits vLLM, Apache-2.0; code from llama.cpp keeps its MIT notice) | [ADR-0022](../adr/0022-licence-and-dependency-licence-policy.md), [licensing ยง1](../research/domains/licensing-and-maintainability.md#1-licences-of-the-engines-we-study) |
 | Repo visibility | Private for now. The licence matters once it is public | [D5](../decisions.md) |
 
-Rejected: MIT and BSD-3 (no explicit patent grant); GPLv3 and AGPLv3 (clash with the CUDA EULA's copyleft clause and put off employers) ([licensing option A](../research/domains/licensing-and-maintainability.md#a-licence-for-our-code)).
+Rejected: MIT and BSD-3 (no explicit patent grant); GPLv3 and AGPLv3 (clash with the CUDA EULA's copyleft clause and put off companies that might use it) ([licensing option A](../research/domains/licensing-and-maintainability.md#a-licence-for-our-code)).
 
 ## 16.4 Dependency licence policy
 

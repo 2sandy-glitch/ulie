@@ -68,5 +68,5 @@ Amendments: ADR-0016 and 0017 on 2026-11-26 (D22); ADR-0004, 0007, 0008, 0016, 0
 ## Open items for the owner's review
 - ADR-0015 has no D-number in `decisions.md` yet; the base decisions of ADR-0016 and 0017 have none either (their amendments are D22, D28 and D30). ADR-0025 has no D-number of its own (it supports D32).
 - ADR-0019 defers OpenTelemetry, which differs from the brief's "Prometheus + OpenTelemetry".
-- ADR-0002: D24 keeps the name ULIE and avoids "tinyserve" in public text. A full collision check of "ULIE" is still open; the repo rename is the owner's action.
+- ADR-0002: D24 keeps the name ULIE and avoids "tinyserve" in public text. A full collision check of "ULIE" is still open; the repo was renamed to `ulie` on 2026-12-07.
 - ADR-0005's "no silent fallback" rule is narrowed by the ADR-0004 amendment (fallback inside one device is allowed and logged). ADR-0005 carries a matching amendment dated 2026-11-30.

@@ -19,7 +19,7 @@
 
 ## Decision drivers
 - The owner's stated choice in the brief.
-- Discoverability for a portfolio project: a search should find this project, not a paper.
+- Discoverability for a public project: a search should find this project, not a paper.
 - Low cost to change now; cost rises once there are releases, images and links.
 
 ## Options considered
@@ -33,15 +33,13 @@
 - The project is **ULIE (Universal LLM Inference Engine)**.
 - The binary is `ulie`. New code, docs, image names, metric prefixes and CLI help use "ULIE" /
   `ulie`.
-- The GitHub repo stays `tinyserve` until the owner renames it. Renaming is the owner's action.
+- The GitHub repo was renamed from `tinyserve` to `ulie` by the owner (2026-12-07).
 
 ## Consequences
 - **Good:** matches the brief; avoids the paper collision; one name for the binary, images and
   docs from the first line of code.
-- **Bad:** for a time the repo name and the product name differ. Older docs and research notes
-  still say "tinyserve" (for example `tinyserve info`, `tinyserve-bench` in
-  [recommended-stack](../research/recommended-stack.md)); they read as `ulie info`,
-  `ulie-bench`.
+- **Bad:** for a time the repo name and the product name differed. On 2026-12-07 the repo was
+  renamed to `ulie` and the docs and research notes were updated to the new name.
 - **Risk:** a later check finds "ULIE" taken. Mitigation: change before the first public
   release, while only docs use it.
 

@@ -43,7 +43,7 @@ for code, CI, releases, images and GPU test runs.
 **Hosting**
 | What | Where |
 |---|---|
-| Code, issues, CPU CI, releases + attestations | GitHub (repo still named `tinyserve`) |
+| Code, issues, CPU CI, releases + attestations | GitHub (repo `ulie`) |
 | Container images | GitHub Container Registry (`ghcr.io`) |
 | GPU development and tests | Kaggle T4 (free), RunPod / Vast.ai (rented 3090/4090/L4, MI300X), Modal (scheduled T4 jobs) |
 | Managed cloud serving | None in v1 |

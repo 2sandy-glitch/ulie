@@ -191,11 +191,11 @@ Effort is a rough person-week estimate for this one developer with Claude writin
 
 | Option | What is in v1 | Effort | Coverage | Performance / portability | Learning value | Risk |
 |---|---|---|---|---|---|---|
-| **A. Earlier decision as written** (D-era PRD) | GPT-2, then Llama family (Qwen2.5, Llama 3); MoE later; registry with fixed "one KV cache per layer" | Low | ~1/3 of downloads, mostly 2024-era models | Fine | Medium: GPT-2 transfers little | High: Qwen3.5/hybrids and MoE need a cache/interface rewrite later; demo models look dated to employers in 2026 |
+| **A. Earlier decision as written** (D-era PRD) | GPT-2, then Llama family (Qwen2.5, Llama 3); MoE later; registry with fixed "one KV cache per layer" | Low | ~1/3 of downloads, mostly 2024-era models | Fine | Medium: GPT-2 transfers little | High: Qwen3.5/hybrids and MoE need a cache/interface rewrite later; demo models look dated to users in 2026 |
 | **B. Brief in full** | Dense + MoE + MLA + multimodal + encoder-decoder + Mamba + hybrids, with a registry | Very high (many months) | Near full | Each family half-done; kernels per family on 3+ backends | Broad but shallow | Very high: one developer, no local GPU, many families untestable on budget hardware (DeepSeek-V3: 671B) |
-| **C. Usage-driven core, general design (recommended)** | Llama-layout dense family (incl. QK-norm, bias, sliding window, partial rotary, RoPE scaling types) + MoE (Qwen3-MoE, then shared experts) + reasoning parsing; registry and **per-layer cache specs** designed for MLA, state and cross-attention, but only full/sliding KV implemented | Medium | Dense ~1/3 + Qwen3-MoE + reasoning distills; hybrids unlocked next with no redesign | Good: each implemented path gets real kernels and tuning | High: MoE routing, sliding-window cache, registry design are core interview topics | Medium: MoE throughput needs grouped GEMM (R2) |
+| **C. Usage-driven core, general design (recommended)** | Llama-layout dense family (incl. QK-norm, bias, sliding window, partial rotary, RoPE scaling types) + MoE (Qwen3-MoE, then shared experts) + reasoning parsing; registry and **per-layer cache specs** designed for MLA, state and cross-attention, but only full/sliding KV implemented | Medium | Dense ~1/3 + Qwen3-MoE + reasoning distills; hybrids unlocked next with no redesign | Good: each implemented path gets real kernels and tuning | High: MoE routing, sliding-window cache, registry design are core techniques of modern engines | Medium: MoE throughput needs grouped GEMM (R2) |
 | **D. Bet on the newest layout** | Start with hybrid Qwen3.5 (Gated DeltaNet + attention) instead of plain dense | Medium-high | Fastest-growing group (~1/5) | Linear-attention kernels are young; few references outside Triton/PyTorch (flash-linear-attention); hard on 3 backends | Very high, rare skill | High for a first engine: paged-KV, prefix caching and chunked prefill all get harder at once |
-| **E. Delegate breadth to a library** | Run model code through an existing library (e.g. ggml graphs or HF Transformers) and build only scheduling/serving | Low | Very high | Inherits the library | Low on the model side | Conflicts with D6 (C++, own kernels) and the portfolio goal |
+| **E. Delegate breadth to a library** | Run model code through an existing library (e.g. ggml graphs or HF Transformers) and build only scheduling/serving | Low | Very high | Inherits the library | Low on the model side | Conflicts with D6 (C++, own kernels) and the learning goal |
 
 ## Recommendation
 
@@ -210,7 +210,7 @@ Effort is a rough person-week estimate for this one developer with Claude writin
 | v1 Must | **Llama-layout dense**: Qwen3, Qwen2/2.5, Llama 3.x, SmolLM3 (NoPE layers), Mistral; switches for QKV bias, QK-norm, tied embeddings, partial rotary; RoPE types default / linear / `llama3` / `yarn` | Qwen3-0.6B (first model), Qwen2.5-0.5B/1.5B, Llama-3.2-1B, tiny random checkpoints in CI | ~1/3 of all downloads with one block |
 | v1 Must | **Reasoning support**: chat templates with `enable_thinking`, `<think>` parser → `reasoning_content` | Qwen3-0.6B, DeepSeek-R1-Distill-Qwen-1.5B | No new layers; high user value |
 | v1 Should | **Per-layer `layer_types` + sliding-window KV** (eviction of old blocks) | Mistral 7B or gpt-oss attention pattern on tiny random models | Needed by Gemma 3/4, gpt-oss, Mistral; forces the per-layer cache design early |
-| v1 Should | **MoE**: softmax top-k (Qwen3-MoE, Mixtral), then shared experts and sigmoid/`noaux_tc` router; naive path first, grouped GEMM as an optimisation | tiny-Qwen3MoeForCausalLM (CI), OLMoE-1B-7B (T4), Qwen3-30B-A3B (rented) | MoE is the default above ~20B; MoE scheduling is a strong portfolio topic |
+| v1 Should | **MoE**: softmax top-k (Qwen3-MoE, Mixtral), then shared experts and sigmoid/`noaux_tc` router; naive path first, grouped GEMM as an optimisation | tiny-Qwen3MoeForCausalLM (CI), OLMoE-1B-7B (T4), Qwen3-30B-A3B (rented) | MoE is the default above ~20B; MoE scheduling is a strong learning topic |
 | v1 Could | GPT-2 as an optional warm-up | gpt2 | Simple, many tutorials (nanoGPT, llm.c); but transfers little |
 | v1.x (first after v1) | **Hybrid linear attention**: Gated DeltaNet + gated attention (Qwen3.5/3.6/3.8 text path), recurrent-state cache, skip vision weights | Qwen3.5-0.8B / 2B on the laptop | Second-largest and fastest-growing group; small models run on CPU |
 | v1.x | **Mamba-2 hybrids** (Nemotron-H, Granite 4-H) reusing the state cache | granite-4.0-h-tiny | Same cache abstraction as above |
@@ -232,7 +232,7 @@ Effort is a rough person-week estimate for this one developer with Claude writin
 | Weight-name maps | Build (borrow tables) | Own maps per architecture, cross-checked against llama.cpp `tensor_mapping.py` and vLLM `load_weights` | Small; must be exact |
 | Config normaliser | Build | C++ on top of a JSON library | Key drift is real (F4) |
 | Architecture registry | Build | String → builder table, as in vLLM / llama.cpp | Core design, high learning value, small |
-| Layer blocks (attention wrapper, MLP, MoE router, RMSNorm, RoPE table builder) | Build | Composable blocks driven by `layer_types` | Engine's core; interview material |
+| Layer blocks (attention wrapper, MLP, MoE router, RMSNorm, RoPE table builder) | Build | Composable blocks driven by `layer_types` | Engine's core; core engine logic |
 | Attention kernels (GQA/MQA/MHA, sliding) | Abstract | One backend op with `n_kv_heads` and window; implementation decided by R2 | Kernel strategy belongs to domains 4/5/7 |
 | MoE expert compute | Abstract | Naive gather/scatter first; grouped GEMM behind the same op later (vendor or own, R2) | Correct first, fast second |
 | Linear-attention / Mamba-2 kernels | Defer | Study flash-linear-attention and ggml implementations before choosing | Young kernels; after v1 |
@@ -271,6 +271,6 @@ Risks:
 
 Open questions for the owner:
 1. Is dropping GPT-2 as the required first model acceptable, or is it wanted as a learning warm-up?
-2. Should MoE be a v1 Must (stronger portfolio story) or Should (less risk)?
+2. Should MoE be a v1 Must (stronger project story) or Should (less risk)?
 3. Is a rented 80 GB GPU for a few hours acceptable to test Qwen3-30B-A3B in bf16, or should MoE testing stay on OLMoE-1B-7B / 4-bit?
 4. Is hybrid linear attention (Qwen3.5) the right first post-v1 target, or is vision (multimodal) more important to the owner's job goals?

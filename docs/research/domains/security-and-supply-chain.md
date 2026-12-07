@@ -174,7 +174,7 @@ For a C++ engine the dependency list is short (HTTP lib, JSON lib, maybe tokeniz
 
 ### F10. Fuzzing parsers
 - libFuzzer targets are a single C function `LLVMFuzzerTestOneInput(data, size)`; OSS-Fuzz needs libFuzzer and also runs AFL++ and Honggfuzz via `$LIB_FUZZING_ENGINE` (S19, checked 2026-11-24).
-- OSS-Fuzz admission is for significant open-source projects; a new portfolio repo is unlikely to qualify early (acceptance criteria not verified). **ClusterFuzzLite** runs the same fuzz targets inside GitHub Actions on PRs and on a schedule, with no admission step (S19).
+- OSS-Fuzz admission is for significant open-source projects; a new hobby repo is unlikely to qualify early (acceptance criteria not verified). **ClusterFuzzLite** runs the same fuzz targets inside GitHub Actions on PRs and on a schedule, with no admission step (S19).
 - All the parser bugs in F2 (integer overflow, OOB read, alignment, divide-by-zero) are exactly what libFuzzer + ASan/UBSan finds in minutes on a CPU. This fits the "no local GPU" constraint: fuzzing is pure CPU work.
 - Targets worth fuzzing: safetensors header + offsets; `config.json`; `tokenizer.json`; GGUF (if added); chat-template renderer; HTTP request JSON → internal request (sampling params).
 
@@ -207,7 +207,7 @@ For a C++ engine the dependency list is short (HTTP lib, JSON lib, maybe tokeniz
 |---|---|---|
 | C1. Localhost bind + optional single API key, all routes; TLS at reverse proxy | Low | What vLLM/SGLang/llama.cpp server effectively do; matches Docker/K8s practice |
 | C2. C1 + built-in TLS (OpenSSL) as opt-in | Medium (OpenSSL build on Windows, patching) | Useful for a single-binary demo with no proxy |
-| C3. Multi-key with per-key quotas and roles (user vs admin) | Medium | Needed for real multi-tenant serving; also good portfolio material |
+| C3. Multi-key with per-key quotas and roles (user vs admin) | Medium | Needed for real multi-tenant serving; also a good quality signal |
 | C4. OAuth/OIDC/JWT built in | High | Belongs in a gateway, not the engine |
 
 ### D. Tenant isolation
@@ -221,7 +221,7 @@ For a C++ engine the dependency list is short (HTTP lib, JSON lib, maybe tokeniz
 | Option | Effort | Notes |
 |---|---|---|
 | E1. Careful code + unit tests | Low | Not enough on its own: llama.cpp shows bugs recur next to fixes |
-| E2. E1 + libFuzzer/ASan/UBSan targets + ClusterFuzzLite in CI | Low-medium | CPU-only; high value; strong portfolio signal |
+| E2. E1 + libFuzzer/ASan/UBSan targets + ClusterFuzzLite in CI | Low-medium | CPU-only; high value; strong quality signal |
 | E3. Validate files in a separate short-lived process before the engine maps them | Medium | Contains a parser crash or exploit; links to R9 |
 | E4. Write parsers in a memory-safe language (e.g. use the Rust safetensors / tokenizers crates via C ABI) | Medium | Removes memory-corruption class; adds Rust toolchain |
 
@@ -299,7 +299,7 @@ Changes to [../../prd/security.md](../../prd/security.md) (draft 0.1):
 
 **Open questions for the owner**
 - Is multi-tenant serving a v1 goal or a later one? (Drives D2 vs D3 and per-key quotas.)
-- Should the single binary carry OpenSSL for built-in TLS, or is "use a proxy" acceptable for the portfolio demo?
+- Should the single binary carry OpenSSL for built-in TLS, or is "use a proxy" acceptable for the public demo?
 - Is a small Rust dependency acceptable for memory-safe parsing (tokenizers/safetensors crates), or must it stay pure C++? (Bears on R1/R3.)
 - Should the engine download models itself, or only load local directories and leave downloading to `hf download`? (Smaller surface if the latter.)
 

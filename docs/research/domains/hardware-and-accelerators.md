@@ -177,7 +177,7 @@ The brief's contract is a good start for a *model-level* backend (it would fit O
 | Option | Effort | Performance | Learning value | Fit to hardware facts |
 |---|---|---|---|---|
 | A. All own kernels, including GEMM | Very high | Below vendors for years | Highest | Each new GPU generation needs new tuning |
-| B. Reuse everything (cuBLAS + FlashAttention/FlashInfer + vendor sampling) | Low | Best on Ampere+ | Low; weak portfolio story ("glue code") | FA2 does not run on the free T4 (F3); AMD needs different libraries |
+| B. Reuse everything (cuBLAS + FlashAttention/FlashInfer + vendor sampling) | Low | Best on Ampere+ | Low; weak project story ("glue code") | FA2 does not run on the free T4 (F3); AMD needs different libraries |
 | **C. D7 as written plus an op registry: vendor BLAS for GEMM; own kernels for norms, RoPE, sampling, KV-cache ops and a baseline paged attention; reused attention kernels allowed as a second implementation per op, picked by capability** | Medium | Close to state of the art where reuse applies; own kernels measured against it honestly | High, and shows judgement | Own kernels cover T4/AMD gaps; reuse covers Hopper-class speed |
 
 ### For R1 (core language), hardware angle only
@@ -262,7 +262,7 @@ The model runner (domain 2) builds each step as a list of ops. Kernel choice is 
 - Minimum NVIDIA arch = Turing (sm_75). Build targets at least sm_75, sm_80, sm_86, sm_89, sm_90. Minimum driver = the one the chosen CUDA version needs (≥ 580 for CUDA 13.x).
 - AMD target for v1-phase-4: gfx942 (MI300X) validated; HIP build compiled in CI from phase 1 or 2.
 - Backend interface requirement: the two-layer Device + op-registry contract; vendor libraries loaded at run time; load-time capability check per op and dtype.
-- Device report command (e.g. `tinyserve devices`): lists devices, arch, memory, driver/runtime versions, capability flags, topology. Also exposed in health/metrics (domain 12).
+- Device report command (e.g. `ulie devices`): lists devices, arch, memory, driver/runtime versions, capability flags, topology. Also exposed in health/metrics (domain 12).
 - Fallback requirement: explicit device selection; refuse on missing device or unsupported dtype; no silent precision change.
 - Memory requirement: pre-allocation at start-up with a configurable memory fraction; no device malloc on the per-token path.
 - Test hardware plan: Kaggle T4 (and 2× T4 for multi-device tests) for CI-like runs; rented RTX 3090/4090 for daily GPU dev; MI300X and H100 only for milestone runs. Budget line in the PRD.

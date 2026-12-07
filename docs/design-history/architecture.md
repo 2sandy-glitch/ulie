@@ -176,8 +176,8 @@ again later (recompute preemption).
 | Disaggregated prefill/decode | Only a KV export/import hook | Skip in v1 | - | None ([scheduling-and-batching](../research/domains/scheduling-and-batching.md)) |
 
 **What we build ourselves.** All of it. No reusable C++ scheduler library exists outside full
-engines; it is pure CPU logic, testable on the laptop, and it is what inference interviews ask
-about ([stack](../research/recommended-stack.md), "What we build ourselves").
+engines; it is pure CPU logic, testable on the laptop, and it is the core technique of modern
+engines ([stack](../research/recommended-stack.md), "What we build ourselves").
 
 ### 4.4 KV cache and memory
 

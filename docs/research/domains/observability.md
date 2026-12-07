@@ -88,11 +88,11 @@ From the [naming guide](https://prometheus.io/docs/practices/naming/) and [data 
 
 | Rule | What it means for us |
 |---|---|
-| One application prefix | `tinyserve_` (or the final name; see R12) |
+| One application prefix | `ulie_` |
 | Base units in the name | `_seconds`, `_bytes`; never milliseconds |
-| Counters end in `_total` | `tinyserve_generation_tokens_total` |
-| Ratios are 0 to 1 with `_ratio` | `tinyserve_kv_cache_usage_ratio` (vLLM's `_perc` breaks this rule) |
-| Metadata as `_info` gauge = 1 | `tinyserve_build_info{version,commit,backend}` |
+| Counters end in `_total` | `ulie_generation_tokens_total` |
+| Ratios are 0 to 1 with `_ratio` | `ulie_kv_cache_usage_ratio` (vLLM's `_perc` breaks this rule) |
+| Metadata as `_info` gauge = 1 | `ulie_build_info{version,commit,backend}` |
 | **Colons are reserved for recording rules**; exporters "SHOULD NOT" use them | vLLM's and SGLang's `vllm:` / `sglang:` prefixes break this. We should use `_`, not copy the colon. |
 | Low cardinality labels only | Never put request ids, user ids or prompts in labels |
 | UTF-8 names are allowed since Prometheus 3.0 | Still use the classic character set for compatibility (the data model page advises this) |
@@ -152,7 +152,7 @@ Our HTTP server is cpp-httplib (D6), so prometheus-cpp's civetweb `pull` server 
 
 ### F7. Grafana and the local stack
 - Grafana is **AGPL-3.0-only** (some parts Apache-2.0) ([repo](https://github.com/grafana/grafana), checked 2026-11-24). Fine for us: we only ship a dashboard JSON file and run Grafana as a separate container; we do not link or modify it.
-- SGLang ships `examples/monitoring` with a `docker compose` Prometheus + Grafana stack, and a tracing compose with an OTel Collector + Jaeger ([SGLang docs](https://docs.sglang.io/references/production_metrics.html), checked 2026-11-24). vLLM ships a Grafana dashboard too (referenced in its design doc). Copying this pattern (one compose file, one dashboard) is cheap and demos well in a portfolio.
+- SGLang ships `examples/monitoring` with a `docker compose` Prometheus + Grafana stack, and a tracing compose with an OTel Collector + Jaeger ([SGLang docs](https://docs.sglang.io/references/production_metrics.html), checked 2026-11-24). vLLM ships a Grafana dashboard too (referenced in its design doc). Copying this pattern (one compose file, one dashboard) is cheap and demos well in public.
 - The whole stack (engine on CPU + Prometheus + Grafana) runs on the 14 GB laptop, so observability can be developed without a GPU.
 
 ## Options
@@ -191,27 +191,27 @@ Our HTTP server is cpp-httplib (D6), so prometheus-cpp's civetweb `pull` server 
 **Overall:** metrics first, built small and in-house behind an interface; reuse the ecosystem for storage, dashboards, device telemetry and profiling; defer OpenTelemetry tracing to an optional build. **Confidence: medium-high.** The main uncertainty is A1 vs A2 (both are fine; A1 wins on learning value and zero dependencies, A2 on effort).
 
 ### What to measure (v1 metric list)
-Names follow Prometheus rules (underscore, units, `_total`), and the part after the prefix copies vLLM where possible, so dashboards port by search-and-replace. Prefix shown as `tinyserve_` until R12 is settled.
+Names follow Prometheus rules (underscore, units, `_total`), and the part after the prefix copies vLLM where possible, so dashboards port by search-and-replace. Prefix shown as `ulie_` until R12 is settled.
 
 | Metric | Type | Definition (clock points) |
 |---|---|---|
-| `tinyserve_time_to_first_token_seconds` | histogram | HTTP arrival → first output token sent |
-| `tinyserve_request_time_per_output_token_seconds` | histogram | (e2e − TTFT) / (output tokens − 1); skip when ≤ 1 token (vLLM records 0; we should skip, and document it) |
-| `tinyserve_inter_token_latency_seconds` | histogram | gap between consecutive streamed tokens |
-| `tinyserve_e2e_request_latency_seconds` | histogram | arrival → last token / error |
-| `tinyserve_request_queue_time_seconds` | histogram | arrival → first scheduled |
-| `tinyserve_request_prefill_time_seconds`, `..._decode_time_seconds` | histogram | first scheduled → first token; first token → last |
-| `tinyserve_prompt_tokens_total`, `tinyserve_generation_tokens_total` | counter | tokens in / out (tokens/sec = `rate()`) |
-| `tinyserve_requests_total{status}` | counter | `ok`, `length`, `cancelled`, `error`, `rejected`, `timeout` (requests/sec and error rate via `rate()`) |
-| `tinyserve_num_requests_running`, `tinyserve_num_requests_waiting` | gauge | scheduler state |
-| `tinyserve_kv_cache_usage_ratio` | gauge | used blocks / total blocks (0–1) |
-| `tinyserve_kv_cache_blocks{state}` | gauge | free / used / cached |
-| `tinyserve_num_preemptions_total` | counter | preempted sequences |
-| `tinyserve_prefix_cache_queries_total`, `..._hits_total` | counter | when prefix caching lands |
-| `tinyserve_engine_step_seconds{phase}` | histogram | one engine iteration: prefill / decode / mixed |
-| `tinyserve_batch_size` | histogram | sequences per step |
-| `tinyserve_device_memory_bytes{kind}` | gauge | weights / kv / workspace / free, from the backend |
-| `tinyserve_build_info{version,commit,backend,device}` | gauge = 1 | what is running |
+| `ulie_time_to_first_token_seconds` | histogram | HTTP arrival → first output token sent |
+| `ulie_request_time_per_output_token_seconds` | histogram | (e2e − TTFT) / (output tokens − 1); skip when ≤ 1 token (vLLM records 0; we should skip, and document it) |
+| `ulie_inter_token_latency_seconds` | histogram | gap between consecutive streamed tokens |
+| `ulie_e2e_request_latency_seconds` | histogram | arrival → last token / error |
+| `ulie_request_queue_time_seconds` | histogram | arrival → first scheduled |
+| `ulie_request_prefill_time_seconds`, `..._decode_time_seconds` | histogram | first scheduled → first token; first token → last |
+| `ulie_prompt_tokens_total`, `ulie_generation_tokens_total` | counter | tokens in / out (tokens/sec = `rate()`) |
+| `ulie_requests_total{status}` | counter | `ok`, `length`, `cancelled`, `error`, `rejected`, `timeout` (requests/sec and error rate via `rate()`) |
+| `ulie_num_requests_running`, `ulie_num_requests_waiting` | gauge | scheduler state |
+| `ulie_kv_cache_usage_ratio` | gauge | used blocks / total blocks (0–1) |
+| `ulie_kv_cache_blocks{state}` | gauge | free / used / cached |
+| `ulie_num_preemptions_total` | counter | preempted sequences |
+| `ulie_prefix_cache_queries_total`, `..._hits_total` | counter | when prefix caching lands |
+| `ulie_engine_step_seconds{phase}` | histogram | one engine iteration: prefill / decode / mixed |
+| `ulie_batch_size` | histogram | sequences per step |
+| `ulie_device_memory_bytes{kind}` | gauge | weights / kv / workspace / free, from the backend |
+| `ulie_build_info{version,commit,backend,device}` | gauge = 1 | what is running |
 
 **Labels on every series:** `model_name`, `backend` (cuda / hip / cpu / …), `device` (index), `worker` (replica or process id; constant `0` in the one-process design). This meets the brief's "per model, backend and worker" at low cardinality. **Buckets:** start from the OTel GenAI boundaries (F2), extended upwards for CPU.
 
@@ -226,7 +226,7 @@ Names follow Prometheus rules (underscore, units, `_total`), and the part after 
 | `/metrics` HTTP route | Reuse | cpp-httplib (already chosen, D6) | No second HTTP stack |
 | Metric names / definitions | Reuse (conventions) | Prometheus naming + vLLM suffixes + OTel GenAI formulas/buckets | Comparability with vLLM/SGLang numbers (R13) |
 | Time-series storage, alerting | Reuse | Prometheus 3.x | Standard; free |
-| Dashboards | Reuse + build a JSON | Grafana, one dashboard file in `deploy/` | Portfolio demo; AGPL not an issue as a separate container |
+| Dashboards | Reuse + build a JSON | Grafana, one dashboard file in `deploy/` | Public demo; AGPL not an issue as a separate container |
 | Device telemetry (util, power, temp) | Reuse | DCGM exporter (NVIDIA), AMD Device Metrics Exporter, Intel XPU Manager, node_exporter | Vendors maintain them; engines don't do this |
 | Engine memory accounting | Build (abstract in backend) | `Backend::memory_stats()` → `device_memory_bytes{kind}` | Only the engine knows weights/KV/workspace split |
 | Direct NVML / AMD SMI polling | Defer | Optional backend hook for places with no exporter (Windows, Colab) | Duplicates exporters |
@@ -245,9 +245,9 @@ Names follow Prometheus rules (underscore, units, `_total`), and the part after 
 
 ## Impact on the PRD
 **Change** (draft [prd/observability.md](../../prd/observability.md)):
-- Rename metrics to the table above: keep the `tinyserve_` prefix, add vLLM-style suffixes (`time_to_first_token_seconds`, `request_queue_time_seconds`, `kv_cache_usage_ratio`), add units in names. Split TPOT and ITL explicitly and write the formulas into the PRD.
+- Rename metrics to the table above: keep the `ulie_` prefix, add vLLM-style suffixes (`time_to_first_token_seconds`, `request_queue_time_seconds`, `kv_cache_usage_ratio`), add units in names. Split TPOT and ITL explicitly and write the formulas into the PRD.
 - Labels: replace "`model` and `device`" with `model_name`, `backend`, `device`, `worker`, matching the brief.
-- Add `tinyserve_requests_total{status}` values `timeout` and `length`; add `request_prefill_time_seconds` / `request_decode_time_seconds`.
+- Add `ulie_requests_total{status}` values `timeout` and `length`; add `request_prefill_time_seconds` / `request_decode_time_seconds`.
 - Fix bucket boundaries in the PRD (OTel GenAI defaults + CPU extension) so dashboards and tests agree.
 
 **Add:**
@@ -255,7 +255,7 @@ Names follow Prometheus rules (underscore, units, `_total`), and the part after 
 - FR: `Backend::memory_stats()` in the backend interface (feeds domain 1 / architecture).
 - FR: `TS_RANGE` marker macro with NVTX / ROCTx / ITT / no-op implementations (replaces the NVTX/roctx wording in FR-O4).
 - FR (Could): `--trace-file` writes a Perfetto/Chrome trace of engine steps.
-- FR (Should): `deploy/monitoring/` docker compose with Prometheus + Grafana + dashboard JSON (move FR-O7 from Could to Should: cheap and high portfolio value).
+- FR (Should): `deploy/monitoring/` docker compose with Prometheus + Grafana + dashboard JSON (move FR-O7 from Could to Should: cheap and high demo value).
 - NFR: metrics overhead < 1 % of step time, measured on/off.
 - Docs: a short "what GPU utilisation does and doesn't mean" note.
 

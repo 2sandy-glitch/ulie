@@ -41,7 +41,7 @@
 - **Memory estimator:** KV formula plus a profiled worst-case forward; reject requests that can never fit.
 
 ## Consequences
-- **Good:** high concurrency per GPU; one manager for all backends; hybrids need a new cache type, not a rewrite; the core interview topic is built by hand.
+- **Good:** high concurrency per GPU; one manager for all backends; hybrids need a new cache type, not a rewrite; the core technique of modern engines is built by hand.
 - **Bad:** prefixes shorter than one block are never shared; we own every ref-count bug.
 - **Risks:** silent wrong output from ref counts (mitigation: invariant checks, cache on/off A/B tests); a 64-bit hash is weaker than sha256 (mitigation: token compare on hit); FlashAttention needs 256-token pages, so it is not a fast path here.
 

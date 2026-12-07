@@ -5,7 +5,7 @@
 ## What this is
 ULIE (Universal LLM Inference Engine): Santhosh's from-scratch LLM inference engine in C++20.
 Own kernels in CUDA C++ built for AMD with HIP, a CPU path everywhere, one binary, no Python at run
-time. A learning and portfolio project. Working repo name `tinyserve`; do not use that name in
+time. A learning project. The repo was renamed from `tinyserve` to `ulie`; do not use the old name in
 public text (D24). Rules for any AI agent: [AGENTS.md](AGENTS.md).
 
 ## Phase: build (v0.1.0 to v0.6.0, D37)

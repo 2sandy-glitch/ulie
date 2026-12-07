@@ -3955,7 +3955,7 @@ These three items were approved by the owner on 2026-11-26 (ADR-0016 and ADR-001
 - Attach the SPDX and CycloneDX SBOM to each release (NFR-S28).
 - Document the verify command.
 
-**Done when:** `gh attestation verify ulie-1.0.0-rc.1-linux-x64-cpu.tar.gz --repo <owner>/tinyserve` passes, and the release page lists the SBOM files. If the repo is private, the NFR-S29 slip goes in the 534b slip table with its reason.
+**Done when:** `gh attestation verify ulie-1.0.0-rc.1-linux-x64-cpu.tar.gz --repo <owner>/ulie` passes, and the release page lists the SBOM files. If the repo is private, the NFR-S29 slip goes in the 534b slip table with its reason.
 **Learn first:** SLSA Build L2 and provenance. Quiz: (1) What does an attestation prove, and what does it not prove? No note.
 
 ### ULIE-529a: Built-in TLS build flag (Could)

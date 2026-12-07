@@ -75,7 +75,7 @@ The MVP is the **end of M3**. At that point ULIE:
 - At M2, ULIE answers API requests, but it does not batch users and has no paged memory. That is
   a model runner. The skills the project must prove are memory, batching and latency under load
   ([D1](../decisions.md)).
-- The portfolio story is concurrency and memory efficiency, measured honestly. ULIE is not
+- The main story is concurrency and memory efficiency, measured honestly. ULIE is not
   expected to beat vLLM or llama.cpp on raw speed everywhere
   ([recommended-stack, "How the six goals are met"](../research/recommended-stack.md),
   [feasibility risk 7](../research/feasibility.md)). That story needs M3.

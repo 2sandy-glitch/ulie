@@ -359,7 +359,7 @@ and write the list down.
 pip install onnx
 python - <<'EOF'
 import onnx, collections
-m = onnx.load("/home/sandy/ortg/qwen3-0.6b-int4-cpu/model.onnx", load_external_data=False)
+m = onnx.load("/path/to/qwen3-0.6b-int4-cpu/model.onnx", load_external_data=False)
 print(collections.Counter(n.op_type for n in m.graph.node).most_common(15))
 print([i.name for i in m.graph.input][:8])
 EOF

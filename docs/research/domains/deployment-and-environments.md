@@ -221,7 +221,7 @@ YAML trade-off: YAML is the language of Kubernetes and Helm and vLLM's choice, b
 Further concrete choices:
 - **CUDA builds:** two builds, like llama.cpp: **CUDA 12.9** (driver ≥ 525, reaches old drivers) and **CUDA 13.x** (driver ≥ 580, newer GPUs). Fat binary for sm_75, sm_80, sm_86, sm_89, sm_90 plus PTX for the newest arch (exact list to confirm in Domain 1). Decide the default after recording the Kaggle/Colab driver version.
 - **CPU builds:** an x86 baseline (AVX2+FMA+F16C) and an AVX-512 variant chosen at start-up with `cpuid`; ARM: NEON baseline. AMX and SVE come later, through a reused library (oneDNN / KleidiAI) rather than own code. Start with 2–3 variants, not llama.cpp's full set.
-- **Start-up diagnostics (`tinyserve info` + start-up checks):** print and check the driver version against the runtime it was built for; compute capability against compiled archs; CPU ISA against the build variant; free VRAM/RAM against the model size. Fail with a message that says what is wrong and how to fix it ("driver 535 found; this build needs ≥ 580; use the cuda12 build or update the driver").
+- **Start-up diagnostics (`ulie info` + start-up checks):** print and check the driver version against the runtime it was built for; compute capability against compiled archs; CPU ISA against the build variant; free VRAM/RAM against the model size. Fail with a message that says what is wrong and how to fix it ("driver 535 found; this build needs ≥ 580; use the cuda12 build or update the driver").
 - **Packaging:** a tar.gz / zip with `RPATH=$ORIGIN` (Linux) or DLLs next to the exe (Windows); installs anywhere without admin. CUDA library redistribution terms (Attachment A of the CUDA EULA) are **unverified** here and go to Domain 15.
 - **Offline:** no network calls at run time by default. Models come from a local path. A separate optional `download` command. Builds support `FETCHCONTENT_FULLY_DISCONNECTED`.
 
@@ -238,7 +238,7 @@ Further concrete choices:
 | CPU ISA dispatch | Build (small) | 2–3 variants chosen at start-up, llama.cpp-style | Learning value; a small amount of code |
 | CPU GEMM for AMX/SVE | Reuse, Later | oneDNN / KleidiAI | Not worth building by hand |
 | Diagnostics (`info`, start-up checks) | Build | Own | A key part of the brief ("fail clearly") |
-| Dockerfiles, K8s example manifest | Build | Multi-stage, non-root, healthcheck; Deployment + Service + probes | Small, needed for the portfolio |
+| Dockerfiles, K8s example manifest | Build | Multi-stage, non-root, healthcheck; Deployment + Service + probes | Small, needed for the public demo |
 | Helm chart, operator, DRA driver | Skip (v1) | – | No value at this scale |
 | Windows / macOS / arm64 release builds | Defer | CI CPU builds first; GPU Windows build later | Testing cost |
 | Intel GPU, Metal, Vulkan, NPU backends | Defer | Backend interface allows them | Not testable now |

@@ -5,8 +5,8 @@
 > **Amendment 2026-11-30 (Santhosh; D23-D35).** This PRD is now a detailed requirements reference under the doc freeze ([D25](../decisions.md)). Where it disagrees with the December plan, the plan wins: v0.1.0 scope and dates are in [plan/scope.md](../plan/scope.md) and [plan/timeline.md](../plan/timeline.md) ([D26](../decisions.md)); M1-M5 are now the long-term [roadmap](../plan/roadmap.md). Other changes: generality first ([D23](../decisions.md)); targets as % of each device's roofline with REF-* as examples; INT4 weight-only is a v1.0 Must and any model size that fits is in scope ([D32](../decisions.md)); support tiers become validation status ([D33](../decisions.md)); design changes go through [RFCs](../rfcs/README.md) ([D35](../decisions.md)).
 
 This is the product requirements document (PRD) for **ULIE (Universal LLM Inference Engine)**.
-The binary is `ulie`. The GitHub repo is still named `tinyserve`; renaming it is the owner's
-action ([D8](../decisions.md)).
+The binary is `ulie` and the GitHub repo is `ulie` (renamed from `tinyserve` on 2026-12-07,
+[D8](../decisions.md)).
 
 The PRD says **what** ULIE must do, **for whom**, and **how we check it is done**. It does not
 say how each part is built. That lives in [architecture.md](../design-history/architecture.md) and the
@@ -286,7 +286,7 @@ The phase match is approximate. ADRs use phase labels; the PRD and NFRs use M1-M
 | No local GPU; dev laptop is an 8-core/16-thread AVX2 (Ryzen 7 7735HS) CPU with ~14 GB RAM (`lscpu`; the brief said 6-core) | M1 is CPU-only. GPU work runs on a free Kaggle T4, then rented GPUs at milestones | [feasibility §5](../research/feasibility.md) |
 | Small budget | Paid GPU time only for milestone runs. Every run follows the benchmark protocol so it need not be repeated | [feasibility §5](../research/feasibility.md), [benchmarking.md](../design-history/benchmarking.md) |
 | Public models and data only | Test and benchmark models are public Hugging Face models pinned by commit (for example Qwen3-0.6B, Qwen2.5-1.5B-Instruct) | D14, [nfr.md](../nfr.md) NFR-S09 |
-| Portfolio project | Results are published with misses and reasons, never tuned to fit | [nfr.md](../nfr.md) NFR-P01 |
+| Public project | Results are published with misses and reasons, never tuned to fit | [nfr.md](../nfr.md) NFR-P01 |
 | Optional Modal T4 credit | A scheduled GPU test job may use Modal (about $0.59/h, $30/month free credit, checked 2026-11-24). Optional, owner to confirm; Kaggle T4 is the fallback (TB-05) | [testing-and-benchmarking F7](../research/domains/testing-and-benchmarking.md) |
 
 ## Glossary

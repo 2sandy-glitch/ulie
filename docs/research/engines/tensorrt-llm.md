@@ -21,7 +21,7 @@ Scope as given: [brief.md, section 3](../brief.md). Nothing was run by hand for 
 4. How are in-flight batching and the KV cache designed, and what can a small engine copy?
 5. What hardware, OS and precisions does it support, and what does "NVIDIA only" cost?
 6. What do these facts say about **R1** (all C++ vs hybrid), **R2** (own kernels vs reuse) and **R4** (NVIDIA+AMD at start vs CUDA first)?
-7. Which pieces can tinyserve reuse, which should it only copy as ideas, and which should it build?
+7. Which pieces can ULIE reuse, which should it only copy as ideas, and which should it build?
 
 ## Sources
 Primary sources only, all checked 2026-11-24.
@@ -117,7 +117,7 @@ Evidence:
 - Newer files hint at more: `gen_preemption.py`, `prefix_wait_planner.py`, `waiting_queue.py`, `scheduler_v2.py` [S6] (contents not read).
 
 ### F5. KV cache
-| Feature | How TensorRT-LLM does it [S7] | Copy for tinyserve? |
+| Feature | How TensorRT-LLM does it [S7] | Copy for ULIE? |
 |---|---|---|
 | Layout | Pool of fixed-size blocks; tokens per block a power of two; several layers packed into one block | Yes (blocks); layer-packing optional |
 | GQA/MQA | Blocks sized by KV-head groups, not query heads | Yes (falls out of the formula in domain 5) |
@@ -210,7 +210,7 @@ Not run in this session (no GPU). Plan for one "ceiling" run, consistent with th
 ### R1: option C (hybrid with a C++ core). Confidence: medium
 - The strongest new fact: **NVIDIA had an all-C++ runtime and removed it** (F2). D6's reason "it's how production engines' cores are built (TensorRT-LLM...)" is out of date. vLLM and SGLang are Python-orchestrated too (see their teardowns).
 - But TRT-LLM did **not** go "all Python". It kept the per-step data structures (KV block manager, radix tree, capacity and micro-batch schedulers) and all kernels in C++ (F3). That split is the useful lesson.
-- For tinyserve: build the core (KV cache manager, scheduler, model runner, kernels) as a **C++ library with a C API**. Put a Python layer on top (bindings, tests, an early OpenAI server if domain 9 shows it ships faster). Keep a native C++ server possible, because the deployment note values a small binary and Windows support, which TRT-LLM gave up.
+- For ULIE: build the core (KV cache manager, scheduler, model runner, kernels) as a **C++ library with a C API**. Put a Python layer on top (bindings, tests, an early OpenAI server if domain 9 shows it ships faster). Keep a native C++ server possible, because the deployment note values a small binary and Windows support, which TRT-LLM gave up.
 - Why only medium: the final call also depends on domain 9 (server effort) and domain 10 (images, Windows). If the owner values "one binary" above speed of delivery, A stays defensible. The TRT-LLM evidence only shows that NVIDIA, with a large team, preferred velocity.
 
 ### R2: option K3 (hybrid). Confidence: medium-high

@@ -159,7 +159,7 @@ Important point: **an inference engine that downloads weights at run time does n
 ### 7. EU Cyber Resilience Act (CRA)
 - Manufacturer reporting duties started 11 September 2026. Duties for "open-source software stewards" apply from 11 December 2027 (S18).
 - Open source that is **not monetised** is outside the Act according to Travers Smith (S18). The OpenSSF guide warns that "open source is not exempt" once it is part of a commercial activity (S18).
-- For a free, non-commercial portfolio project this is not a requirement. But SBOM, a security policy and a vulnerability-reporting route are exactly what the CRA asks of products, so having them is good practice and good portfolio material. (Legal boundaries: unverified; not legal advice.)
+- For a free, non-commercial learning project this is not a requirement. But SBOM, a security policy and a vulnerability-reporting route are exactly what the CRA asks of products, so having them is good practice and a good quality signal. (Legal boundaries: unverified; not legal advice.)
 
 ### 8. Plugin architectures in real engines
 | Engine | Mechanism | Versioning |
@@ -216,7 +216,7 @@ Details of test design belong to domain 14; this note only fixes what maintainab
 **Releases:** SemVer tags; `CHANGELOG.md` in Keep a Changelog style (S19); a release checklist; release artifacts carry the SBOM, notices and a GitHub build attestation (domain 13).
 
 ### 12. Name check (bears on R12)
-"TinyServe" is already the name of an ICML 2025 workshop paper and arXiv preprint on query-aware KV-cache selection for LLM inference (S20). There also appear to be at least two GitHub projects with the name (seen only on mirrors; unverified). This is not a legal block (names are not copyright; no trademark search was done), but it hurts search visibility for a portfolio project and invites confusion with a published LLM-serving paper. "ULIE" was not checked (unverified).
+"TinyServe" is already the name of an ICML 2025 workshop paper and arXiv preprint on query-aware KV-cache selection for LLM inference (S20). There also appear to be at least two GitHub projects with the name (seen only on mirrors; unverified). This is not a legal block (names are not copyright; no trademark search was done), but it hurts search visibility for a public project and invites confusion with a published LLM-serving paper. "ULIE" was not checked (unverified).
 
 ## Options
 
@@ -226,7 +226,7 @@ Details of test design belong to domain 14; this note only fixes what maintainab
 | **Apache-2.0** | Yes | Same as vLLM, SGLang, TRT-LLM, FlashInfer | Yes | Needs a NOTICE file; not GPLv2 compatible |
 | MIT | No explicit | Same as llama.cpp | Yes | Shortest; no patent clause |
 | BSD-3 | No explicit | Same as FlashAttention, CUTLASS | Yes | Similar to MIT |
-| GPLv3 / AGPLv3 | Yes | Clashes with CUDA EULA copyleft clause; scares employers' legal teams | No | Rejected |
+| GPLv3 / AGPLv3 | Yes | Clashes with CUDA EULA copyleft clause; puts off companies' legal teams | No | Rejected |
 
 ### B. Plugin / backend architecture
 | Option | Effort | Performance | Portability | Learning value |

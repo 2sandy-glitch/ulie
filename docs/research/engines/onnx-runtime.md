@@ -34,7 +34,7 @@
    DirectML, QNN, CoreML, CPU?
 4. What does graph optimisation do, and does it matter for LLMs?
 5. How does ORT run LLMs (onnxruntime-genai)? How does it handle the KV cache and batching?
-6. What does this teach us about a backend abstraction for tinyserve?
+6. What does this teach us about a backend abstraction for ULIE?
 7. What evidence does ORT give on R1 (language), R2 (own kernels), R4 (AMD at start), R5
    (platform scope)?
 
@@ -248,7 +248,7 @@ use the CUDA 12.8 packages [S4]. Follow the [benchmark protocol](../../design-hi
 ## Options
 
 ### Lessons for a backend abstraction (what to copy, what not to)
-| ORT idea | Copy? | How it maps to tinyserve |
+| ORT idea | Copy? | How it maps to ULIE |
 |---|---|---|
 | Capability query (`GetCapability`) | Yes, at op level | `Backend::supports(op, dtype, shape_class)` so the model runner knows before running, and start-up can print exactly what is unsupported |
 | Ordered EP list with silent CPU fallback | **No** | The brief and BC-5 say no silent fallback. Fallback only with an explicit flag, logged |
@@ -312,7 +312,7 @@ and, cheaply, keep kernels HIP-portable so the AMD backend is a port, not a rewr
 
 ### R5: narrow v1 (CUDA + CPU); Metal, OpenVINO, Qualcomm as later plugins. Confidence: medium-high.
 ORT's breadth comes from vendor-maintained plugins and still churned (ROCm and ACL removed,
-DirectML frozen). For tinyserve, list Intel/Apple/NPU as "unsupported in v1, designed for later".
+DirectML frozen). For ULIE, list Intel/Apple/NPU as "unsupported in v1, designed for later".
 The brief's list stays as the long-term target, reached through a versioned backend boundary.
 
 ### Reuse / abstract / build
