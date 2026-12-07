@@ -213,6 +213,56 @@ TEST_F(TinyEngine, BatchedEqualsAloneBitwise) {
     EXPECT_EQ(e->stats().running, 0U);
 }
 
+TEST_F(TinyEngine, ChunkedPrefillOnEqualsOffBitwise) {
+    // T30: the same requests with chunking off (whole prompts), on with a small budget, and on
+    // with a 3-token chunk cap give the same tokens, bit for bit. Prompts are 3..20 tokens.
+    const auto base = requests(8, 11);
+    EngineConfig off = small_config();
+    off.scheduler.max_num_batched_tokens = 64;  // holds every request whole
+    off.scheduler.enable_chunked_prefill = false;
+    EngineConfig small_budget = small_config();  // budget 8: prompts over 8 are chunked
+    EngineConfig capped = off;
+    capped.scheduler.enable_chunked_prefill = true;
+    capped.scheduler.long_prefill_token_threshold = 3;
+    std::vector<uint64_t> steps;
+    const std::vector<EngineConfig> configs = {off, small_budget, capped};
+    for (std::size_t c = 0; c < configs.size(); ++c) {
+        auto e = make(configs[c]);
+        ASSERT_NE(e, nullptr);
+        for (EngineRequest r : base) {
+            r.id += 1000 * c;
+            ASSERT_TRUE(e->submit(r).ok());
+        }
+        run_to_idle(*e);
+        steps.push_back(e->stats().steps);
+    }
+    const auto got = out_.snapshot();
+    for (const EngineRequest& r : base) {
+        const Collected& whole = got.at(r.id);
+        EXPECT_EQ(static_cast<int64_t>(whole.tokens.size()), r.params.max_tokens);
+        EXPECT_EQ(got.at(r.id + 1000).tokens, whole.tokens) << "small budget, request " << r.id;
+        EXPECT_EQ(got.at(r.id + 2000).tokens, whole.tokens) << "chunk cap 3, request " << r.id;
+    }
+    // Chunking really happened: the chunked runs needed more steps.
+    EXPECT_GT(steps[1], steps[0]);
+    EXPECT_GT(steps[2], steps[0]);
+}
+
+TEST_F(TinyEngine, ChunkingOffRefusesRequestsLongerThanTheBudget) {
+    EngineConfig off = small_config();  // budget 8
+    off.scheduler.enable_chunked_prefill = false;
+    auto e = make(off);
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.prompt.assign(6, 5);
+    r.params.max_tokens = 3;                                      // 9 tokens > 8
+    EXPECT_EQ(e->submit(r).code(), ErrorCode::kInvalidArgument);  // the server answers 400
+    r.params.max_tokens = 2;                                      // 8 tokens fit
+    EXPECT_TRUE(e->submit(r).ok());
+    run_to_idle(*e);
+    EXPECT_EQ(out_.snapshot().at(r.id).finish, FinishReason::kLength);
+}
+
 TEST_F(TinyEngine, RecomputePreemptionStillEqualsAlone) {
     EngineConfig c = small_config();
     c.scheduler.admission = AdmissionMode::kRecompute;

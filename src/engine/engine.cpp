@@ -136,6 +136,12 @@ Status Engine::submit(EngineRequest request) {
                                         ") exceeds the model's " + std::to_string(max_pos) +
                                         " positions");
     }
+    const int64_t budget = config_.scheduler.max_num_batched_tokens;
+    if (!config_.scheduler.enable_chunked_prefill && total > budget) {
+        return Status::invalid_argument("engine: prompt plus max_tokens (" + std::to_string(total) +
+                                        ") exceeds max_num_batched_tokens (" +
+                                        std::to_string(budget) + ") with chunked prefill off");
+    }
     {
         const std::lock_guard<std::mutex> lock(mutex_);
         if (stop_ || draining_.load()) {
