@@ -141,6 +141,7 @@ Result<engine::EngineConfig> make_engine_config(const Config& config,
     ec.scheduler.max_num_batched_tokens = config.max_num_batched_tokens;
     ec.scheduler.admission = scheduler::AdmissionMode::kNoEvict;
     ec.scheduler.enable_chunked_prefill = config.chunked_prefill;
+    ec.scheduler.enable_prefix_caching = config.prefix_caching;
     ec.max_waiting = std::max<std::size_t>(max_queue, 1);
     ec.block_size = 16;
     const models::ModelConfig& mc = model.config();
@@ -240,6 +241,7 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
                  {{"max_num_seqs", engine_config->scheduler.max_num_seqs},
                   {"max_num_batched_tokens", engine_config->scheduler.max_num_batched_tokens},
                   {"chunked_prefill", engine_config->scheduler.enable_chunked_prefill},
+                  {"prefix_caching", engine_config->scheduler.enable_prefix_caching},
                   {"kv_blocks", engine_config->num_blocks},
                   {"kv_block_size", engine_config->block_size},
                   {"kv_tokens",

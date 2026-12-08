@@ -57,6 +57,10 @@ ServerMetrics::ServerMetrics(std::string_view model_name, std::string_view backe
                                 "pool).")),
       preemptions_(registry_.counter("ulie_num_preemptions_total",
                                      "Requests preempted by the scheduler since start.")),
+      prefix_queries_(registry_.counter("ulie_prefix_cache_queries_total",
+                                        "Prompt tokens looked up in the prefix cache.")),
+      prefix_hits_(registry_.counter("ulie_prefix_cache_hits_total",
+                                     "Prompt tokens served from the prefix cache.")),
       prompt_tokens_(
           registry_.counter("ulie_prompt_tokens_total", "Prompt tokens of ended requests.")),
       generation_tokens_(
@@ -133,9 +137,15 @@ std::string ServerMetrics::render(const EngineStats& stats) {
     kv_usage_.set(stats.kv_blocks_total > 0 ? static_cast<double>(stats.kv_blocks_used) /
                                                   static_cast<double>(stats.kv_blocks_total)
                                             : 0.0);
-    if (stats.preemptions > preemptions_.value()) {
-        preemptions_.inc(stats.preemptions - preemptions_.value());
-    }
+    // Engine totals are cumulative; move each counter up to them.
+    const auto catch_up = [](obs::Counter& c, std::uint64_t total) {
+        if (total > c.value()) {
+            c.inc(total - c.value());
+        }
+    };
+    catch_up(preemptions_, stats.preemptions);
+    catch_up(prefix_queries_, stats.prefix_query_tokens);
+    catch_up(prefix_hits_, stats.prefix_hit_tokens);
     return registry_.write_prometheus();
 }
 

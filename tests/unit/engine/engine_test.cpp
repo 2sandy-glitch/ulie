@@ -248,6 +248,59 @@ TEST_F(TinyEngine, ChunkedPrefillOnEqualsOffBitwise) {
     EXPECT_GT(steps[2], steps[0]);
 }
 
+TEST_F(TinyEngine, PrefixCacheOnEqualsOffBitwise) {
+    // T31: requests sharing a 13-token "system prompt" (some also a longer one) give the same
+    // tokens with the prefix cache on as off and as each alone, bit for bit: in a roomy pool, and
+    // in a tight pool where cached blocks are evicted and requests are preempted. Half the
+    // requests arrive after the first half ended, so they hit blocks freed into the cache.
+    auto base = requests(8, 21);
+    std::vector<int32_t> system;
+    for (int32_t t = 0; t < 13; ++t) {
+        system.push_back(5 + (t * 7) % 40);
+    }
+    for (std::size_t i = 0; i < base.size(); ++i) {
+        std::vector<int32_t> p = system;
+        if (i % 3 == 0) {
+            p.insert(p.end(), {9, 8, 7, 6, 5});  // a longer shared prefix for every third
+        }
+        p.insert(p.end(), base[i].prompt.begin(), base[i].prompt.end());
+        base[i].prompt = std::move(p);
+    }
+    EngineConfig off = small_config();
+    EngineConfig on = off;
+    on.scheduler.enable_prefix_caching = true;
+    EngineConfig tight = on;
+    tight.scheduler.admission = AdmissionMode::kRecompute;
+    tight.num_blocks = 14;  // 56 tokens: evictions and preemptions
+    const std::vector<EngineConfig> configs = {off, on, tight};
+    std::vector<ulie::engine::EngineStats> stats;
+    for (std::size_t c = 0; c < configs.size(); ++c) {
+        auto e = make(configs[c]);
+        ASSERT_NE(e, nullptr);
+        for (std::size_t half = 0; half < 2; ++half) {
+            for (std::size_t i = half; i < base.size(); i += 2) {
+                EngineRequest r = base[i];
+                r.id += 1000 * c;
+                ASSERT_TRUE(e->submit(r).ok());
+            }
+            run_to_idle(*e);
+        }
+        stats.push_back(e->stats());
+    }
+    expect_equal_alone(base);  // cache off equals alone
+    const auto got = out_.snapshot();
+    for (const EngineRequest& r : base) {
+        const std::vector<int32_t>& want = got.at(r.id).tokens;
+        EXPECT_EQ(got.at(r.id + 1000).tokens, want) << "cache on, request " << r.id;
+        EXPECT_EQ(got.at(r.id + 2000).tokens, want) << "cache on, tight pool, request " << r.id;
+    }
+    EXPECT_EQ(stats[0].prefix_hit_tokens, 0U);
+    EXPECT_GT(stats[1].prefix_hit_tokens, 0U);  // the cache was really used
+    EXPECT_GT(stats[2].prefix_hit_tokens, 0U);
+    EXPECT_GE(stats[1].prefix_query_tokens, stats[1].prefix_hit_tokens);
+    EXPECT_EQ(stats[1].kv_blocks_used, 0);  // cached blocks are evictable, not used
+}
+
 TEST_F(TinyEngine, ChunkingOffRefusesRequestsLongerThanTheBudget) {
     EngineConfig off = small_config();  // budget 8
     off.scheduler.enable_chunked_prefill = false;

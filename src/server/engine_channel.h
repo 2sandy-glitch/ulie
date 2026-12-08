@@ -104,6 +104,9 @@ struct EngineStats {
     std::int64_t kv_blocks_used = 0;
     std::int64_t kv_blocks_total = 0;
     std::uint64_t preemptions = 0;  // since start
+    // Prefix caching, in tokens since start (0 when the engine has no prefix cache).
+    std::uint64_t prefix_query_tokens = 0;
+    std::uint64_t prefix_hit_tokens = 0;
 };
 
 class EngineChannel {
