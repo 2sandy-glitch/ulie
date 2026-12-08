@@ -59,6 +59,21 @@ Result<AppendResult> BlockTable::append_slots(BlockPool& pool, int64_t k) {
     return out;
 }
 
+Result<BlockTable> BlockTable::adopt(BlockPool& pool, std::span<const BlockId> blocks) {
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        if (Status s = pool.inc_ref(blocks[i]); !s.ok()) {
+            for (size_t j = 0; j < i; ++j) {
+                (void)pool.dec_ref(blocks[j]);  // undo; these refs were just taken
+            }
+            return s;
+        }
+    }
+    BlockTable t;
+    t.blocks_.assign(blocks.begin(), blocks.end());
+    t.num_tokens_ = static_cast<int64_t>(blocks.size()) * pool.block_size();
+    return t;
+}
+
 Result<BlockTable> BlockTable::fork(BlockPool& pool) const {
     for (size_t i = 0; i < blocks_.size(); ++i) {
         if (Status s = pool.inc_ref(blocks_[i]); !s.ok()) {

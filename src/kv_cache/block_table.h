@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "kv_cache/block_pool.h"
@@ -46,6 +47,10 @@ public:
 
     // A new table sharing every block (each ref + 1), with the same token count.
     Result<BlockTable> fork(BlockPool& pool) const;
+
+    // A new table holding `blocks`, all full, each taking one more ref (an evictable block is
+    // revived). Prefix caching (T31) attaches cached blocks this way. All or nothing.
+    static Result<BlockTable> adopt(BlockPool& pool, std::span<const BlockId> blocks);
 
     // Drops every ref, last block first (FR-K08: a prefix's tail is evicted before its head), and
     // empties the table.

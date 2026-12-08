@@ -266,6 +266,53 @@ TEST(Scheduler, ChunkingOffRefusesWhatCouldNeverBeScheduledWhole) {
     EXPECT_EQ(Scheduler::create(bad, kv).status().code(), ErrorCode::kInvalidArgument);
 }
 
+TEST(Scheduler, PrefixCacheSkipsTheCachedBlocksOfALaterRequest) {
+    SchedulerConfig cfg{.max_num_batched_tokens = 64, .max_num_seqs = 8};
+    cfg.enable_prefix_caching = true;
+    Harness h(cfg, 64, 4);
+    Request a = make_req(1, 10, 2);  // tokens 100..109
+    Request b = a;
+    b.id = 2;
+    b.prompt.push_back(7);  // same 10 tokens, then one more
+    Request same = a;
+    same.id = 3;  // the very same prompt: only 2 full blocks may attach, the rest is computed
+    ASSERT_TRUE(h.sched().add(a).ok());
+    EXPECT_EQ(h.step().items, items({{.id = 1, .num_computed = 0, .num_tokens = 10}}));
+    ASSERT_TRUE(h.sched().add(b).ok());
+    ASSERT_TRUE(h.sched().add(same).ok());
+    // Blocks [100..103] and [104..107] are cached; 8 tokens of each new request are skipped.
+    EXPECT_EQ(h.step().items, items({{.id = 1, .num_computed = 10, .num_tokens = 1},
+                                     {.id = 2, .num_computed = 8, .num_tokens = 3},
+                                     {.id = 3, .num_computed = 8, .num_tokens = 2}}));
+    EXPECT_EQ(h.sched().prefix_query_tokens(), 10U + 11U + 10U);
+    EXPECT_EQ(h.sched().prefix_hit_tokens(), 16U);
+}
+
+TEST(Scheduler, PrefixCacheAlwaysComputesTheLastToken) {
+    SchedulerConfig cfg{.max_num_batched_tokens = 64, .max_num_seqs = 8};
+    cfg.enable_prefix_caching = true;
+    Harness h(cfg, 64, 4);
+    std::vector<RequestId> finished;
+    ASSERT_TRUE(h.sched().add(make_req(1, 8, 1)).ok());  // exactly 2 blocks
+    (void)h.step(&finished);
+    ASSERT_EQ(finished.size(), 1U);
+    ASSERT_TRUE(h.sched().add(make_req(1, 8, 1)).ok());  // same id and prompt, after it ended
+    // A whole-prompt hit would leave nothing to compute: the last block is computed again.
+    EXPECT_EQ(h.step(&finished).items, items({{.id = 1, .num_computed = 4, .num_tokens = 4}}));
+}
+
+TEST(Scheduler, PrefixCacheOffSchedulesFromZero) {
+    Harness h({.max_num_batched_tokens = 64, .max_num_seqs = 8}, 64, 4);
+    ASSERT_TRUE(h.sched().add(make_req(1, 10, 2)).ok());
+    (void)h.step();
+    Request b = make_req(1, 10, 2);
+    b.id = 2;
+    ASSERT_TRUE(h.sched().add(b).ok());
+    EXPECT_EQ(h.step().items, items({{.id = 1, .num_computed = 10, .num_tokens = 1},
+                                     {.id = 2, .num_computed = 0, .num_tokens = 10}}));
+    EXPECT_EQ(h.sched().prefix_hit_tokens(), 0U);
+}
+
 TEST(Scheduler, NoEvictAdmitsOnlyWhatCanFinish) {
     // 4 blocks of 2: each request needs 3 blocks at max_tokens (3 + 3 = 6 tokens).
     Harness h(

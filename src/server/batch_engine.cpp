@@ -102,7 +102,9 @@ EngineStats BatchEngine::stats() const {
                        .max_waiting = s.max_waiting,
                        .kv_blocks_used = s.kv_blocks_used,
                        .kv_blocks_total = s.kv_blocks_total,
-                       .preemptions = s.preemptions};
+                       .preemptions = s.preemptions,
+                       .prefix_query_tokens = s.prefix_query_tokens,
+                       .prefix_hit_tokens = s.prefix_hit_tokens};
 }
 
 engine::EngineStats BatchEngine::engine_stats() const {

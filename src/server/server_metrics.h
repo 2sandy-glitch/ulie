@@ -65,6 +65,8 @@ private:
     obs::Gauge& waiting_;
     obs::Gauge& kv_usage_;
     obs::Counter& preemptions_;
+    obs::Counter& prefix_queries_;
+    obs::Counter& prefix_hits_;
     obs::Counter& prompt_tokens_;
     obs::Counter& generation_tokens_;
     obs::Counter& finished_stop_;

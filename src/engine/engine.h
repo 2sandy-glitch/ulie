@@ -95,6 +95,8 @@ struct EngineStats {
     std::size_t max_waiting = 0;
     uint64_t steps = 0;
     uint64_t preemptions = 0;
+    uint64_t prefix_query_tokens = 0;  // prefix caching (T31), tokens since start
+    uint64_t prefix_hit_tokens = 0;
     int32_t kv_blocks_used = 0;
     int32_t kv_blocks_total = 0;
 };

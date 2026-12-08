@@ -430,6 +430,8 @@ void Engine::publish_stats() {
     s.max_waiting = config_.max_waiting;
     s.steps = scheduler_->num_steps();
     s.preemptions = scheduler_->num_preemptions();
+    s.prefix_query_tokens = scheduler_->prefix_query_tokens();
+    s.prefix_hit_tokens = scheduler_->prefix_hit_tokens();
     s.kv_blocks_total = kv_->pool().num_blocks();
     s.kv_blocks_used = s.kv_blocks_total - kv_->pool().num_available();
     bool idle = false;

@@ -120,6 +120,12 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   whole or waits, and a request longer than `max-num-batched-tokens` is refused with 400. Output
   with chunking on equals output with it off, bit for bit, on CPU.
 
+- Prefix caching, task T31 (2026-12-08): a request whose prompt starts like an earlier one
+  reuses the cached KV blocks of that prefix (hash chain, LRU eviction, collision-safe compare).
+  New `prefix-caching` config key (`on`/`off`, default `on`) and `/metrics` counters
+  `ulie_prefix_cache_queries_total` and `ulie_prefix_cache_hits_total`. Output with the cache on
+  equals output with it off, bit for bit, on CPU.
+
 ### Fixed
 
 - Engine admission (T15, found in the T18 load check): a burst of requests submitted together

@@ -30,6 +30,11 @@ struct SchedulerConfig {
     // refused at add() because it could never be scheduled whole (vLLM's rule: the budget must
     // hold the model length). The threshold above needs chunking on.
     bool enable_chunked_prefill = true;
+    // Prefix caching (T31, vLLM's enable_prefix_caching). On: a newly admitted (or re-admitted
+    // preempted) request starts from the cached KV blocks of its longest cached prefix, and full
+    // blocks are cached as their KV is written. At least one token is always computed. Off by
+    // default here so the S3 trace replay stays exact; the `prefix-caching` setting turns it on.
+    bool enable_prefix_caching = false;
 };
 
 // kInvalidArgument naming the bad field: budget and max_num_seqs must be >= 1, the threshold >= 0.

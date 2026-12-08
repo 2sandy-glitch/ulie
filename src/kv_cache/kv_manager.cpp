@@ -3,6 +3,8 @@
 
 #include "kv_cache/kv_manager.h"
 
+#include <algorithm>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -58,6 +60,7 @@ Status KvManager::free(RequestId request) {
     }
     Status s = it->second.release(pool_);
     tables_.erase(it);
+    registered_.erase(request);
     diffs_.push_back({DiffOp::kDrop, request, -1, kNullBlock});
     return s;
 }
@@ -90,20 +93,54 @@ Status KvManager::register_full_blocks(RequestId request, std::span<const int32_
                                         req_str(request) + " has slots for");
     }
     const auto bs = static_cast<size_t>(pool_.block_size());
-    BlockHash parent = kRootParent;
-    for (size_t i = 0; (i + 1) * bs <= tokens.size(); ++i) {
-        BlockKey key = make_block_key(parent, tokens.subspan(i * bs, bs), extras);
-        parent = key.hash;
+    Registered& done = registered_[request];
+    for (size_t i = done.blocks; (i + 1) * bs <= tokens.size(); ++i) {
+        BlockKey key = make_block_key(done.parent, tokens.subspan(i * bs, bs), extras);
+        const BlockHash hash = key.hash;
         const BlockId b = t->blocks()[i];
-        if (const BlockKey* held = pool_.key(b); held != nullptr && *held == key) {
-            continue;
+        if (const BlockKey* held = pool_.key(b); held == nullptr || *held != key) {
+            if (Status s = pool_.set_key(b, std::move(key));
+                !s.ok() && s.code() != ErrorCode::kAlreadyExists) {
+                return s;  // kAlreadyExists: another block caches this content; b stays unkeyed
+            }
         }
-        if (Status s = pool_.set_key(b, std::move(key));
-            !s.ok() && s.code() != ErrorCode::kAlreadyExists) {
-            return s;
-        }
+        done.blocks = i + 1;
+        done.parent = hash;
     }
     return {};
+}
+
+Result<int64_t> KvManager::attach_prefix(RequestId request, std::span<const int32_t> tokens,
+                                         const BlockHashExtras& extras, int64_t max_tokens) {
+    if (tables_.contains(request)) {
+        return Status::already_exists("attach_prefix: " + req_str(request) + " has a table");
+    }
+    const auto bs = static_cast<size_t>(pool_.block_size());
+    const size_t limit =
+        max_tokens > 0 ? std::min(tokens.size(), static_cast<size_t>(max_tokens)) : size_t{0};
+    std::vector<BlockId> hit;
+    BlockHash parent = kRootParent;
+    for (size_t start = 0; start + bs <= limit; start += bs) {
+        const BlockKey key = make_block_key(parent, tokens.subspan(start, bs), extras);
+        const std::optional<BlockId> b = pool_.lookup(key);
+        if (!b.has_value()) {
+            break;
+        }
+        hit.push_back(*b);
+        parent = key.hash;
+    }
+    if (hit.empty()) {
+        return int64_t{0};
+    }
+    ULIE_ASSIGN_OR_RETURN(BlockTable t, BlockTable::adopt(pool_, hit));
+    diffs_.push_back({DiffOp::kCreate, request, -1, kNullBlock});
+    for (size_t i = 0; i < hit.size(); ++i) {
+        diffs_.push_back({DiffOp::kAppend, request, static_cast<int32_t>(i), hit[i]});
+    }
+    const int64_t attached = t.num_tokens();
+    tables_.emplace(request, std::move(t));
+    registered_[request] = {.blocks = hit.size(), .parent = parent};
+    return attached;
 }
 
 int64_t KvManager::prefix_hit(std::span<const int32_t> tokens,

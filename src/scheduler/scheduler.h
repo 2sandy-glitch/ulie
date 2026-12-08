@@ -67,6 +67,12 @@ public:
 
     [[nodiscard]] uint64_t num_preemptions() const noexcept { return preemptions_; }
 
+    // Prefix caching counters since start, in tokens: tokens of admitted requests looked up, and
+    // tokens served from the cache (vLLM's prefix_cache_queries and prefix_cache_hits).
+    [[nodiscard]] uint64_t prefix_query_tokens() const noexcept { return prefix_queries_; }
+
+    [[nodiscard]] uint64_t prefix_hit_tokens() const noexcept { return prefix_hits_; }
+
     // Scheduler and KV invariants, checked between steps (after update): the KV manager's own
     // check; every request in exactly one queue with a matching state; a running request's KV
     // table holds exactly num_computed tokens; a waiting or preempted request holds no table;
@@ -88,6 +94,8 @@ private:
     std::vector<RequestId> running_;  // admission order; the back is the latest admitted
     uint64_t steps_ = 0;
     uint64_t preemptions_ = 0;
+    uint64_t prefix_queries_ = 0;
+    uint64_t prefix_hits_ = 0;
 };
 
 }  // namespace ulie::scheduler

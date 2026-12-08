@@ -62,12 +62,17 @@ TEST(ServerMetrics, GaugesFollowTheEngineAndTextStaysValid) {
                                             .max_waiting = 8,
                                             .kv_blocks_used = 25,
                                             .kv_blocks_total = 100,
-                                            .preemptions = 4});
+                                            .preemptions = 4,
+                                            .prefix_query_tokens = 120,
+                                            .prefix_hit_tokens = 64});
     EXPECT_EQ(ulie_test::check_prometheus_text(text), "") << text;
     EXPECT_NE(text.find("ulie_num_requests_running{" + labels + "} 2\n"), std::string::npos);
     EXPECT_NE(text.find("ulie_num_requests_waiting{" + labels + "} 3\n"), std::string::npos);
     EXPECT_NE(text.find("ulie_kv_cache_usage_perc{" + labels + "} 0.25\n"), std::string::npos);
     EXPECT_NE(text.find("ulie_num_preemptions_total{" + labels + "} 4\n"), std::string::npos);
+    EXPECT_NE(text.find("ulie_prefix_cache_queries_total{" + labels + "} 120\n"),
+              std::string::npos);
+    EXPECT_NE(text.find("ulie_prefix_cache_hits_total{" + labels + "} 64\n"), std::string::npos);
     // The preemption counter follows the engine's total and never goes back.
     text = m.render(EngineStats{.waiting = 0,
                                 .running = 0,

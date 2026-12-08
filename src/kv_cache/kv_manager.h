@@ -20,9 +20,11 @@
 // touches blocks. The engine also takes the staged diffs (D28) and the CSR export (FR-K09) each
 // step. One engine thread owns this object (D28); it is not thread-safe.
 //
-// Prefix caching (T31) builds on register_full_blocks / prefix_hit: T12 gives the versioned hash,
-// the keyed lookup with a full token compare, and the evictable LRU; attaching a hit to a new
-// request's table is T31.
+// Prefix caching (T31): register_full_blocks keys a request's full blocks as their KV is written;
+// attach_prefix gives a new request the cached blocks of its longest matching prefix. A block is
+// matched by its hash chain (each block's hash includes its parent's) and then by a full compare
+// of tokens, parent and extras, so a hash collision is a miss. Freed keyed blocks stay cached on
+// the evictable LRU until allocate() reuses them.
 
 namespace ulie::kv {
 
@@ -55,6 +57,14 @@ public:
     [[nodiscard]] int64_t prefix_hit(std::span<const int32_t> tokens,
                                      const BlockHashExtras& extras) const;
 
+    // Creates the table of a new `request` from the cached blocks of its longest cached prefix,
+    // at most `max_tokens` tokens (whole blocks only), taking a ref on each. Returns the tokens
+    // attached; 0 creates no table. The caller keeps max_tokens below the request's token count,
+    // so at least one token is computed and there are logits to sample from. A request that
+    // already has a table is kAlreadyExists.
+    Result<int64_t> attach_prefix(RequestId request, std::span<const int32_t> tokens,
+                                  const BlockHashExtras& extras, int64_t max_tokens);
+
     // Staged diffs since the last call, oldest first; clears them.
     [[nodiscard]] std::vector<BlockTableDiff> take_diffs();
 
@@ -81,6 +91,15 @@ private:
 
     BlockPool pool_;
     std::unordered_map<RequestId, BlockTable> tables_;
+
+    // Per request: leading full blocks already keyed and the hash of the last one, so
+    // register_full_blocks hashes each block once instead of from block 0 every step.
+    struct Registered {
+        size_t blocks = 0;
+        BlockHash parent = kRootParent;
+    };
+
+    std::unordered_map<RequestId, Registered> registered_;
     std::vector<BlockTableDiff> diffs_;
 };
 

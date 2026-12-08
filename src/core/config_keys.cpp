@@ -50,7 +50,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 24> kKeys{{
+constexpr std::array<ConfigKeySpec, 25> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -193,6 +193,18 @@ constexpr std::array<ConfigKeySpec, 24> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::string(c.chunked_prefill ? "on" : "off"); }},
+    {.name = "prefix-caching",
+     .env = "ULIE_PREFIX_CACHING",
+     .type = ConfigValueType::kEnum,
+     .default_value = "on",
+     .help = "Reuse cached KV blocks for prompts that share a prefix (on); output is the same "
+             "either way",
+     .choices = kOnOff,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.prefix_caching = t == "on";
+         return {};
+     },
+     .render = [](const Config& c) { return std::string(c.prefix_caching ? "on" : "off"); }},
     {.name = "api-key-file",
      .env = "ULIE_API_KEY_FILE",
      .type = ConfigValueType::kPath,
