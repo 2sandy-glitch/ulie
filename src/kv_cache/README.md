@@ -1,6 +1,6 @@
 # src/kv_cache/
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T12) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Paged KV cache memory: blocks, block tables and the prefix cache.
 

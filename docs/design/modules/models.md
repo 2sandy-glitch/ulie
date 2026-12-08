@@ -1,6 +1,6 @@
 # Module: models
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T08, T11) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/models/`. Part of [architecture v2](../README.md).
 
@@ -72,6 +72,172 @@ in [engine-loop](engine-loop.md).
 ## Not in v0.1.0
 
 MoE, sliding window, MLA, hybrid linear attention, image input. See [plan/roadmap.md](../../plan/roadmap.md).
+
+## As built (T08, 2026-12-01)
+
+Branch `feat/T08-model-registry` (stacked on T07). Namespace `ulie::models`. The layer builder,
+RoPE maths and per-layer cache spec are T11 and later; T08 is the description and the checks.
+
+### Public API
+
+| Header | Item | What it does |
+|---|---|---|
+| [model_config.h](../../../include/ulie/model_config.h) | `ModelConfig` | One normalised struct: family (`kLlamaLayout`), architecture string, model type, sizes, KV heads, head dim, `rms_norm_eps`, `rope_theta`, `RopeScaling` (`kNone` / `kLlama3` + its four fields), max positions, `tie_word_embeddings`, `attention_bias` (q/k/v), `o_proj_bias`, `qk_norm`, `torch_dtype`, bos/eos/pad ids, sliding-window settings (recorded), `generation` |
+| | `parse_model_config(text)`, `load_model_config(dir)` | Strict parse (1 MiB, depth 16, no duplicate keys, via the loader's `parse_strict_json`); the folder reader adds the optional `generation_config.json` and prefixes errors with the file path |
+| | `GenerationDefaults`, `parse_generation_config(text)` | bos, eos list, pad, do_sample, temperature, top_k, top_p, repetition_penalty, max_new_tokens: recorded only, never applied (greedy golden mode must not pick them up) |
+| | `ModelConfig::stop_token_ids()` | generation_config's eos list when present, else config.json's |
+| [model_registry.h](../../../include/ulie/model_registry.h) | `ArchEntry`, `architecture_entries()`, `find_architecture(name)`, `supported_architectures()` | Registry rows are data: family, status (supported / planned + version), bias rule, QK norm, weight-name description, accepted options |
+| [model_weights.h](../../../include/ulie/model_weights.h) | `expected_weights(cfg)`, `is_ignorable_weight(name)` | The weight-name map: HF names and shapes per layer, switched by bias, QK norm and tie |
+| | `check_weights(cfg, ws)` -> `WeightReport`, `validate_weights(cfg, ws)` | Presence, shape and dtype (f32/f16/bf16) of every expected tensor, plus tensors the map does not know; every problem is listed, not only the first |
+
+Change from the sketch above: `ArchSpec` holds no function pointers. One Llama-layout normaliser
+reads the entry's switches (`AttentionBiasRule`, `qk_norm`), so a same-family model is one table
+row. nlohmann::json stays out of public headers.
+
+### Registry
+
+| Architecture | Status | Bias rule | QK norm | RoPE scaling accepted |
+|---|---|---|---|---|
+| `Qwen3ForCausalLM` | supported | `attention_bias` switches q/k/v/o bias (default false) | yes | default |
+| `Qwen2ForCausalLM` (Qwen2, Qwen2.5) | supported | q/k/v bias always, o never (as HF Qwen2); key ignored | no | default |
+| `LlamaForCausalLM` (Llama 3, 3.1, 3.2) | supported | `attention_bias` switches q/k/v/o bias | no | default, llama3 |
+| `MistralForCausalLM` | planned v0.2 | n/a | n/a | refused: "planned for v0.2" |
+
+Anything else: `kUnsupported`, naming the string and listing the supported ones (FR-M22).
+
+### Normaliser rules
+
+| Key | Rule |
+|---|---|
+| `architectures` | Non-empty list of strings; the first is used (extra names logged at debug) |
+| `vocab_size`, `hidden_size`, `intermediate_size`, `num_hidden_layers`, `num_attention_heads`, `max_position_embeddings` | Required JSON integers, 1..cap (caps keep every shape product inside int64) |
+| `num_key_value_heads` | Default: heads. Must divide heads |
+| `head_dim` | Default: hidden / heads (must divide evenly, else refused naming `head_dim`) |
+| `rms_norm_eps`, `rope_theta`, `tie_word_embeddings`, `hidden_act` | Defaults 1e-6, 10000, false, `silu` (the HF defaults for all three families). `hidden_act` other than `silu` is refused |
+| `rope_scaling` / `rope_parameters` | `rope_type` or old `type`; `default` = none; `llama3` needs factor, low/high freq factors (high > low) and original max positions; `linear`, `dynamic`, `yarn`, `longrope` and unknown types refused. `rope_parameters` (transformers 5) wins and may carry `rope_theta` |
+| `torch_dtype` / `dtype` | float32, float16 or bfloat16; both keys read, must agree |
+| `use_sliding_window`, `sliding_window`, `layer_types` | Recorded. Enabled window (or no `use_sliding_window` key with a non-null `sliding_window`, or a `sliding_attention` layer) refused: "sliding window arrives in v0.2". `layer_types` must list one `full_attention` per layer |
+| `mlp_bias: true`, `partial_rotary_factor != 1`, `quantization_config` | Refused (`kUnsupported`); quantized checkpoints arrive in v0.3 |
+| Others (`attention_dropout`, `initializer_range`, `use_cache`, ...) | Ignored; each logged at debug ("config key ignored") |
+
+Error codes: invalid JSON, wrong type or missing field `kParseError`; bad sizes `kOutOfRange`;
+unbuilt features `kUnsupported`. Every message names the field.
+
+### Weight-name map
+
+`model.embed_tokens.weight [vocab, hidden]`; per layer `self_attn.{q,k,v,o}_proj.weight`
+(`[heads*head_dim, hidden]`, `[kv*head_dim, hidden]` x2, `[hidden, heads*head_dim]`), q/k/v bias
+when `attention_bias`, o bias when `o_proj_bias`, `self_attn.{q,k}_norm.weight [head_dim]` when
+`qk_norm`, `input_layernorm` and `post_attention_layernorm [hidden]`, `mlp.{gate,up}_proj
+[inter, hidden]`, `mlp.down_proj [hidden, inter]`; `model.norm.weight`; `lm_head.weight` (required
+unless tied; when tied it may still be present, as in Qwen3-0.6B, and must then match). The only
+ignorable extra is `*.rotary_emb.inv_freq`. Mixed float dtypes are accepted (some checkpoints
+store norms in f32).
+
+### Files (`src/models/`, one job per file)
+
+| File | Job |
+|---|---|
+| `config_fields.{h,cpp}` | `ConfigFields`: typed reads of one JSON object that name the field; logs unread keys |
+| `rope_config.{h,cpp}` | RoPE base and scaling from either key spelling |
+| `llama_layout_normaliser.{h,cpp}` | The Llama-layout normaliser: sizes, defaults, bias rule, refusals |
+| `model_config.cpp` | `parse_model_config`, enum names, `stop_token_ids` |
+| `generation_config.cpp` | `parse_generation_config` |
+| `config_loader.cpp` | `load_model_config(dir)` |
+| `arch_registry.cpp` | Registry table and lookup |
+| `weight_map.cpp`, `weight_validator.cpp` | Expected weights; `check_weights` / `validate_weights` |
+
+The strict JSON parse and `MappedFile` are the loader's private helpers, reached through a private
+include path (as the loader reaches `checked_math.h`).
+
+### Tests
+
+| Test | What |
+|---|---|
+| `tests/unit/models/model_config_test.cpp` | Real configs in [tests/data/configs](../../../tests/data/configs/README.md) (Qwen3-0.6B, Qwen2.5-0.5B-Instruct, Llama-3.2-1B-Instruct, tiny Qwen3 / Qwen2.5 / Llama 3.2 / Mistral); defaults; bias rules; RoPE spellings and refusals; wrong types and missing fields named; bad sizes; unknown keys logged at debug |
+| `generation_config_test.cpp` | Recorded values (repetition_penalty kept, not applied); folder loading; file-named errors; size cap |
+| `arch_registry_test.cpp` | Each entry, Mistral planned v0.2, unknown names listed |
+| `weight_validator_test.cpp` | Map shapes and switches; synthetic safetensors with missing, mis-shaped, wrong-dtype and unexpected tensors all reported at once |
+| `tests/integration/models/real_model_config_test.cpp` | `load_model_config` + `validate_weights` on Qwen3-0.6B and the three tiny models from the HF cache (skipped with a download hint when absent) |
+
+## As built (T11, 2026-12-01)
+
+Branch `feat/T11-cpu-forward` (merges T08, T09, T10). Library `ulie::models_cpu`, namespace
+`ulie::models::cpu`, folder `src/models/cpu/`. A clean FP32 reference path on the CPU: no paged KV
+(T12, T14), no scheduler (T13), greedy only (sampler T16). Headers are internal
+(`"models/cpu/<name>.h"`), like the CPU backend's; no new public header.
+
+| File | Job |
+|---|---|
+| `aligned_floats.{h,cpp}` | `AlignedFloats`: owned, zero-filled, 64-byte aligned float array (size rounded to whole cache lines) |
+| `weight_store.{h,cpp}` | `WeightStore::load(cfg, source)`: `validate_weights`, then every tensor the forward reads is widened to FP32 once (F32 copied, BF16/F16 exact); unaligned safetensors data is copied in 16K-element chunks. Tied models use the embedding as `lm_head` (a stored `lm_head.weight` is not loaded). `LlamaWeights` / `LayerWeights`: plain pointers per layer, `nullptr` for absent bias / QK-norm |
+| `contiguous_kv_cache.{h,cpp}` | `ContiguousKvCache`: per layer K and V `[capacity, kv_heads, head_dim]`; `write(layer, pos, k, v, n)`, `advance(n)`, `keys(layer)`, `values(layer)`; capacity errors are `kOutOfRange` |
+| `linear.{h,cpp}` | `linear()`: `y = x W^T (+ b)` on the table's GEMM (`trans_b`); with a bias, y is pre-filled and beta = 1 (torch `addmm` order) |
+| `decoder_layer.{h,cpp}` | `decoder_layer_forward()`: RMSNorm, q/k/v (+ bias), per-head QK RMSNorm (Qwen3), RoPE on q and k, write K/V to the cache, `attention_causal` over past + new, o_proj (+ bias), residual add, RMSNorm, SwiGLU MLP, residual add. `LayerWorkspace` holds the scratch rows |
+| `llama_cpu_model.{h,cpp}` | `LlamaCpuModel::load(dir, logger[, kernels])` (config + safetensors + `WeightStore`, logs `model loaded` with `weights_bytes` and `load_ms`), `from_parts`, `new_cache(capacity)`, `forward(ids, cache, logits, trace)`: embedding, layers, final norm on every row, LM head on the last row only. `TraceFn` sees the embedding, each layer output and the final norm (the golden hooks) |
+
+Numerics that follow Hugging Face transformers 5.24 (eager attention, float32):
+
+| Item | ULIE |
+|---|---|
+| RoPE `inv_freq` | Float32 in HF's order (`rope_inv_freq`, changed in T11; was double): bit-exact with transformers except where torch's vector `pow` is itself 1 ulp off (1 of 64 values for Qwen3-0.6B). Llama 3 scaling also in float32 |
+| RoPE angle, cos, sin | `pos * inv_freq` as a float product; cos and sin in double, rounded once (torch's float cos differs by 1 ulp on ~6% of angles; within tolerance) |
+| `rms_norm_eps`, attention scale | Rounded to float (`head_dim ** -0.5`), as torch applies python scalars to float32 tensors |
+| Greedy | `argmax`: first index on ties, as `torch.argmax` |
+
+Memory (laptop, measured): Qwen3-0.6B holds 2,384,199,680 bytes (2.38 GB) of FP32 weights;
+loading takes 2.3 s from a warm page cache. The KV cache of one sequence is
+`layers x 2 x tokens x kv_heads x head_dim x 4` bytes (Qwen3-0.6B: 112 KiB per token).
+
+Golden results (laptop i5-9500, GCC 15 Release, 2026-12-01; tolerance proposal `rtol 1e-5,
+atol 1e-6` against the tensor's own max|golden|). Greedy ids are exact for all 4 models x 8 prompts.
+Worst error over the 8 prompts, and the share of the limit it uses:
+
+| Model | GEMM | Top-20 logits | Full logits | Layer outputs | Final norm |
+|---|---|---|---|---|---|
+| Qwen3-0.6B | OpenBLAS 0.3.32 | 7.6e-5 (0.22) | 6.4e-5 (0.20) | 6.4e-3 (0.43, cjk layer 27) | 1.1e-4 (0.22) |
+| Qwen3-0.6B | blocked (double sums) | 2.1e-5 (0.08) | 5.2e-5 (0.15) | 6.8e-3 (0.51, emoji layer 27) | 1.2e-4 (0.36) |
+| tiny Qwen3 | OpenBLAS | 2.2e-8 (0.02) | 1.7e-8 (0.01) | 3.7e-6 (0.13) | 1.2e-5 (0.45) |
+| tiny Qwen2.5 | OpenBLAS | 2.8e-8 (0.02) | 1.0e-8 (0.01) | 1.4e-6 (0.05) | 3.1e-6 (0.12) |
+| tiny Llama 3.2 | OpenBLAS | 1.9e-8 (0.01) | 1.6e-8 (0.01) | 1.3e-6 (0.05) | 1.6e-6 (0.06) |
+
+The embedding is bit-exact everywhere. The tightest check is Qwen3-0.6B's last layer: the
+residual stream carries an outlier channel near 6568 from layer 2 to 26, which sets the absolute
+error, and at layer 27 the tensor's max falls to about 1330, so the scaled limit shrinks five times.
+`ULIE_GOLDEN_VERBOSE=1` prints every layer's error; `ULIE_GOLDEN_GEMM=blocked` runs the built-in
+GEMM even when BLAS is linked.
+
+Tests: `tests/unit/models_cpu/` (weight store conversion and alignment, tied embeddings, refusal;
+KV cache writes and capacity; one decoder layer vs a naive double loop with and without bias and
+QK-norm, prefill vs token-by-token; greedy on a tiny random checkpoint: KV-cache decode equals full
+recompute, stop ids, trace points, errors) and `tests/integration/models/golden_forward_test.cpp`
+(label `golden`).
+
+## As built (T14, 2026-12-01)
+
+`LlamaCpuModel::forward_paged(PagedBatch, CpuPagedKvCache&, logits)` runs one flattened batch
+(vLLM style): `token_ids`, `positions` and `token_seq` (page-table row) per token, the CSR page
+table, and `logit_tokens` (rows whose logits are wanted). Slots are computed once per step;
+`decoder_layer_forward_paged` shares `attention_inputs` and `attention_output_and_mlp` with the
+contiguous layer, so the only difference is the KV write and the attention call. The LM head runs
+as one GEMM over the wanted rows. `new_paged_cache(blocks, block_size)` makes the storage.
+
+The dense attention changed in T14 (one query token at a time on dot, softmax, axpy; see
+[backend-cpu](backend-cpu.md)), so the T11 numbers above moved slightly. Re-run on the laptop
+(GCC 15 Release, OpenBLAS 0.3.32, 2026-12-01, machine shared with other builds):
+
+| Model | Ids | Top-20 logits | Full logits | Layer outputs | Final norm | Paged vs contiguous |
+|---|---|---|---|---|---|---|
+| Qwen3-0.6B | exact 8/8 | 5.3e-5 (0.17) | 5.8e-5 (0.18) | 6.4e-3 (0.43, cjk layer 27) | 1.1e-4 (0.22) | bit-identical 8/8 |
+| tiny Qwen3 | exact 8/8 | 2.6e-8 (0.02) | 2.1e-8 (0.02) | 2.1e-6 (0.07) | 4.4e-6 (0.17) | bit-identical 8/8 |
+| tiny Qwen2.5 | exact 8/8 | 2.8e-8 (0.02) | 1.3e-8 (0.01) | 1.7e-6 (0.05) | 3.8e-6 (0.15) | bit-identical 8/8 |
+| tiny Llama 3.2 | exact 8/8 | 1.5e-8 (0.01) | 1.5e-8 (0.01) | 1.2e-6 (0.05) | 1.4e-6 (0.06) | bit-identical 8/8 |
+
+The golden test runs every prompt on the contiguous cache (all HF checks), then on the paged cache
+(block size 16) and requires the same ids, bit-identical logits at every step and bit-identical
+prefill activations. `tests/integration/models/batched_forward_test.cpp` (label `golden`) runs the
+8 prompts of each model together with the blocked GEMM in 3 schedules and requires every prompt's
+logits bit-identical to running it alone; it passes for all 4 models.
 
 ## Decisions
 

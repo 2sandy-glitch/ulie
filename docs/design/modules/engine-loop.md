@@ -1,6 +1,6 @@
 # Module: engine loop
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** built on CPU (T15; GPU loop from T25) · **Last updated:** 2026-12-07 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/engine/`. Part of [architecture v2](../README.md), sections 5.1-5.3.
 
@@ -71,6 +71,58 @@ class ModelRunner {
 ## Not in v0.1.0
 
 Depth 2 (overlap), CUDA/HIP graphs (v0.2), worker process mode, watchdog.
+
+## As built (T11, 2026-12-01)
+
+Not the engine loop yet: T11 adds the single-sequence reference path the loop must reproduce.
+Library `ulie::engine`, folder `src/engine/`.
+
+| Item | What it does |
+|---|---|
+| `greedy_generate(model, prompt, options, on_step)` (`engine/greedy_generate.h`) | One prefill `forward`, then one `forward` per new token on a `ContiguousKvCache` sized `prompt + max_new_tokens - 1`; `argmax` of the logits each step (first id on ties) |
+| `GreedyOptions` | `max_new_tokens`; `stop_ids` (empty = never stop, the golden mode; `ulie generate` passes the model's `stop_token_ids()` unless `--ignore-eos`); `prefill_trace` for activations |
+| `GreedyStep` callback | Step index, token and the logits it came from; a non-OK `Status` stops generation |
+| `GreedyResult` | Tokens, `stopped`, prefill and decode wall time, decode forward count |
+
+Used by `ulie generate` ([running](../../user-guide/running.md)) and the golden tests. The engine
+thread, channel, state rows and staging ring (D28, D29) are T15.
+
+## As built (T14, 2026-12-01)
+
+Still not the engine loop. Two additions for the paged CPU path:
+
+| Item | What it does |
+|---|---|
+| `GreedyOptions::kv_cache`, `block_size` | `KvCacheKind::kPaged` (default; a one-request `KvManager` plus `CpuPagedKvCache`, 16-token blocks) or `kContiguous` (the T11 cache). Same tokens, bit-identical logits; `ulie generate --kv-cache` |
+| `greedy_generate_batch` (`engine/batch_generate.h`) | Many prompts, one flattened batch per step through `forward_paged`: decode tokens first, then prefill chunks, in admission order; options for admission order and rate, prefill chunk size, step token budget, block size. A fixed schedule to test batch invariance and measure throughput, not the T13 scheduler. No stop ids, no preemption |
+
+## As built (T15, 2026-12-07)
+
+The engine loop at depth 1 on the CPU, in `ulie::engine`. `ulie serve` uses it through
+`server::BatchEngine` ([server-api](server-api.md)).
+
+| Item | What it does |
+|---|---|
+| `Engine` (`engine/engine.h`) | One engine thread owns the scheduler, KV manager, state rows and model runner (D28; a check aborts if another thread steps it). Other threads call `submit`, `cancel`, `begin_drain`, `shutdown`, `stats` through a locked inbox drained at each step start. `step()` runs one iteration on the caller's thread for tests |
+| One step | Admit submits (row, then `Scheduler::add`) and apply cancels; `schedule()`; hand the staged block-table diffs to the runner; run the plan; `update()`; finish on a sampled stop id ("stop") or max tokens ("length"); one `EngineOutput` per request with new tokens |
+| `EngineConfig` | Scheduler limits (CPU default admission no-evict, ADR-0017), KV blocks and block size, `max_waiting`, `loop_depth` (only 1; 2 is T55 and is refused). `submit` refuses with `kResourceExhausted` once not-yet-admitted plus waiting requests reach `max_waiting` plus the free running slots (from the last step's stats) |
+| Times (T18) | Each request's queued, first scheduled and first-token times live in its state row and go out on every `EngineOutput` |
+| `RowTable` (`engine/state_rows.h`) | State rows separate from batch slots: a request keeps one row (sampling params, resolved seed, stop ids) from admission to finish; each step maps slot -> row |
+| `CpuModelRunner` (`engine/model_runner.h`) | The `scheduler::Executor`: flattens the plan into one `PagedBatch`, builds the page table from its own mirror, which only the KV manager's staged diffs change (D28), runs `forward_paged` once and samples each completed item with `DrawKey{seed, 0, position}` |
+| Outputs | `EngineOutput`: new ids, finish reason, error, completion count, seed. Every accepted request gets exactly one final output, also on cancel, error and shutdown |
+| Errors | A bad request fails at `submit` (prompt, ids, sampling params, positions). A forward or sampler error fails the requests of that step; a scheduler that cannot make progress fails the live requests with `kResourceExhausted` |
+
+Tests (`tests/unit/engine/engine_test.cpp`, tiny Qwen3, blocked GEMM): every request of a
+continuous batch with a waiting queue, chunked prefill and mixed greedy and seeded sampling gets
+exactly the tokens `sample_generate` gives it alone; the same under recompute preemption with a
+small pool; a stop id finishes with "stop"; cancels at random steps (5 seeds) always give back
+every block and row; four threads submitting to the threaded engine; refused configs and
+requests, a full queue and draining. After every step the scheduler, KV and row invariants hold
+and the diff-built page table equals the KV manager's.
+
+Not yet: the staging ring and fixed-address `StepInputs` (D29) and "no allocation during decode"
+are GPU concerns and come with the GPU loop (T25); on the CPU the step buffers are reused vectors.
+Output placeholders matter only at depth 2 (T55).
 
 ## Decisions
 

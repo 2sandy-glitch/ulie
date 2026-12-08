@@ -39,12 +39,27 @@ Rules:
 | `log-level` | `ULIE_LOG_LEVEL` | `trace`, `debug`, `info`, `warn`, `error` | `info` | Lowest log level written |
 | `log-format` | `ULIE_LOG_FORMAT` | `json`, `text` | `json` | Log lines: JSON for machines, text for people |
 | `host` | `ULIE_HOST` | string | `127.0.0.1` | Address the server listens on |
-| `port` | `ULIE_PORT` | int, 1-65535 | `8000` | HTTP port |
+| `port` | `ULIE_PORT` | int, 0-65535 | `8000` | HTTP port; `0` picks a free port and `ulie serve` prints it (T17) |
 | `model` | `ULIE_MODEL` | path | none | Local model folder (safetensors + config + tokenizer) |
 | `dtype` | `ULIE_DTYPE` | `auto`, `f32`, `f16`, `bf16` | `auto` | Weight and compute type. `auto` picks the best the device supports |
+| `cpu-simd` | `ULIE_CPU_SIMD` | `auto`, `scalar`, `avx2`, `avx512`, `neon` | `auto` | CPU kernel SIMD level. `auto` picks the best the CPU runs; a level the CPU lacks falls back to the best one and logs a warning. For testing |
+| `force-impl` | `ULIE_FORCE_IMPL` | `op:impl[,op:impl...]`, for example `gemm:blocked,rms_norm:scalar` | empty | Force the kernel of an op, for tests and A/B runs. Wins over `cpu-simd` for its op. An implementation the device cannot run, or a name the op does not have there, falls back to the best one and logs a warning; an unknown op or bad syntax is an error. Names per device: `ulie doctor` |
 | `max-num-seqs` | `ULIE_MAX_NUM_SEQS` | int, 1-1048576 | `64` | Most requests in one step |
 | `max-num-batched-tokens` | `ULIE_MAX_NUM_BATCHED_TOKENS` | int, 1-16777216 | `2048` | Token budget per step (scheduler) |
-| `api-key-file` | `ULIE_API_KEY_FILE` | path | none | File with the API key(s); enables `Authorization: Bearer` checks (T17) |
+| `kv-cache-mib` | `ULIE_KV_CACHE_MIB` | int, 1-1048576 | `2048` | Memory for the KV cache in MiB (CPU engine block pool); with Qwen3-0.6B in FP32 one token takes 224 KiB, so 2048 MiB holds about 9,300 tokens across all running requests |
+| `chunked-prefill` | `ULIE_CHUNKED_PREFILL` | enum: `on`, `off` | `on` | Split long prompts across engine steps so decodes keep running. `off` schedules each prompt whole; a request whose prompt plus `max_tokens` exceeds `max-num-batched-tokens` is then refused with 400. Output is the same either way |
+| `api-key-file` | `ULIE_API_KEY_FILE` | path | none | File with the API key(s), one per line (`#` comments and blank lines skipped); enables `Authorization: Bearer` checks (T17) |
+| `api-key` | `ULIE_API_KEY` | string, **secret** | none | One API key. **Environment only**: as a flag or a config file value it is refused (exit 2) with a message naming `ULIE_API_KEY` and `--api-key-file`. Shown as `<redacted>` (T17) |
+| `served-model-name` | `ULIE_SERVED_MODEL_NAME` | string | repo id or folder name | Name in `/v1/models`; a request's `model` must equal it (T17) |
+| `max-model-len` | `ULIE_MAX_MODEL_LEN` | int, 0-16777216 | `0` | Most tokens per sequence (prompt + output); `0` = the model's `max_position_embeddings`; capped by it (T17) |
+| `max-body-bytes` | `ULIE_MAX_BODY_BYTES` | int, 1024-1073741824 | `8388608` | Largest request body; larger gets 413 (T17) |
+| `max-queue` | `ULIE_MAX_QUEUE` | int, 0-1048576 | `0` | Most requests waiting for the engine; one more gets 503 + `Retry-After`; `0` = `max-num-seqs` (T17) |
+| `max-prompt-tokens` | `ULIE_MAX_PROMPT_TOKENS` | int, 0-16777216 | `0` | Most prompt tokens; `0` = `max-model-len` (T17) |
+| `max-output-tokens` | `ULIE_MAX_OUTPUT_TOKENS` | int, 0-16777216 | `0` | Largest `max_tokens`; `0` = `max-model-len` (T17) |
+| `max-stop-strings` | `ULIE_MAX_STOP_STRINGS` | int, 0-1024 | `8` | Most `stop` strings per request (T17) |
+| `max-stop-len` | `ULIE_MAX_STOP_LEN` | int, 1-65536 | `256` | Longest `stop` string, bytes (T17) |
+| `max-messages` | `ULIE_MAX_MESSAGES` | int, 1-1048576 | `1024` | Most chat messages per request (T17) |
+| `drain-timeout-s` | `ULIE_DRAIN_TIMEOUT_S` | int, 0-3600 | `30` | Seconds `ulie serve` lets running requests finish after SIGINT/SIGTERM (T17) |
 
 Defaults for `max-num-seqs` and `max-num-batched-tokens` are starting points; the December test
 runs set the final ones, recorded in the [changelog](../../CHANGELOG.md).
@@ -55,9 +70,7 @@ Command-line only: `--config FILE`, `--print-config`, `--help`, `-V/--version`.
 
 | Key | Type | Default (planned) | Meaning |
 |---|---|---|---|
-| `served-model-name` | string | folder name | Name shown in `/v1/models` and accepted in requests |
 | `device` | string | `auto` | `auto`, `cpu`, `cuda:N`, `hip:N` |
-| `max-model-len` | int | from model config | Longest prompt + output per request |
 | `kv-block-size` | int | backend's preferred size | Tokens per KV block |
 | `kv-memory-fraction` | float | to be measured | Share of free device memory for the KV pool |
 | `enable-prefix-caching` | bool | `true` | Reuse KV blocks for shared prompt prefixes |

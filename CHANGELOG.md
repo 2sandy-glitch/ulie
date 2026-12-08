@@ -31,6 +31,100 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `tests/golden/` without Santhosh's approval, D27), a CI `guards` job and `golden-approved` label,
   a pre-commit hook (`make hooks`), `make guards`, `ctest -L guards` tests; sanitizer runs stop
   at the first report (`halt_on_error=1`, `-fno-sanitize-recover=all`).
+- Safetensors loader, task T07 (2026-12-01): `ulie::loader::WeightSource` over single or sharded
+  safetensors files, memory-mapped read-only with a read fallback; strict header checks (100 MB
+  cap, checked arithmetic, no holes or overlaps, dtype allow-list, no duplicate keys); pickle
+  checkpoints refused; own SHA-256 with `verify_file` and a pinned-revision manifest for
+  Qwen3-0.6B; libFuzzer target behind the new `ULIE_BUILD_FUZZERS` option.
+- Config normaliser and architecture registry, task T08 (2026-12-01): `ulie::models::ModelConfig`
+  from `config.json` (strict, 1 MiB cap) for Qwen3, Qwen2/2.5 (QKV bias) and Llama 3 (`llama3`
+  RoPE scaling); `generation_config.json` recorded but never applied; unknown architectures,
+  Mistral (v0.2), sliding window, non-SiLU activations, unbuilt RoPE types and quantized
+  checkpoints refused naming the key; weight-name map and `validate_weights`, which lists every
+  missing, mis-shaped, wrong-dtype or unexpected tensor.
+- Golden-file tools, task T06 (2026-12-01): `tools/golden/make_goldens.py` writes Hugging Face
+  reference files (token ids, greedy ids, top-20 and full logits, per-layer activations, near-tie
+  steps) for Qwen3-0.6B and tiny random Qwen3, Qwen2.5 and Llama 3.2 models at pinned revisions;
+  `check_goldens.py` re-verifies the manifest hashes; pinned requirements; `make goldens`,
+  `make goldens-check`. The golden files themselves are committed by Santhosh after review (D27).
+- Tokenizer and chat template, task T09 (2026-12-01): Rust C shim over Hugging Face
+  `tokenizers` 0.23.2 (`src/tokenizer/shim/`, built by cargo from CMake, `Cargo.lock` committed);
+  `ulie::tokenizer::Tokenizer`, a `StreamingDecoder` that never splits a UTF-8 character, and
+  `ChatTemplate` with step, output and time limits (ADR-0020). The template engine (minijinja) is
+  proposed in RFC-0001 and pending Santhosh's decision. CI and the developer image install a pinned
+  Rust toolchain (1.100.1).
+- CPU kernels and SIMD dispatch, task T10 (2026-12-01): scalar reference kernels for embedding,
+  RMSNorm, RoPE (with Llama 3 frequency scaling), SiLU-mul, residual add, softmax, dot/axpy,
+  argmax and BF16/FP16 conversion; AVX2, AVX-512 and NEON variants chosen at run time from CPUID
+  and logged per op, with `ULIE_CPU_SIMD` (`cpu-simd`) to force a level; GEMM through OpenBLAS or
+  Accelerate (`ULIE_USE_BLAS`) with a blocked C++ fallback; dense causal grouped-query attention.
+- CPU forward pass and `ulie generate`, task T11 (2026-12-01): FP32 weight store (BF16/F16 widened
+  once at load, tied embeddings), contiguous per-sequence KV cache, Llama-layout decoder layer
+  (q/k/v/o bias, Qwen3 QK-norm, RoPE with Llama 3 scaling, causal GQA, SwiGLU) on the CPU kernel
+  table, greedy generation with a per-layer trace hook, `ulie generate` (`--prompt`, `--chat`,
+  `--max-new-tokens`, `--ignore-eos`; streamed text plus a JSON speed summary; exit 4 on model load
+  failure); golden tests for Qwen3-0.6B and tiny Qwen3, Qwen2.5, Llama 3.2. RoPE `inv_freq` now in
+  float32 as transformers computes it; the built-in blocked GEMM accumulates in double.
+- Paged KV bookkeeping, task T12 (2026-12-01): `ulie::kv_cache` block pool with ref counts and
+  LRU free/evictable lists, block tables with copy-on-write fork, deterministic versioned block
+  hash (SipHash-2-4, D30) with token compare on hit, staged block-table diffs (D28), CSR int32 page
+  table export, scheduler-facing `KvManager` (FR-S11); invariant-checked property test and a
+  libFuzzer target.
+- Paged attention and paged KV write on CPU, task T14 (2026-12-01): CPU-backend paged KV storage
+  (per-layer `[blocks][block_size][kv_heads][head_dim]`, layout owned by the backend, D30), paged KV
+  write by slot, paged causal GQA attention through the CSR page table with a double-precision
+  oracle; a flattened-batch paged forward (`forward_paged`, mixed prefill and decode);
+  `greedy_generate` on the paged cache by default (`ulie generate --kv-cache paged|contiguous`);
+  a batched greedy driver. The dense attention now runs one query token at a time on dot, softmax
+  and axpy, so paged and contiguous output are bit-identical; with the row-invariant blocked GEMM
+  a batch is bit-identical to each prompt alone (OpenBLAS is not row-invariant).
+- Token-budget step scheduler, task T13 (2026-12-02): `ulie::scheduler` ported from spike S3
+  (vLLM V1 style): request state, serialisable `StepPlan`, running-first then FCFS admission under
+  `max_num_batched_tokens` and `max_num_seqs`, chunked prefill, optional long-prefill cap, recompute
+  preemption of the latest admitted request, no-evict admission mode, `Executor` seam with a
+  `FakeExecutor`; trace replay equal to the S3 oracle step by step and a seeded property test.
+- Sampler and stop rules, task T16 (2026-12-01): `ulie::sampler` with an own Philox4x32-10
+  (checked against the Random123 vectors) keyed by seed, stream and position (D29); validated
+  `SamplingParams`; greedy, temperature, top-k, top-p and min-p in one documented order on FP32
+  logits; stop ids, EOS, `max_tokens` and stop strings with hold-back; `ulie generate` flags
+  `--temperature`, `--top-k`, `--top-p`, `--min-p`, `--seed` and `--stop`.
+- OpenAI-compatible server, task T17 (2026-12-02): `ulie::server` and `ulie serve` with
+  `/v1/chat/completions` and `/v1/completions` (plain and SSE with usage chunk and keep-alive),
+  `/v1/models`, `/health`, `/ready` and a minimal `/metrics`; strict request validation with
+  OpenAI-style errors; bearer API keys (`ULIE_API_KEY`, `--api-key-file`, constant-time compare,
+  every route but health and ready); input limits and a bounded queue (503 + `Retry-After`) as
+  config keys; disconnect cancels; drain on SIGINT/SIGTERM. Runs the single-sequence CPU path
+  (greedy, one request at a time) behind a narrow `EngineChannel` until T15/T16. A pinned
+  `openai` SDK test (`tools/sdk-test/`, ctest label `sdk`). The `api-key` config key is
+  environment-only; `port` 0 picks a free port.
+- Device layer, capability detection and fallback chain, task T19 (2026-12-02): `Device`,
+  `DeviceCaps`, `Buffer`, `Stream`, `Event` and a `DeviceRegistry` that always has the CPU and adds
+  CUDA/HIP GPUs when a driver is present (no driver: one log line, CPU only); CUDA/HIP
+  `GpuDevice` from one source; GPU capability tables for sm_75 to sm_120 and gfx90a to gfx1151;
+  an ops registry with per-implementation caps needs and ranks, a logged fallback walk,
+  `ULIE_FORCE_IMPL` (`force-impl`) and a dtype check at load; first `ulie doctor` (text and
+  `--json`).
+- Engine loop with continuous batching on CPU, task T15 (2026-12-07): `ulie::engine::Engine`, one
+  engine thread at loop depth 1 over the T13 scheduler, the T14 paged forward and the T16 sampler;
+  state rows apart from batch slots; a page-table mirror updated only from staged block-table
+  diffs (D28); stop ids, max tokens, cancel, drain and shutdown; `server::BatchEngine` so
+  `ulie serve` batches requests; new config key `kv-cache-mib`. A batched request gets exactly
+  its single-request tokens with the row-invariant GEMM, also under recompute preemption.
+- Metrics and request logs, task T18 (2026-12-07): `ulie::observability` registry (counters,
+  gauges, fixed-bucket histograms, Prometheus text); `/metrics` with vLLM-style names (running,
+  waiting, KV use, preemptions, token counters, histograms for queue time, prefill time, TTFT,
+  inter-token latency, decode time and end-to-end latency); the engine stamps queued, scheduled
+  and first-token times; one finish line per request with those timings.
+- Chunked prefill switch, task T30 (2026-12-07): `SchedulerConfig::enable_chunked_prefill` and
+  the `chunked-prefill` config key (`on`/`off`, default `on`). With chunking off a prompt runs
+  whole or waits, and a request longer than `max-num-batched-tokens` is refused with 400. Output
+  with chunking on equals output with it off, bit for bit, on CPU.
+
+### Fixed
+
+- Engine admission (T15, found in the T18 load check): a burst of requests submitted together
+  could fill the queue bound even while running slots were free, so 2 slots with a queue of 2
+  accepted only 2 of 8 requests. Free running slots now count before the queue bound.
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
 <!--

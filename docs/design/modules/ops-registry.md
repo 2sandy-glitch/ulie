@@ -1,6 +1,6 @@
 # Module: ops registry
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T10, T19) · **Last updated:** 2026-12-02 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/ops/`. Part of [architecture v2](../README.md), section 4.3.
 
@@ -55,6 +55,63 @@ class OpsRegistry {
 
 The hot path calls the stored `launch` pointer. It never re-checks caps.
 
+## As built (T10 first part, branch feat/T10-cpu-kernels)
+
+T10 builds the selection walk and its logging; the `OpsRegistry` class with `DeviceCaps`,
+`OpDesc` and per-dtype entries comes with T19.
+
+| Part | Files (`src/ops/`) | Notes |
+|---|---|---|
+| Op names | `op_kind.{h,cpp}` | `OpKind`: `kEmbedding`, `kRmsNorm`, `kRope`, `kSiluMul`, `kAdd`, `kSoftmax`, `kGemm`, `kDot`, `kAxpy`, `kArgmax`; `kAllOpKinds`; `op_kind_name()` |
+| SIMD levels | `simd_level.{h,cpp}` | `SimdLevel` (`kScalar`, `kAvx2`, `kAvx512`, `kNeon`), names, `parse_simd_request()` (`""`/`auto` = none), `SimdSet` (scalar always in it) |
+| Walk | `impl_select.{h,cpp}` | `select_impl(op, chain, ctx)`: chain best first, last entry must need only scalar (`ULIE_CHECK`). Skips entries the CPU cannot run; with a forced level, also skips other wide levels, so the op runs that level or its scalar twin. A forced level the CPU lacks is ignored (`fell_back`) |
+| Logging | same | Debug line per skipped entry (`kernel skipped`: op, variant, reason); one line per choice (`kernel selected`: op, variant, wanted, reason, cpu_features) at info, or warn after a fallback |
+| Tests | `tests/unit/ops/` | Fake CPUs: best variant wins, skip reasons, forced levels, unsupported forced level warns, library entry stays first, missing scalar floor aborts |
+
+Example line (laptop, AVX2 CPU, `ULIE_CPU_SIMD=avx512`):
+
+```json
+{"ts":"...","level":"warn","module":"ops","msg":"kernel selected","op":"rms_norm","variant":"avx2","wanted":"avx512","reason":"requested avx512 is not supported by this CPU; fell back to the best supported variant","cpu_features":"avx,avx2,fma,f16c"}
+```
+
+## As built (T19, branch feat/T19-device-layer)
+
+T19 adds the device layer (layer 1 of [ADR-0005](../../adr/0005-backend-abstraction.md)) and
+the registry with caps checks, dtypes and `ULIE_FORCE_IMPL`. Everything here is vendor-neutral
+(D31) and tested on CPU with fake devices.
+
+| Part | Files (`src/ops/`) | Notes |
+|---|---|---|
+| Device interface | `device.{h,cpp}` | `DeviceKind` (`cpu`, `cuda`, `hip`), `DeviceCaps` (vendor, name, arch, family, compute capability, warp size, compute units, memory total/free, shared memory per block, FP16/BF16/INT8-dot/FP8/tensor-core flags, ULIE target, code for device, warp matches build, SIMD set and CPU features, driver/runtime versions, PCI bus id, note), `MemoryStats`, move-only RAII `Buffer`, abstract `Stream`, `Event`, `Device` (`id()`, `caps()`, `alloc`, `create_stream`, `create_event`, `memory_stats`, `last_error`), `kDeviceApiVersion = 1` |
+| GPU arch tables | `gpu_arch_caps.{h,cpp}` | `cuda_arch_caps(major, minor)`, `hip_arch_caps(gcnArchName)`, `GpuProps` to `DeviceCaps` (`gpu_device_caps`), `format_gpu_version`. Rows and sources: [backend-cuda-hip](backend-cuda-hip.md) |
+| Device registry | `device_registry.{h,cpp}` | `DeviceProbe` per backend; `DeviceRegistry::create` runs them in order. No driver or no GPU: zero devices, one `info` line (`backend has no devices`); a probe error: one `warn` line (`backend unavailable; continuing without it`). Never fails; the CPU is always there |
+| Registry and walk | `ops_registry.{h,cpp}` | `ImplNeeds` (SIMD level, min compute capability, warp size, shared memory, dtype and tensor-core flags), `OpImpl` (op, device kind, dtype, name, rank 1 fast path / 2 tuned / 3 generic), `missing_caps`, `select_chain`, `OpsRegistry` (`add`, `chain`, `select`). T10's `select_impl` is now an adapter over `select_chain`, so there is one walk |
+| Override | same | `parse_force_impl("gemm:blocked,rms_norm:scalar")`; config key `force-impl` / `ULIE_FORCE_IMPL`. Unknown op, empty name, missing `:` or a repeated op: `kInvalidArgument` (exit 2). A forced impl the device cannot run, or a name the op does not have on that device: best entry, `fell_back`, `warn`. Wins over `ULIE_CPU_SIMD` for its op |
+| Dtype at load | same | `resolve_dtype(registry, caps, id, requested, ops, logger)`: explicit dtype the hardware lacks (BF16 on sm_75) or that some op has no runnable entry for: `kUnsupported` naming the device, the gap and what to use. `auto`: GPU bf16, f16, f32; CPU f32; logged as `dtype selected` |
+
+Log line for every choice (one per op and device; `warn` after a forced fallback):
+
+```json
+{"level":"info","module":"ops","msg":"kernel selected","op":"gemm","device":"cuda:0","dtype":"f16","variant":"big_tile","wanted":"auto","reason":"best variant this device supports","skipped":"library: needs compute capability 8.0, device has 7.5; mma_bf16: device lacks bf16","arch":"sm_75"}
+```
+
+(That line is from the fake sm_75 device in `tests/unit/ops/ops_registry_test.cpp`; no GPU kernels
+are registered yet.) CPU lines carry `cpu_features` instead of `arch`.
+
+Deviations from the sketch above:
+
+- `OpImpl` has no `supports` or `launch` function pointer. Needs are data (`ImplNeeds`), checked by
+  one function, so `ulie doctor` and the error messages can say what is missing. The backend keeps
+  its own function table and maps the chosen name to it (`select_cpu_kernels`).
+- An unsupported forced impl falls back with a warning instead of failing (owner direction for
+  T19, same as `ULIE_CPU_SIMD`); a malformed `ULIE_FORCE_IMPL` is still an error.
+- `report()` is `ulie doctor` itself (`apps/ulie/doctor_command.cpp`), which calls `select` per op
+  per device.
+- No `/metrics` fallback counter yet (T18).
+- Tests: `tests/unit/ops/{gpu_arch_caps,ops_registry,device_registry}_test.cpp`,
+  `tests/unit/backend_cpu/cpu_device_test.cpp`, `tests/unit/app/doctor_test.cpp`, smoke tests
+  `doctor_*`, and `tests/unit/backend_gpu/gpu_probe_test.cpp` in CUDA/HIP builds.
+
 ## Depends on
 
 [core](core.md), the `DeviceCaps` type from the device layer. No vendor headers.
@@ -73,7 +130,7 @@ Used by [models](models.md), [kernels](kernels.md), [backend-cpu](backend-cpu.md
 - Fake devices with limited caps (no BF16, warp 64, small shared memory): the expected entry wins
   and each skip is logged.
 - Every `OpKind` has an entry for every built backend (CI check).
-- `ULIE_FORCE_IMPL` forces an entry; forcing an unsupported one is an error.
+- `ULIE_FORCE_IMPL` forces an entry; forcing an unsupported one falls back with a warning (T19).
 
 ## Decisions
 

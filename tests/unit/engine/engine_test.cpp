@@ -1,0 +1,471 @@
+// SPDX-License-Identifier: Apache-2.0
+// engine_test.cpp: the T15 engine loop on a tiny random Qwen3-style checkpoint, with the
+// row-invariant gemm_blocked so batched rows equal rows run alone.
+// - every request in a continuous batch (waiting queue, chunked prefill, mixed greedy and seeded
+//   sampling) gets exactly the tokens sample_generate gives it alone;
+// - the same with recompute preemption under a small KV pool;
+// - a sampled stop id finishes with "stop"; cancels at random steps always give back every
+//   block and row; the threaded engine serves concurrent submitters (ThreadSanitizer target);
+// - bad configs and requests are refused, a full queue is kResourceExhausted, draining refuses.
+// Invariants (scheduler, KV, rows, diff-built page table == KV manager) hold after every step.
+
+#include "engine/engine.h"
+
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "backends/cpu/cpu_kernels.h"
+#include "engine/sample_generate.h"
+#include "loader_test_util.h"
+#include "models/cpu/llama_cpu_model.h"
+#include "sampler/sampling_params.h"
+#include "sampler/stop_checker.h"
+#include "tiny_model_util.h"
+#include "ulie/model_config.h"
+#include "ulie/status.h"
+
+namespace {
+
+using ulie::ErrorCode;
+using ulie::engine::Engine;
+using ulie::engine::EngineConfig;
+using ulie::engine::EngineOutput;
+using ulie::engine::EngineRequest;
+using ulie::engine::FinishReason;
+using ulie::loader::testing::TempDir;
+using ulie::loader::testing::write_text;
+using ulie::models::cpu::LlamaCpuModel;
+using ulie::sampler::SamplingParams;
+using ulie::scheduler::AdmissionMode;
+
+// vocab 48, hidden 16, 2 layers, 4 heads of 8 over 2 KV heads, MLP 24, QK-norm (Qwen3), EOS 2.
+constexpr const char* kConfig = R"({
+  "architectures": ["Qwen3ForCausalLM"], "model_type": "qwen3",
+  "vocab_size": 48, "hidden_size": 16, "intermediate_size": 24, "num_hidden_layers": 2,
+  "num_attention_heads": 4, "num_key_value_heads": 2, "head_dim": 8,
+  "max_position_embeddings": 64, "rms_norm_eps": 1e-6, "rope_theta": 10000.0,
+  "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
+})";
+
+struct Collected {
+    std::vector<int32_t> tokens;
+    FinishReason finish = FinishReason::kNone;
+    int finals = 0;
+    int64_t completion = 0;
+    ulie::engine::RequestTimes first;  // times on the first output with a token
+    bool times_stable = true;          // later outputs repeat the same times
+};
+
+// Thread-safe sink target.
+class Outputs {
+public:
+    void add(const EngineOutput& out) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        Collected& c = by_id_[out.id];
+        if (!out.tokens.empty()) {
+            if (c.tokens.empty()) {
+                c.first = out.times;
+            } else if (out.times.queued != c.first.queued ||
+                       out.times.scheduled != c.first.scheduled ||
+                       out.times.first_token != c.first.first_token) {
+                c.times_stable = false;
+            }
+        }
+        c.tokens.insert(c.tokens.end(), out.tokens.begin(), out.tokens.end());
+        c.completion = out.completion_tokens;
+        if (out.finish != FinishReason::kNone) {
+            c.finish = out.finish;
+            ++c.finals;
+            ++finished_;
+        }
+        cv_.notify_all();
+    }
+
+    bool wait_finished(std::size_t n, std::chrono::seconds timeout) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        return cv_.wait_for(lock, timeout, [&] { return finished_ >= n; });
+    }
+
+    std::map<uint64_t, Collected> snapshot() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return by_id_;
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::map<uint64_t, Collected> by_id_;
+    std::size_t finished_ = 0;
+};
+
+class TinyEngine : public ::testing::Test {
+protected:
+    void SetUp() override {
+        write_text(dir_ / "config.json", kConfig);
+        auto config = ulie::models::parse_model_config(kConfig);
+        ASSERT_TRUE(config.ok()) << config.status().to_string();
+        ulie::models::cpu::testing::write_model(*config, dir_ / "model.safetensors", true);
+        kernels_ = ulie::cpu::cpu_kernels();
+        kernels_.gemm = ulie::cpu::gemm_blocked;  // row-invariant: batched rows == alone
+        auto model = LlamaCpuModel::load(dir_.path(), nullptr, kernels_);
+        ASSERT_TRUE(model.ok()) << model.status().to_string();
+        model_ = std::make_unique<LlamaCpuModel>(std::move(model).value());
+    }
+
+    std::unique_ptr<Engine> make(const EngineConfig& config) {
+        auto e = Engine::create(config, *model_, [this](EngineOutput o) { out_.add(o); }, nullptr);
+        EXPECT_TRUE(e.ok()) << e.status().to_string();
+        return e.ok() ? std::move(e).value() : nullptr;
+    }
+
+    // Steps until idle, checking the invariants after every step.
+    static void run_to_idle(Engine& e) {
+        for (int i = 0; i < 10000; ++i) {
+            auto ran = e.step();
+            ASSERT_TRUE(ran.ok()) << ran.status().to_string();
+            const ulie::Status inv = e.check_invariants();
+            ASSERT_TRUE(inv.ok()) << inv.to_string();
+            if (!*ran) {
+                return;
+            }
+        }
+        FAIL() << "engine did not become idle";
+    }
+
+    // The tokens sample_generate gives the request alone (same kernels, paged cache).
+    std::vector<int32_t> alone(const std::vector<int32_t>& prompt, const SamplingParams& p) {
+        ulie::sampler::StopChecker stop(p, {});
+        auto r = ulie::engine::sample_generate(*model_, prompt, p, *p.seed, stop);
+        EXPECT_TRUE(r.ok()) << r.status().to_string();
+        return r.ok() ? r->tokens : std::vector<int32_t>{};
+    }
+
+    // A deterministic request mix: prompts of 3..20 tokens (never EOS), greedy and seeded
+    // sampling, 5..12 new tokens, EOS ignored so the length is known.
+    static std::vector<EngineRequest> requests(std::size_t n, uint32_t seed) {
+        std::mt19937 rng(seed);
+        std::vector<EngineRequest> out;
+        for (std::size_t i = 0; i < n; ++i) {
+            EngineRequest r;
+            r.id = 100 + i;
+            const std::size_t len = 3 + (rng() % 18);
+            for (std::size_t t = 0; t < len; ++t) {
+                r.prompt.push_back(3 + static_cast<int32_t>(rng() % 45));
+            }
+            r.params.temperature = (i % 2 == 0) ? 0.0F : 1.3F;
+            r.params.top_k = (i % 3 == 0) ? 10 : 0;
+            r.params.seed = 7 + i;
+            r.params.max_tokens = 5 + static_cast<int64_t>(rng() % 8);
+            r.params.ignore_eos = true;
+            out.push_back(r);
+        }
+        return out;
+    }
+
+    void expect_equal_alone(const std::vector<EngineRequest>& reqs) {
+        const auto got = out_.snapshot();
+        for (const EngineRequest& r : reqs) {
+            const auto it = got.find(r.id);
+            ASSERT_NE(it, got.end()) << "no output for " << r.id;
+            EXPECT_EQ(it->second.finals, 1) << r.id;
+            EXPECT_EQ(it->second.finish, FinishReason::kLength) << r.id;
+            EXPECT_EQ(it->second.tokens, alone(r.prompt, r.params)) << "request " << r.id;
+            EXPECT_EQ(it->second.completion, r.params.max_tokens) << r.id;
+        }
+    }
+
+    static EngineConfig small_config() {
+        EngineConfig c;
+        c.scheduler.max_num_batched_tokens = 8;  // long prompts are chunked
+        c.scheduler.max_num_seqs = 4;            // the rest wait
+        c.num_blocks = 64;
+        c.block_size = 4;
+        c.max_waiting = 32;
+        return c;
+    }
+
+    TempDir dir_;
+    ulie::cpu::CpuKernels kernels_;
+    std::unique_ptr<LlamaCpuModel> model_;
+    Outputs out_;
+};
+
+TEST_F(TinyEngine, BatchedEqualsAloneBitwise) {
+    auto e = make(small_config());
+    ASSERT_NE(e, nullptr);
+    const auto reqs = requests(8, 1);
+    for (const auto& r : reqs) {
+        ASSERT_TRUE(e->submit(r).ok());
+    }
+    run_to_idle(*e);
+    expect_equal_alone(reqs);
+    EXPECT_EQ(e->stats().kv_blocks_used, 0);
+    EXPECT_EQ(e->stats().running, 0U);
+}
+
+TEST_F(TinyEngine, ChunkedPrefillOnEqualsOffBitwise) {
+    // T30: the same requests with chunking off (whole prompts), on with a small budget, and on
+    // with a 3-token chunk cap give the same tokens, bit for bit. Prompts are 3..20 tokens.
+    const auto base = requests(8, 11);
+    EngineConfig off = small_config();
+    off.scheduler.max_num_batched_tokens = 64;  // holds every request whole
+    off.scheduler.enable_chunked_prefill = false;
+    EngineConfig small_budget = small_config();  // budget 8: prompts over 8 are chunked
+    EngineConfig capped = off;
+    capped.scheduler.enable_chunked_prefill = true;
+    capped.scheduler.long_prefill_token_threshold = 3;
+    std::vector<uint64_t> steps;
+    const std::vector<EngineConfig> configs = {off, small_budget, capped};
+    for (std::size_t c = 0; c < configs.size(); ++c) {
+        auto e = make(configs[c]);
+        ASSERT_NE(e, nullptr);
+        for (EngineRequest r : base) {
+            r.id += 1000 * c;
+            ASSERT_TRUE(e->submit(r).ok());
+        }
+        run_to_idle(*e);
+        steps.push_back(e->stats().steps);
+    }
+    const auto got = out_.snapshot();
+    for (const EngineRequest& r : base) {
+        const Collected& whole = got.at(r.id);
+        EXPECT_EQ(static_cast<int64_t>(whole.tokens.size()), r.params.max_tokens);
+        EXPECT_EQ(got.at(r.id + 1000).tokens, whole.tokens) << "small budget, request " << r.id;
+        EXPECT_EQ(got.at(r.id + 2000).tokens, whole.tokens) << "chunk cap 3, request " << r.id;
+    }
+    // Chunking really happened: the chunked runs needed more steps.
+    EXPECT_GT(steps[1], steps[0]);
+    EXPECT_GT(steps[2], steps[0]);
+}
+
+TEST_F(TinyEngine, ChunkingOffRefusesRequestsLongerThanTheBudget) {
+    EngineConfig off = small_config();  // budget 8
+    off.scheduler.enable_chunked_prefill = false;
+    auto e = make(off);
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.prompt.assign(6, 5);
+    r.params.max_tokens = 3;                                      // 9 tokens > 8
+    EXPECT_EQ(e->submit(r).code(), ErrorCode::kInvalidArgument);  // the server answers 400
+    r.params.max_tokens = 2;                                      // 8 tokens fit
+    EXPECT_TRUE(e->submit(r).ok());
+    run_to_idle(*e);
+    EXPECT_EQ(out_.snapshot().at(r.id).finish, FinishReason::kLength);
+}
+
+TEST_F(TinyEngine, RecomputePreemptionStillEqualsAlone) {
+    EngineConfig c = small_config();
+    c.scheduler.admission = AdmissionMode::kRecompute;
+    c.scheduler.max_num_batched_tokens = 16;
+    c.num_blocks = 12;  // 48 tokens for 4 running requests of up to 32 tokens each
+    auto e = make(c);
+    ASSERT_NE(e, nullptr);
+    auto reqs = requests(6, 2);
+    for (auto& r : reqs) {
+        r.params.max_tokens = 12;
+        ASSERT_TRUE(e->submit(r).ok());
+    }
+    run_to_idle(*e);
+    EXPECT_GT(e->stats().preemptions, 0U) << "the pool was meant to force a preemption";
+    expect_equal_alone(reqs);
+    EXPECT_EQ(e->stats().kv_blocks_used, 0);
+}
+
+TEST_F(TinyEngine, StopIdFinishesWithStop) {
+    auto e = make(small_config());
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    const std::vector<int32_t> free_run = alone(r.prompt, r.params);
+    ASSERT_GE(free_run.size(), 3U);
+    r.params.stop_token_ids = {free_run[2]};  // the third token stops it
+    ASSERT_TRUE(e->submit(r).ok());
+    run_to_idle(*e);
+    const auto got = out_.snapshot().at(r.id);
+    EXPECT_EQ(got.finish, FinishReason::kStop);
+    EXPECT_EQ(got.finals, 1);
+    // Every token up to and including the first occurrence of the stop id.
+    std::vector<int32_t> want;
+    for (const int32_t t : free_run) {
+        want.push_back(t);
+        if (t == free_run[2]) {
+            break;
+        }
+    }
+    EXPECT_EQ(got.tokens, want);
+    EXPECT_EQ(e->stats().kv_blocks_used, 0);
+}
+
+TEST_F(TinyEngine, StampsQueuedScheduledAndFirstTokenTimesInOrder) {
+    EngineConfig config = small_config();
+    config.scheduler.max_num_seqs = 1;  // the second and third requests wait for the first
+    auto e = make(config);
+    ASSERT_NE(e, nullptr);
+    const std::vector<EngineRequest> reqs = requests(3, 4);
+    for (const EngineRequest& r : reqs) {
+        ASSERT_TRUE(e->submit(r).ok());
+    }
+    run_to_idle(*e);
+    const auto got = out_.snapshot();
+    const ulie::engine::Clock::time_point zero{};
+    ulie::engine::Clock::time_point previous_first{};
+    for (const EngineRequest& r : reqs) {
+        const Collected& c = got.at(r.id);
+        ASSERT_FALSE(c.tokens.empty());
+        EXPECT_TRUE(c.times_stable);
+        EXPECT_NE(c.first.queued, zero);
+        EXPECT_LE(c.first.queued, c.first.scheduled);
+        EXPECT_LE(c.first.scheduled, c.first.first_token);
+        // One at a time: each request is scheduled only after the one before it got going.
+        EXPECT_GE(c.first.scheduled, previous_first);
+        previous_first = c.first.first_token;
+    }
+}
+
+TEST_F(TinyEngine, BurstFillsFreeSlotsThenTheQueue) {
+    EngineConfig config = small_config();
+    config.scheduler.max_num_seqs = 2;
+    config.max_waiting = 2;
+    auto e = make(config);
+    ASSERT_NE(e, nullptr);
+    const std::vector<EngineRequest> reqs = requests(5, 5);
+    // A burst before any step: two take the free slots, two wait, the fifth is refused.
+    for (std::size_t i = 0; i < 4; ++i) {
+        ASSERT_TRUE(e->submit(reqs[i]).ok()) << i;
+    }
+    EXPECT_EQ(e->submit(reqs[4]).code(), ErrorCode::kResourceExhausted);
+    run_to_idle(*e);
+    EXPECT_EQ(out_.snapshot().size(), 4U);
+}
+
+TEST_F(TinyEngine, CancelAtRandomStepsGivesEverythingBack) {
+    for (uint32_t seed = 1; seed <= 5; ++seed) {
+        Outputs fresh;
+        auto created = Engine::create(
+            small_config(), *model_, [&fresh](EngineOutput o) { fresh.add(o); }, nullptr);
+        ASSERT_TRUE(created.ok());
+        Engine& e = **created;
+        const auto reqs = requests(12, 10 + seed);
+        for (const auto& r : reqs) {
+            ASSERT_TRUE(e.submit(r).ok());
+        }
+        std::mt19937 rng(seed);
+        std::map<uint64_t, bool> cancelled;
+        for (int step = 0; step < 10000; ++step) {
+            if (rng() % 3 == 0) {
+                const uint64_t id = reqs[rng() % reqs.size()].id;
+                e.cancel(id);
+                cancelled[id] = true;
+            }
+            auto ran = e.step();
+            ASSERT_TRUE(ran.ok()) << ran.status().to_string();
+            ASSERT_TRUE(e.check_invariants().ok()) << e.check_invariants().to_string();
+            if (!*ran) {
+                break;
+            }
+        }
+        const auto got = fresh.snapshot();
+        for (const auto& r : reqs) {
+            const Collected& c = got.at(r.id);
+            EXPECT_EQ(c.finals, 1) << "seed " << seed << " request " << r.id;
+            if (c.finish == FinishReason::kAbort) {
+                EXPECT_TRUE(cancelled.contains(r.id));
+                EXPECT_LE(c.completion, r.params.max_tokens);
+            } else {
+                EXPECT_EQ(c.finish, FinishReason::kLength);
+                EXPECT_EQ(c.tokens.size(), static_cast<std::size_t>(r.params.max_tokens));
+            }
+        }
+        EXPECT_EQ(e.stats().kv_blocks_used, 0) << "seed " << seed;
+        EXPECT_EQ(e.stats().running + e.stats().waiting, 0U);
+    }
+}
+
+TEST_F(TinyEngine, ThreadedEngineServesConcurrentSubmitters) {
+    auto e = make(small_config());
+    ASSERT_NE(e, nullptr);
+    e->start();
+    const auto reqs = requests(12, 4);
+    std::vector<std::thread> clients;
+    for (std::size_t t = 0; t < 4; ++t) {
+        clients.emplace_back([&, t] {
+            for (std::size_t i = t; i < reqs.size(); i += 4) {
+                EXPECT_TRUE(e->submit(reqs[i]).ok());
+                (void)e->stats();
+            }
+        });
+    }
+    for (auto& c : clients) {
+        c.join();
+    }
+    ASSERT_TRUE(out_.wait_finished(reqs.size(), std::chrono::seconds(60)));
+    EXPECT_TRUE(e->shutdown(std::chrono::milliseconds(5000)));
+    expect_equal_alone(reqs);
+    EXPECT_EQ(e->submit(reqs[0]).code(), ErrorCode::kCancelled);
+}
+
+TEST_F(TinyEngine, ShutdownCancelsWhatIsLeft) {
+    auto e = make(small_config());
+    ASSERT_NE(e, nullptr);
+    e->start();
+    auto reqs = requests(2, 5);
+    for (auto& r : reqs) {
+        r.params.max_tokens = 40;
+        ASSERT_TRUE(e->submit(r).ok());
+    }
+    e->shutdown(std::chrono::milliseconds(0));
+    ASSERT_TRUE(out_.wait_finished(2, std::chrono::seconds(10)));
+    for (const auto& [id, c] : out_.snapshot()) {
+        EXPECT_EQ(c.finals, 1) << id;
+        EXPECT_TRUE(c.finish == FinishReason::kAbort || c.finish == FinishReason::kLength) << id;
+    }
+}
+
+TEST_F(TinyEngine, RefusesBadConfigsAndRequests) {
+    EngineConfig deep = small_config();
+    deep.loop_depth = 2;
+    EXPECT_EQ(ulie::engine::validate(deep).code(), ErrorCode::kUnsupported);
+    EngineConfig no_blocks = small_config();
+    no_blocks.num_blocks = 0;
+    EXPECT_EQ(ulie::engine::validate(no_blocks).code(), ErrorCode::kInvalidArgument);
+
+    EngineConfig c = small_config();
+    c.scheduler.max_num_seqs = 1;
+    c.max_waiting = 2;  // one free slot plus two waiting: the fourth request is refused
+    auto e = make(c);
+    ASSERT_NE(e, nullptr);
+    EngineRequest good = requests(1, 6)[0];
+    EngineRequest empty = good;
+    empty.prompt.clear();
+    EXPECT_EQ(e->submit(empty).code(), ErrorCode::kInvalidArgument);
+    EngineRequest bad_id = good;
+    bad_id.prompt = {48};
+    EXPECT_EQ(e->submit(bad_id).code(), ErrorCode::kInvalidArgument);
+    EngineRequest too_long = good;
+    too_long.params.max_tokens = 64;
+    EXPECT_EQ(e->submit(too_long).code(), ErrorCode::kInvalidArgument);
+    EngineRequest bad_temp = good;
+    bad_temp.params.temperature = -1.0F;
+    EXPECT_EQ(e->submit(bad_temp).code(), ErrorCode::kInvalidArgument);
+
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_TRUE(e->submit(good).ok()) << i;
+        good.id += 1;
+    }
+    EXPECT_EQ(e->submit(good).code(), ErrorCode::kResourceExhausted);
+    e->begin_drain();
+    EXPECT_EQ(e->submit(good).code(), ErrorCode::kCancelled);
+    run_to_idle(*e);  // the three accepted requests still finish
+    EXPECT_EQ(out_.snapshot().size(), 3U);
+}
+
+}  // namespace

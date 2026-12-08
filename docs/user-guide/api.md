@@ -1,77 +1,175 @@
 # HTTP API
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (built in T17, CPU) · **Last updated:** 2026-12-02 · **Applies to:** v0.1.0 (December 2026)
 
-> **Planned for v0.1.0.** ULIE follows the OpenAI HTTP API so existing clients work unchanged
-> ([ADR-0011](../adr/0011-openai-compatible-http-api.md)). The detailed field-by-field
-> requirements are in [prd/api.md](../prd/api.md); this page is the user view.
+ULIE follows the OpenAI HTTP API so existing clients work unchanged
+([ADR-0011](../adr/0011-openai-compatible-http-api.md)). Field-by-field requirements:
+[prd/api.md](../prd/api.md). Start the server with `ulie serve` ([running](running.md)).
+
+> **State (T15).** The server runs the engine loop on the CPU in FP32: continuous batching (up to
+> `max-num-seqs` requests per step, `max-num-batched-tokens` tokens per step, long prompts in
+> chunks), a paged KV cache sized by `kv-cache-mib`, and the T16 sampler (`temperature`, `top_p`,
+> `top_k`, `seed` are applied). Requests over `max-queue` get 503.
 
 ## 1. Endpoints
 
-| Method and path | Purpose | v0.1.0 |
+| Method and path | Purpose | Auth |
 |---|---|---|
-| `POST /v1/chat/completions` | Chat with messages; chat template applied by ULIE | Must |
-| `POST /v1/completions` | Plain prompt completion | Must |
-| `GET /v1/models` | Lists the served model | Must |
-| `GET /health` | Process is alive (200) | Must |
-| `GET /ready` | Model loaded and accepting requests (200), else 503 | Must |
-| `GET /metrics` | Prometheus text format | Must |
+| `POST /v1/chat/completions` | Chat; the model's chat template is applied by ULIE | key |
+| `POST /v1/completions` | Plain prompt completion (`prompt` string or token ids) | key |
+| `GET /v1/models` | The served model, with a `ulie` object (source, architecture, backend, dtype, engine, max_model_len) | key |
+| `GET /v1/models/{id}` | One model; another id gets 404 `model_not_found` | key |
+| `GET /health` | Liveness: 200 `{"status":"ok"}` | open |
+| `GET /ready` | Readiness: 200 `{"status":"ready"}`, else 503 `{"status":"draining"}` (or `loading`, `stopped`) | open |
+| `GET /metrics` | Prometheus text with vLLM-style names (`ulie_` prefix): queue, running, KV use, token counters, and histograms for queue time, prefill time, TTFT, inter-token latency, decode time and end-to-end latency. List: [observability](../design/modules/observability.md#as-built-t18-2026-12-07) | key |
 
-## 2. Request fields (planned support)
+Any other path gets 404, and a wrong method on a known path gets 405, both as JSON errors.
 
-| Field | `chat` | `completions` | v0.1.0 notes |
+## 2. Authentication
+
+- Keys come from `ULIE_API_KEY` and/or `--api-key-file FILE` (one key per line). Never a flag:
+  `--api-key` is refused at start-up (exit 2).
+- When a key is set, **every route except `/health` and `/ready` needs it**, unknown paths and
+  `/metrics` included: `Authorization: Bearer <key>`. Keys are compared in constant time.
+- With no key, all routes are open and the start-up log says so at `warn`. The server binds
+  `127.0.0.1` by default; another host needs `--host`.
+- The `Authorization` header and key values are never logged or echoed in errors.
+
+## 3. Request fields
+
+| Field | `chat` | `completions` | As built (T17) |
 |---|---|---|---|
-| `model` | yes | yes | Must match `served-model-name` |
-| `messages` | yes | no | Roles `system`, `user`, `assistant` |
-| `prompt` | no | yes | String |
-| `max_tokens` / `max_completion_tokens` | yes | yes | Capped by `max-model-len` |
-| `temperature`, `top_p`, `top_k` | yes | yes | `temperature: 0` means greedy |
-| `seed` | yes | yes | Same seed + same input gives the same output on the same device |
-| `stop` | yes | yes | Strings; matched across token boundaries |
-| `stream` | yes | yes | Server-sent events |
-| `stream_options.include_usage` | yes | yes | Final usage chunk |
-| `n` | `1` only | `1` only | `n > 1` in v0.2 |
-| `logprobs` | no | no | v0.2 |
-| `tools`, `response_format` | no | no | After v0.1.0 |
+| `model` | yes | yes | Must equal the served name, or be omitted; another name gets 404 `model_not_found` |
+| `messages` | yes | - | Roles `system`, `developer` (as `system`), `user`, `assistant`. `content` is a string or an array of `text` parts (joined). Image, audio and file parts get 400 `unsupported_content`; `tool` messages and `tool_calls` get 400 |
+| `prompt` | - | yes | String, array of token ids (each `< vocab_size`), or a one-item array of either. Several prompts get 400 (v0.2) |
+| `max_tokens` / `max_completion_tokens` | yes | yes | 1 to `max-output-tokens`; on chat `max_completion_tokens` wins. Default: chat = what is left of the context; completions = 16 (OpenAI's default) |
+| `temperature`, `top_p` | yes | yes | Ranges 0-2 and (0, 1]. Not applied yet (greedy) |
+| `top_k` (extension) | yes | yes | -1 or 0 = off, up to the vocabulary size. Not applied yet |
+| `seed` | yes | yes | Any integer. Not applied yet |
+| `stop` | yes | yes | String or array; at most `max-stop-strings` (8), each 1 to `max-stop-len` (256) bytes. Matched across token boundaries; the stop text is not returned |
+| `stream` | yes | yes | Server-sent events, section 4 |
+| `stream_options.include_usage` | yes | yes | A final usage chunk. `stream_options` without `stream: true` gets 400 |
+| `n` | `1` | `1` | `n > 1` gets 400 "arrives in v0.2" |
+| `logprobs`, `top_logprobs` | `false`/`0` | absent | Anything else gets 400 (v0.2) |
+| `chat_template_kwargs` (extension) | yes | - | Only `enable_thinking` (bool), for Qwen3; other keys get 400 |
+| `presence_penalty`, `frequency_penalty`, `min_p`, `repetition_penalty`, `logit_bias`, `use_beam_search` | yes | yes | Range-checked; only the neutral value is accepted until the sampler supports them |
+| `response_format` | `{"type":"text"}` | - | Other formats get 400 |
+| `tools`, `tool_choice`, `functions`, `function_call` | empty / `"none"` | - | Otherwise 400 |
+| `echo`, `best_of`, `suffix` | - | `false`, `1`, absent | Otherwise 400 |
+| `chat_template`, `code_revision`, `revision`, `trust_remote_code` | always 400 | always 400 | Deny-list: templates and code come only from the server's model (FR-A18) |
+| `user`, `metadata`, `safety_identifier`, `reasoning_effort`, `store`, any other unknown field | ignored | ignored | Logged by name only, at `debug` (FR-A19), so newer clients keep working |
 
-Unsupported fields return HTTP 400 with an OpenAI-style error body that names the field. They are
-never silently ignored.
+ULIE extensions: `top_k` and `chat_template_kwargs` (same names vLLM uses), and the `ulie` object
+in `/v1/models`.
 
-## 3. Streaming (SSE)
+## 4. Responses and streaming
 
-- `Content-Type: text/event-stream`. Each event is `data: {json}` and the stream ends with
-  `data: [DONE]`.
-- Text deltas are whole UTF-8 characters; partial bytes are held back.
-- A comment line is sent periodically while a request waits, so proxies do not close the stream.
-- An error after streaming has started is sent as a final event with an error object.
+Non-streamed: the standard `chat.completion` or `text_completion` object with `id`, `object`,
+`created`, `model`, `system_fingerprint`, `choices` (`finish_reason` is `stop` for an
+end-of-sequence id or a stop string, `length` for `max_tokens`) and `usage` (with
+`prompt_tokens_details.cached_tokens`, 0 until prefix caching). The `id` equals the
+`X-Request-Id` response header; a client `X-Request-Id` of 1-64 characters from
+`[A-Za-z0-9._-]` is reused, otherwise a new id is made.
 
-## 4. Errors
+Streamed (`Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`):
 
-| HTTP | `type` (planned) | When |
-|---|---|---|
-| 400 | `invalid_request_error` | Bad JSON, unknown or unsupported field, prompt too long |
-| 401 | `authentication_error` | API key required and missing or wrong |
-| 404 | `not_found_error` | Unknown model or path |
-| 503 | `server_busy` / `draining` | Queue full, or shutting down |
-| 500 | `server_error` | Internal error; the request id is in the body and the logs |
+```text
+data: {"id":"...","object":"chat.completion.chunk",...,"choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null,...}]}
 
-## 5. Metrics (planned names)
+data: {...,"choices":[{"index":0,"delta":{"content":"Paris"},"finish_reason":null,...}]}
 
-Metric names use the `ulie_` prefix. The main ones: requests running and waiting, time to first
-token, inter-token latency, end-to-end latency, prompt and generated token counts, KV blocks used,
-prefix-cache hit rate, preemptions. Labels come from a fixed list. Exact names are fixed in
-[design/modules/observability.md](../design/modules/observability.md).
+data: {...,"choices":[{"index":0,"delta":{},"finish_reason":"stop",...}]}
 
-## 6. Example clients
+data: {...,"choices":[],"usage":{"prompt_tokens":24,"completion_tokens":2,"total_tokens":26,...}}
 
-```sh
-curl http://localhost:8000/v1/completions -H "Content-Type: application/json" \
-  -d '{"model": "qwen3-0.6b", "prompt": "The capital of France is", "max_tokens": 8, "temperature": 0}'
+data: [DONE]
+
 ```
 
-Any OpenAI SDK works with `base_url="http://localhost:8000/v1"` and any API key string (or the
-real key when `api-key-file` is set).
+- One `data:` event per decoded text piece. Pieces are whole UTF-8 characters; text that may be the
+  start of a stop string is held back until it is decided.
+- The chat stream starts with the `role` chunk; completions chunks carry `text`.
+- The usage chunk (empty `choices`) is sent only with `stream_options.include_usage`; then the
+  other chunks carry `"usage": null`, as OpenAI does.
+- While no token arrives, a `: keep-alive` comment is sent every 15 s.
+- A failure after the stream has started (status 200 already sent) ends it with one
+  `data: {"error": {...}}` event and no `[DONE]`.
+- If the client disconnects (or a write fails), the request is cancelled in the engine. A
+  non-streamed request is cancelled too when its client goes away.
+
+## 5. Errors
+
+Every error is JSON: `{"error": {"message", "type", "param", "code"}}`. `param` names the field
+(or is `null`); messages name the limit and never echo prompt text or keys.
+
+| HTTP | `type` | `code` | When | `openai` SDK class |
+|---|---|---|---|---|
+| 400 | `invalid_request_error` | `invalid_parameter`, `invalid_json`, `unsupported_parameter`, `unsupported_content`, `context_length_exceeded` | Bad JSON (or nested deeper than 64), wrong type or range, a feature not built yet, a limit, prompt + `max_tokens` over the context | `BadRequestError` |
+| 401 | `authentication_error` | `invalid_api_key` | Missing or wrong key | `AuthenticationError` |
+| 404 | `not_found_error` | `model_not_found`, `not_found` | Wrong `model`, unknown path | `NotFoundError` |
+| 405 | `invalid_request_error` | `method_not_allowed` | Wrong method on a known path | `APIStatusError` |
+| 413 | `invalid_request_error` | `request_too_large` | Body over `max-body-bytes` (8 MiB) | `APIStatusError` |
+| 429 | `rate_limit_error` | - | Reserved for per-key limits (after v1.0); never used for overload | - |
+| 500 | `server_error` | `internal_error` | The engine failed; the message has the request id, never internals | `InternalServerError` |
+| 503 | `server_error` | `server_is_overloaded`, `draining` | Wait queue full (`max-queue`), or shutting down. Always with `Retry-After` (seconds, at least 1, grows with the queue) | `APIStatusError` |
+
+**Retries:** the `openai` SDK retries 429 and 5xx twice by default, so one prompt may be generated
+more than once. The server never retries. Pass `max_retries=0` if that matters.
+
+## 6. Limits
+
+| Limit | Key | Default | Over the limit |
+|---|---|---|---|
+| Body size | `max-body-bytes` | 8 MiB | 413 |
+| Context (prompt + output) | `max-model-len` | the model's `max_position_embeddings` | 400 `context_length_exceeded` |
+| Prompt tokens | `max-prompt-tokens` | `max-model-len` | 400 |
+| `max_tokens` | `max-output-tokens` | `max-model-len` | 400 |
+| Stop strings, count and bytes | `max-stop-strings`, `max-stop-len` | 8, 256 | 400 |
+| Chat messages | `max-messages` | 1024 | 400 |
+| Token ids in `prompt` | vocabulary size | - | 400 |
+| `n` | - | 1 | 400 |
+| Waiting requests | `max-queue` | `max-num-seqs` | 503 + `Retry-After` |
+
+## 7. Examples
+
+```sh
+export ULIE_API_KEY=change-me
+ulie serve --model ~/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/<sha> &
+
+curl http://127.0.0.1:8000/v1/chat/completions \
+  -H "Authorization: Bearer $ULIE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"messages": [{"role": "user", "content": "What is the capital of France? Answer in one word."}],
+       "max_tokens": 12, "chat_template_kwargs": {"enable_thinking": false}}'
+# {"choices":[{"finish_reason":"stop","index":0,"logprobs":null,"message":{"content":"Paris","role":"assistant"}}],
+#  ..."model":"Qwen/Qwen3-0.6B","object":"chat.completion",...,"usage":{"completion_tokens":2,"prompt_tokens":24,...}}
+
+curl -N http://127.0.0.1:8000/v1/completions -H "Authorization: Bearer $ULIE_API_KEY" \
+  -d '{"prompt": "The capital of France is", "max_tokens": 6, "stream": true}'
+# data: {...,"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" Paris"}],...}
+# ...
+# data: [DONE]
+```
+
+With the official Python SDK:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="change-me", max_retries=0)
+model = client.models.list().data[0].id
+r = client.chat.completions.create(model=model, max_tokens=32,
+                                   messages=[{"role": "user", "content": "Hello!"}])
+print(r.choices[0].message.content)
+for chunk in client.chat.completions.create(model=model, max_tokens=32, stream=True,
+                                            stream_options={"include_usage": True},
+                                            messages=[{"role": "user", "content": "Hello!"}]):
+    if chunk.choices:
+        print(chunk.choices[0].delta.content or "", end="", flush=True)
+```
+
+The SDK compatibility test is `tools/sdk-test/run_sdk_test.py` (`ctest -L sdk`).
 
 ## After v0.1.0
 
-Structured outputs and tools, Anthropic Messages API, Responses API, embeddings.
+`n > 1` and logprobs (v0.2), structured outputs and tools, reasoning split, Anthropic Messages API,
+Responses API, embeddings. TLS stays at a reverse proxy.

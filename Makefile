@@ -24,7 +24,8 @@ BUILD_DIR = $(BUILD_PREFIX)$(PRESET)
 FORMAT_FILES = git ls-files --cached --others --exclude-standard -- '*.h' '*.hpp' '*.cpp' '*.cu' '*.cuh'
 
 .DEFAULT_GOAL := help
-.PHONY: help configure build test format format-check asan tsan clean build-image guards hooks
+.PHONY: help configure build test format format-check asan tsan clean build-image guards hooks \
+        goldens-venv goldens goldens-check sdk-venv
 
 # Sanitizer run-time options for `make asan` / `make tsan` (CI sets the same): stop at the first
 # report and print a stack, so any finding fails the test. A value already in the environment wins.
@@ -43,6 +44,10 @@ help:
 	@echo "  format-check  fail if any tracked C++/CUDA file is not clang-format clean"
 	@echo "  guards        vendor isolation (D31) and golden lock (D27) checks"
 	@echo "  hooks         copy scripts/hooks/pre-commit into .git/hooks/ (no git config change)"
+	@echo "  goldens-venv  create tools/golden/.venv with uv (pinned, CPU torch)"
+	@echo "  goldens       write HF golden files into tests/golden/ (T06; Santhosh reviews and locks)"
+	@echo "  goldens-check re-verify golden file hashes against the manifests"
+	@echo "  sdk-venv      create tools/sdk-test/.venv with uv (pinned openai SDK, T17)"
 	@echo "  clean         remove build/"
 	@echo "  build-image   build the ulie-build:local developer image"
 	@echo "Variables: PRESET=$(PRESET) JOBS=$(JOBS) IN_DOCKER=$(IN_DOCKER) BUILD_DIR=$(BUILD_DIR)"
@@ -56,6 +61,36 @@ build-image:
 guards:
 	bash scripts/check_vendor_isolation.sh
 	bash scripts/check_golden_lock.sh
+
+# Golden files (T06, D27). Python is used here only, at development time. Downloads the pinned
+# models into the Hugging Face cache. The output under tests/golden/ is locked: Santhosh reviews it
+# and commits it himself with ULIE_GOLDEN_OK=1.
+GOLDEN_VENV  ?= tools/golden/.venv
+GOLDEN_PY    = $(GOLDEN_VENV)/bin/python
+GOLDEN_OUT   ?= tests/golden
+TORCH_INDEX  ?= https://download.pytorch.org/whl/cpu
+
+$(GOLDEN_PY):
+	uv venv --python 3.12 $(GOLDEN_VENV)
+	VIRTUAL_ENV=$(GOLDEN_VENV) uv pip install -r tools/golden/requirements.txt \
+		--index-url https://pypi.org/simple --extra-index-url $(TORCH_INDEX) \
+		--index-strategy unsafe-best-match
+
+goldens-venv: $(GOLDEN_PY)
+
+goldens: $(GOLDEN_PY)
+	$(GOLDEN_PY) tools/golden/make_goldens.py --out $(GOLDEN_OUT)
+	$(GOLDEN_PY) tools/golden/check_goldens.py $(GOLDEN_OUT)
+
+goldens-check:
+	python3 tools/golden/check_goldens.py $(GOLDEN_OUT)
+
+# The openai SDK test (T17): a pinned venv for tools/sdk-test/run_sdk_test.py (ctest -L sdk).
+SDK_VENV ?= tools/sdk-test/.venv
+
+sdk-venv:
+	uv venv --python 3.12 $(SDK_VENV)
+	VIRTUAL_ENV=$(SDK_VENV) uv pip install -r tools/sdk-test/requirements.txt
 
 # Copies the hook; never sets core.hooksPath. Refuses to overwrite a different existing hook.
 hooks:

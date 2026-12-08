@@ -1,6 +1,6 @@
 # RFCs: how design changes are proposed
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
 
 An RFC (request for comments) is a short design proposal written **before** the code. It says
 what should change, why, what else was considered and how it will be tested. This process follows
@@ -65,6 +65,7 @@ Rejected, postponed and withdrawn RFCs stay in the folder. The reasoning is wort
 | RFC | Title | State | Decision |
 |---|---|---|---|
 | [0000](0000-template.md) | Template | - | - |
+| [0001](0001-chat-template-engine.md) | Chat template engine: minijinja inside the Rust tokenizer shim | Review | Pending (Santhosh) |
 
 ## Related
 - [../decisions.md](../decisions.md): the short decision log (D1-D37)

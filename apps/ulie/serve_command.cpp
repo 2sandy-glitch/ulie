@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: Apache-2.0
+// serve_command.cpp: `ulie serve`: load, bind, serve, drain on SIGINT/SIGTERM.
+
+#include "serve_command.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <filesystem>
+#include <memory>
+#include <ostream>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "backends/cpu/cpu_device.h"
+#include "backends/cpu/cpu_features.h"
+#include "backends/cpu/cpu_kernels.h"
+#include "backends/cpu/paged_kv.h"
+#include "commands.h"
+#include "engine/engine.h"
+#include "kv_cache/block_pool.h"
+#include "models/cpu/llama_cpu_model.h"
+#include "ops/op_kind.h"
+#include "ops/ops_registry.h"
+#include "scheduler/scheduler_config.h"
+#include "server/api_server.h"
+#include "server/auth.h"
+#include "server/batch_engine.h"
+#include "server/byte_codec.h"
+#include "server/fake_runner.h"
+#include "server/hf_text_codec.h"
+#include "server/http_server.h"
+#include "server/serial_engine.h"
+#include "ulie/config.h"
+#include "ulie/dtype.h"
+#include "ulie/log.h"
+#include "ulie/status.h"
+#include "ulie/version.h"
+
+namespace ulie::app {
+
+namespace {
+
+// Set by the signal handler; read by the watcher thread. A lock-free atomic is signal safe.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): signal handlers need a global
+std::atomic<int> g_stop_signal{0};
+
+extern "C" void on_stop_signal(int signal_number) {
+    g_stop_signal.store(signal_number);
+}
+
+int fail(std::ostream& err, int code, const std::string& message) {
+    err << "ulie serve: error: " << message << '\n';
+    return code;
+}
+
+bool is_loopback(const std::string& host) {
+    return host == "127.0.0.1" || host == "localhost" || host == "::1" || host.starts_with("127.");
+}
+
+// What the engine side of the server is made of.
+struct Backend {
+    // The model keeps a pointer to its kernel table, so the table lives here, beside the runner.
+    std::unique_ptr<ulie::cpu::CpuKernels> kernels;
+    std::unique_ptr<server::TextCodec> codec;
+    std::unique_ptr<server::SequenceRunner> runner;     // fake engine only
+    std::unique_ptr<models::cpu::LlamaCpuModel> model;  // real model: the T15 engine loop
+    server::ModelCard card;
+    int64_t model_max_len = 0;
+};
+
+int load_backend(const Config& config, const ServeArgs& args, Backend& backend, std::ostream& err) {
+    Logger& log = global_logger();
+    if (args.fake_engine) {
+        log.warn("serve",
+                 "FAKE ENGINE: replies are fixed test text, not model output (tests only)");
+        server::FakeRunnerOptions options;
+        options.token_delay = std::chrono::milliseconds(args.fake_token_delay_ms);
+        backend.codec = std::make_unique<server::ByteCodec>();
+        backend.runner = std::make_unique<server::FakeRunner>(options);
+        backend.card.id = config.served_model_name.empty() ? "ulie-fake" : config.served_model_name;
+        backend.card.source = "fake";
+        backend.card.architecture = "fake";
+        backend.card.engine = "fake";
+        backend.model_max_len = 4096;
+        return kExitOk;
+    }
+    if (config.model.empty()) {
+        return fail(err, kExitUsage, "--model DIR is required (or ULIE_MODEL / the model key)");
+    }
+    // The same T19 checks as `ulie generate`: force-impl must parse, and an explicit dtype the CPU
+    // kernels cannot run fails here, before any file is read (ADR-0005).
+    const Result<std::vector<ops::ForcedImpl>> forced = ops::parse_force_impl(config.force_impl);
+    if (!forced.ok()) {
+        return fail(err, kExitUsage, std::string(forced.status().message()));
+    }
+    const ulie::cpu::CpuFeatures features = ulie::cpu::detect_cpu_features();
+    ops::OpsRegistry registry;
+    ulie::cpu::register_cpu_ops(registry);
+    const Result<DType> dtype = ops::resolve_dtype(registry, ulie::cpu::cpu_device_caps(features),
+                                                   "cpu", config.dtype, ops::kAllOpKinds, &log);
+    if (!dtype.ok()) {
+        return fail(err, kExitUnsupported, std::string(dtype.status().message()));
+    }
+    const std::filesystem::path dir = config.model;
+    backend.kernels = std::make_unique<ulie::cpu::CpuKernels>(ulie::cpu::select_cpu_kernels(
+        features, ulie::cpu::CpuKernelOptions{
+                      .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log}));
+    auto model = models::cpu::LlamaCpuModel::load(dir, &log, *backend.kernels);
+    if (!model.ok()) {
+        return fail(err, kExitModelLoad, model.status().to_string());
+    }
+    auto codec = server::HfTextCodec::load(dir);
+    if (!codec.ok()) {
+        return fail(err, kExitModelLoad, codec.status().to_string());
+    }
+    backend.card.id =
+        config.served_model_name.empty() ? default_served_name(dir) : config.served_model_name;
+    backend.card.source = dir.string();
+    backend.card.architecture = model->config().architecture;
+    backend.card.engine = "batch";
+    backend.model_max_len = model->config().max_position_embeddings;
+    backend.codec = std::move(codec).value();
+    backend.model = std::make_unique<models::cpu::LlamaCpuModel>(std::move(model).value());
+    return kExitOk;
+}
+
+// The engine loop's settings: scheduler limits from the config, the CPU no-evict admission
+// (ADR-0017), and as many 16-token KV blocks as kv-cache-mib holds for this model.
+Result<engine::EngineConfig> make_engine_config(const Config& config,
+                                                const models::cpu::LlamaCpuModel& model,
+                                                std::size_t max_queue) {
+    engine::EngineConfig ec;
+    ec.scheduler.max_num_seqs = static_cast<int32_t>(config.max_num_seqs);
+    ec.scheduler.max_num_batched_tokens = config.max_num_batched_tokens;
+    ec.scheduler.admission = scheduler::AdmissionMode::kNoEvict;
+    ec.scheduler.enable_chunked_prefill = config.chunked_prefill;
+    ec.max_waiting = std::max<std::size_t>(max_queue, 1);
+    ec.block_size = 16;
+    const models::ModelConfig& mc = model.config();
+    const ulie::cpu::CpuKvLayout layout{
+        .num_layers = static_cast<std::size_t>(mc.num_hidden_layers),
+        .num_blocks = 1,
+        .block_size = static_cast<std::size_t>(ec.block_size),
+        .kv_heads = static_cast<std::size_t>(mc.num_key_value_heads),
+        .head_dim = static_cast<std::size_t>(mc.head_dim)};
+    const auto budget = static_cast<uint64_t>(config.kv_cache_mib) * 1024U * 1024U;
+    ULIE_ASSIGN_OR_RETURN(ec.num_blocks,
+                          kv::BlockPool::num_blocks_for_budget(budget, layout.bytes_per_block()));
+    ULIE_RETURN_IF_ERROR(engine::validate(ec));
+    return ec;
+}
+
+server::RequestLimits make_limits(const Config& config, const Backend& backend) {
+    server::RequestLimits limits;
+    limits.max_model_len = config.max_model_len > 0
+                               ? std::min(config.max_model_len, backend.model_max_len)
+                               : backend.model_max_len;
+    limits.max_prompt_tokens = config.max_prompt_tokens > 0
+                                   ? std::min(config.max_prompt_tokens, limits.max_model_len)
+                                   : limits.max_model_len;
+    limits.max_output_tokens = config.max_output_tokens > 0
+                                   ? std::min(config.max_output_tokens, limits.max_model_len)
+                                   : limits.max_model_len;
+    limits.max_stop_strings = config.max_stop_strings;
+    limits.max_stop_len = config.max_stop_len;
+    limits.max_messages = config.max_messages;
+    limits.vocab_size = backend.codec->vocab_size();
+    return limits;
+}
+
+}  // namespace
+
+std::string default_served_name(const std::filesystem::path& model_dir) {
+    const std::filesystem::path dir = model_dir.lexically_normal();
+    for (const std::filesystem::path& part : dir) {
+        const std::string name = part.string();
+        if (name.starts_with("models--")) {
+            std::string rest = name.substr(8);
+            const auto sep = rest.find("--");
+            if (sep != std::string::npos) {
+                rest.replace(sep, 2, "/");
+            }
+            return rest;
+        }
+    }
+    std::string name = dir.filename().string();
+    if (name.empty()) {
+        name = dir.parent_path().filename().string();
+    }
+    return name.empty() ? std::string("model") : name;
+}
+
+int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, std::ostream& err) {
+    Logger& log = global_logger();
+    auto keys = server::ApiKeys::load(config.api_key, config.api_key_file);
+    if (!keys.ok()) {
+        return fail(err, kExitUsage, keys.status().to_string());
+    }
+    if (args.fake_token_delay_ms < 0 || args.fake_token_delay_ms > 60'000) {
+        return fail(err, kExitUsage, "--fake-token-delay-ms must be between 0 and 60000");
+    }
+    Backend backend;
+    if (const int code = load_backend(config, args, backend, err); code != kExitOk) {
+        return code;
+    }
+
+    server::ApiServerOptions options;
+    options.model = backend.card;
+    options.model.created = static_cast<int64_t>(std::time(nullptr));
+    options.limits = make_limits(config, backend);
+    options.keys = std::move(keys).value();
+    options.system_fingerprint = "ulie-" + std::string(ulie::version()) + "-cpu";
+    const auto max_queue =
+        static_cast<size_t>(config.max_queue > 0 ? config.max_queue : config.max_num_seqs);
+
+    std::unique_ptr<server::EngineChannel> engine_owner;
+    if (backend.runner) {  // --fake-engine: one request at a time
+        auto serial =
+            std::make_unique<server::SerialEngine>(std::move(backend.runner), max_queue, &log);
+        serial->start();
+        engine_owner = std::move(serial);
+    } else {  // the T15 engine loop: continuous batching on the CPU
+        const Result<engine::EngineConfig> engine_config =
+            make_engine_config(config, *backend.model, max_queue);
+        if (!engine_config.ok()) {
+            return fail(err, kExitUsage, std::string(engine_config.status().message()));
+        }
+        auto batch = server::BatchEngine::create(*engine_config, *backend.model, &log);
+        if (!batch.ok()) {
+            return fail(err, kExitRuntimeError, batch.status().to_string());
+        }
+        log.info("serve", "engine loop ready",
+                 {{"max_num_seqs", engine_config->scheduler.max_num_seqs},
+                  {"max_num_batched_tokens", engine_config->scheduler.max_num_batched_tokens},
+                  {"chunked_prefill", engine_config->scheduler.enable_chunked_prefill},
+                  {"kv_blocks", engine_config->num_blocks},
+                  {"kv_block_size", engine_config->block_size},
+                  {"kv_tokens",
+                   static_cast<int64_t>(engine_config->num_blocks) * engine_config->block_size}});
+        (*batch)->start();
+        engine_owner = std::move(batch).value();
+    }
+    server::EngineChannel& engine = *engine_owner;
+    const bool keys_enabled = options.keys.enabled();
+    const size_t key_count = options.keys.count();
+    server::ApiServer api(std::move(options), engine, *backend.codec, &log);
+
+    server::HttpServerOptions http_options;
+    http_options.max_body_bytes = static_cast<size_t>(config.max_body_bytes);
+    const std::unique_ptr<server::HttpServer> http = server::HttpServer::create(http_options);
+    http->set_handler([&api](const server::HttpRequest& request) { return api.handle(request); });
+    http->set_error_body([](int status) { return server::ApiServer::error_body(status); });
+    const Result<int> port = http->bind(config.host, config.port);
+    if (!port.ok()) {
+        engine.shutdown(std::chrono::milliseconds(0));
+        return fail(err, kExitRuntimeError, port.status().to_string());
+    }
+
+    if (!keys_enabled) {
+        log.warn("serve", "no API key set (ULIE_API_KEY or --api-key-file): every route is open");
+        if (!is_loopback(config.host)) {
+            log.warn("serve", "listening beyond localhost with no API key",
+                     {{"host", config.host}});
+        }
+    }
+    log.info("serve", "listening",
+             {{"host", config.host},
+              {"port", static_cast<int64_t>(*port)},
+              {"model", backend.card.id},
+              {"engine", backend.card.engine},
+              {"max_queue", static_cast<int64_t>(max_queue)},
+              {"max_body_bytes", config.max_body_bytes},
+              {"api_keys", static_cast<int64_t>(key_count)}});
+    const std::string shown_host =
+        config.host.find(':') != std::string::npos ? "[" + config.host + "]" : config.host;
+    out << "ulie serve: listening on http://" << shown_host << ':' << *port << " (model "
+        << backend.card.id << ")\n"
+        << std::flush;  // tests and scripts read this line to find the port
+
+    // SIGINT / SIGTERM: stop admitting, drain, then stop the HTTP server.
+    g_stop_signal.store(0);
+    const auto old_int = std::signal(SIGINT, on_stop_signal);
+    const auto old_term = std::signal(SIGTERM, on_stop_signal);
+    std::atomic<bool> served{false};
+    std::thread watcher([&] {
+        while (g_stop_signal.load() == 0 && !served.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        if (served.load()) {
+            return;
+        }
+        log.info("serve", "draining",
+                 {{"signal", static_cast<int64_t>(g_stop_signal.load())},
+                  {"timeout_s", config.drain_timeout_s}});
+        api.set_draining();
+        const bool clean = engine.shutdown(std::chrono::seconds(config.drain_timeout_s));
+        if (!clean) {
+            log.warn("serve", "drain timeout: cancelled the requests still running");
+        }
+        // stop() before the listener runs is a no-op in some libraries: repeat until served.
+        while (!served.load()) {
+            http->stop();
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    });
+    const Status served_status = http->serve();
+    served.store(true);
+    watcher.join();
+    static_cast<void>(std::signal(SIGINT, old_int));
+    static_cast<void>(std::signal(SIGTERM, old_term));
+    engine.shutdown(std::chrono::milliseconds(0));
+    if (!served_status.ok()) {
+        return fail(err, kExitRuntimeError, served_status.to_string());
+    }
+    log.info("serve", "stopped");
+    return kExitOk;
+}
+
+}  // namespace ulie::app

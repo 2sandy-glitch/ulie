@@ -31,6 +31,227 @@ ulie_add_gtest(ulie_core_tests
 # checked_math.h is private to src/core; its unit test reaches it directly.
 target_include_directories(ulie_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/core")
 
+ulie_add_gtest(ulie_loader_tests
+  SOURCES
+    unit/loader/safetensors_parser_test.cpp
+    unit/loader/weight_source_test.cpp
+    unit/loader/integrity_test.cpp
+  LINK ulie::loader
+  LABELS unit)
+# The parser, SHA-256 and test helpers are private to src/loader; the tests reach them directly.
+target_include_directories(ulie_loader_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/loader"
+                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
+target_compile_definitions(ulie_loader_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+
+# Loads the real Qwen3-0.6B from the Hugging Face cache or ULIE_TEST_MODEL_DIR; skipped with
+# download instructions when the model is not on the machine.
+ulie_add_gtest(ulie_loader_integration_tests
+  SOURCES integration/loader/qwen3_load_test.cpp
+  LINK ulie::loader
+  LABELS integration)
+target_compile_definitions(ulie_loader_integration_tests
+  PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+
+ulie_add_gtest(ulie_models_tests
+  SOURCES
+    unit/models/model_config_test.cpp
+    unit/models/generation_config_test.cpp
+    unit/models/arch_registry_test.cpp
+    unit/models/weight_validator_test.cpp
+  LINK ulie::models nlohmann_json::nlohmann_json
+  LABELS unit)
+# Config samples live in tests/data/configs; the safetensors builders come from the loader tests.
+target_include_directories(ulie_models_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
+                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/models")
+target_compile_definitions(ulie_models_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+
+# Normalises and validates the real Qwen3-0.6B and the tiny random Qwen3, Qwen2.5 and Llama 3.2
+# from the Hugging Face cache; each is skipped with download instructions when absent.
+ulie_add_gtest(ulie_models_integration_tests
+  SOURCES integration/models/real_model_config_test.cpp
+  LINK ulie::models
+  LABELS integration)
+
+# CPU forward pieces (T11): FP32 weight store, contiguous KV cache, one decoder layer vs a naive
+# double loop, greedy generation on a tiny random model.
+ulie_add_gtest(ulie_models_cpu_tests
+  SOURCES
+    unit/models_cpu/weight_store_test.cpp
+    unit/models_cpu/contiguous_kv_cache_test.cpp
+    unit/models_cpu/decoder_layer_test.cpp
+    unit/models_cpu/greedy_generate_test.cpp
+    unit/models_cpu/paged_forward_test.cpp
+    unit/models_cpu/sample_generate_test.cpp
+  LINK ulie::models_cpu ulie::engine
+  LABELS unit)
+target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
+
+# Engine loop (T15): continuous batching equals each request alone, preemption, stop ids,
+# random cancels give back every block and row, the threaded engine (ThreadSanitizer target).
+ulie_add_gtest(ulie_engine_tests
+  SOURCES
+    unit/engine/engine_test.cpp
+  LINK ulie::engine ulie::models_cpu
+  LABELS unit)
+target_include_directories(ulie_engine_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
+
+# CPU FP32 forward pass and greedy generation (T11) against the locked goldens (D27): exact greedy
+# ids, top-20 and full logits, per-layer activations within tests/golden/tolerances.json. Weights
+# come from the Hugging Face cache at the pinned revision; without them each model is skipped.
+ulie_add_gtest(ulie_forward_golden_tests
+  SOURCES integration/models/golden_forward_test.cpp
+  LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_compile_definitions(ulie_forward_golden_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
+# Batch invariance of the paged CPU forward (T14, D27): the 8 golden prompts of each model run
+# together in mixed prefill/decode batches must give every prompt bit-identical logits to running
+# it alone. Same weights and skip rule as the forward goldens.
+ulie_add_gtest(ulie_batched_forward_tests
+  SOURCES integration/models/batched_forward_test.cpp
+  LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_compile_definitions(ulie_batched_forward_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
+# Tokenizer (T09). The unit tests also call the C shim directly (ulie_tok.h) for its error paths.
+ulie_add_gtest(ulie_tokenizer_tests
+  SOURCES
+    unit/tokenizer/tokenizer_test.cpp
+    unit/tokenizer/chat_template_test.cpp
+  LINK ulie::tokenizer ulie::tok_shim nlohmann_json::nlohmann_json
+  LABELS unit)
+
+# Golden tests against tests/golden/<model>/manifest.json (D27). Tokenizer files come from the
+# Hugging Face cache at the pinned revision; without them the tests are skipped, not passed.
+ulie_add_gtest(ulie_tokenizer_golden_tests
+  SOURCES integration/tokenizer/golden_tokenizer_test.cpp
+  LINK ulie::tokenizer nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_include_directories(ulie_tokenizer_golden_tests PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer")
+target_compile_definitions(ulie_tokenizer_golden_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden"
+  ULIE_GOLDEN_MODELS_JSON="${PROJECT_SOURCE_DIR}/tools/golden/models.json")
+
+# Ops registry and device layer (T10, T19): SIMD levels, op names, the fallback chain walk, GPU
+# arch tables, fake devices, the device registry, ULIE_FORCE_IMPL and the dtype check at load.
+ulie_add_gtest(ulie_ops_tests
+  SOURCES
+    unit/ops/simd_level_test.cpp
+    unit/ops/impl_select_test.cpp
+    unit/ops/gpu_arch_caps_test.cpp
+    unit/ops/ops_registry_test.cpp
+    unit/ops/device_registry_test.cpp
+  LINK ulie::ops nlohmann_json::nlohmann_json
+  LABELS unit)
+
+# CPU kernels (T10): every SIMD variant vs its scalar reference, known values, GEMM, attention,
+# feature detection and dispatch.
+ulie_add_gtest(ulie_backend_cpu_tests
+  SOURCES
+    unit/backend_cpu/simd_variants_test.cpp
+    unit/backend_cpu/reference_kernels_test.cpp
+    unit/backend_cpu/gemm_test.cpp
+    unit/backend_cpu/attention_test.cpp
+    unit/backend_cpu/paged_attention_test.cpp
+    unit/backend_cpu/dispatch_test.cpp
+    unit/backend_cpu/cpu_device_test.cpp
+  LINK ulie::backend_cpu nlohmann_json::nlohmann_json
+  LABELS unit)
+# The device-layer test helpers (FakeDevice, CapturedLog) live with the ops tests.
+target_include_directories(ulie_backend_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
+
+# GPU device layer (T19), only in CUDA or HIP builds: the real probe runs on any machine; with no
+# driver or no GPU it reports zero devices and a note, never a crash.
+if(ULIE_BACKEND_CUDA)
+  ulie_add_gtest(ulie_backend_gpu_tests
+    SOURCES unit/backend_gpu/gpu_probe_test.cpp
+    LINK ulie::backend_cuda ulie::backend_cpu nlohmann_json::nlohmann_json
+    LABELS unit)
+elseif(ULIE_BACKEND_HIP)
+  ulie_add_gtest(ulie_backend_gpu_tests
+    SOURCES unit/backend_gpu/gpu_probe_test.cpp
+    LINK ulie::backend_hip ulie::backend_cpu nlohmann_json::nlohmann_json
+    LABELS unit)
+endif()
+if(TARGET ulie_backend_gpu_tests)
+  target_include_directories(ulie_backend_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
+endif()
+
+# Paged KV bookkeeping (T12): block pool, block tables with copy-on-write, versioned block hash
+# with locked vectors, staged diffs, CSR export, and a seeded random-operation property test with
+# the full invariant check after every step.
+ulie_add_gtest(ulie_kv_cache_tests
+  SOURCES
+    unit/kv_cache/block_hash_test.cpp
+    unit/kv_cache/block_pool_test.cpp
+    unit/kv_cache/block_table_test.cpp
+    unit/kv_cache/block_table_diff_test.cpp
+    unit/kv_cache/csr_page_table_test.cpp
+    unit/kv_cache/kv_manager_test.cpp
+    unit/kv_cache/kv_property_test.cpp
+  LINK ulie::kv_cache
+  LABELS unit)
+
+# Token-budget step scheduler (T13): unit rules, StepPlan JSON, the fake executor, a seeded
+# random-workload property test, and the trace replay against spike S3's oracle (done-check).
+ulie_add_gtest(ulie_scheduler_tests
+  SOURCES
+    unit/scheduler/scheduler_test.cpp
+    unit/scheduler/step_plan_test.cpp
+    unit/scheduler/fake_executor_test.cpp
+    unit/scheduler/scheduler_property_test.cpp
+    unit/scheduler/trace_replay_test.cpp
+  LINK ulie::scheduler nlohmann_json::nlohmann_json
+  LABELS unit)
+target_compile_definitions(ulie_scheduler_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+
+# Sampler (T16): Philox4x32-10 known-answer vectors, SamplingParams checks, each filter vs a
+# brute-force reference, seeded determinism and batch-order independence, chi-square goodness of
+# fit (seeded, so deterministic), NaN/Inf errors, and the stop rules (ids, max_tokens, stop
+# strings with hold-back, Unicode).
+ulie_add_gtest(ulie_sampler_tests
+  SOURCES
+    unit/sampler/philox_test.cpp
+    unit/sampler/sampling_params_test.cpp
+    unit/sampler/logit_filters_test.cpp
+    unit/sampler/sampler_test.cpp
+    unit/sampler/stop_checker_test.cpp
+  LINK ulie::sampler ulie::backend_cpu
+  LABELS unit)
+
+# Server and API (T17): request parsing and limits, JSON and SSE shapes, auth, the serial engine,
+# and the whole API through real HTTP on an ephemeral 127.0.0.1 port with the fake engine.
+ulie_add_gtest(ulie_server_tests
+  SOURCES
+    unit/server/request_parser_test.cpp
+    unit/server/server_parts_test.cpp
+    unit/server/serial_engine_test.cpp
+    unit/server/http_api_test.cpp
+    unit/server/server_metrics_test.cpp
+  LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
+  LABELS unit)
+target_include_directories(ulie_server_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability")
+
+# Metrics registry (T18): Prometheus text passes a strict format check, histograms stay exact
+# under concurrent observes (also under ThreadSanitizer), bad names are refused.
+ulie_add_gtest(ulie_observability_tests
+  SOURCES
+    unit/observability/metrics_test.cpp
+  LINK ulie::observability
+  LABELS unit)
+target_include_directories(ulie_observability_tests PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability")
+
+# ulie doctor through run_cli (T19): the --json output parses and holds the documented sections.
+ulie_add_gtest(ulie_app_tests
+  SOURCES unit/app/doctor_test.cpp
+  LINK ulie_cli nlohmann_json::nlohmann_json
+  LABELS unit)
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib
@@ -72,10 +293,114 @@ ulie_smoke_test(print_config_precedence EXIT 0 JSON
   OUTPUT "\"host\": {[^}]*\"0\\.0\\.0\\.0\",[^}]*\"file\".*\"port\": {[^}]*9002,[^}]*\"flag\".*\"max-num-seqs\": {[^}]*5,[^}]*\"env\""
   ENV ULIE_PORT=9001 ULIE_MAX_NUM_SEQS=5
   ARGS serve --config "${CMAKE_CURRENT_SOURCE_DIR}/smoke/ulie.toml" --port 9002 --print-config)
-foreach(command IN ITEMS serve generate doctor selftest bench)
+foreach(command IN ITEMS selftest bench)
   ulie_smoke_test(placeholder_${command} EXIT 3 OUTPUT "not implemented yet \\(task T[0-9]+\\)"
     ARGS ${command})
 endforeach()
+
+# ulie serve (T17): usage errors exit 2 before anything binds; a secret as a flag is refused and
+# names the env var and the key file flag (FR-A35); a missing model folder exits 4.
+ulie_smoke_test(serve_needs_model EXIT 2 OUTPUT "--model DIR is required" ARGS serve)
+ulie_smoke_test(serve_api_key_flag_refused EXIT 2 OUTPUT "ULIE_API_KEY or use --api-key-file"
+  ARGS serve --api-key abc)
+ulie_smoke_test(serve_missing_key_file EXIT 2 OUTPUT "API key file" ARGS
+  serve --fake-engine --api-key-file "${CMAKE_CURRENT_BINARY_DIR}/no-such.key")
+ulie_smoke_test(serve_missing_model EXIT 4 OUTPUT "config.json" ARGS
+  serve --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model")
+# serve runs the same T19 checks as generate before any file is read.
+ulie_smoke_test(serve_unsupported_dtype EXIT 3 OUTPUT "dtype bf16 is not supported on cpu" ARGS
+  serve --model "${CMAKE_CURRENT_BINARY_DIR}" --dtype bf16)
+ulie_smoke_test(serve_bad_force_impl EXIT 2 OUTPUT "unknown op \"matmul\"" ARGS
+  --force-impl matmul:x serve --model "${CMAKE_CURRENT_BINARY_DIR}")
+ulie_smoke_test(print_config_redacts_api_key EXIT 0 JSON OUTPUT "\"api-key\": {[^}]*<redacted>"
+  ENV ULIE_API_KEY=very-secret ARGS --print-config)
+
+# ulie doctor (T19): text and JSON on any machine (CPU always usable, so exit 0); a forced kernel
+# shows up in the report; a malformed force-impl is a usage error.
+ulie_smoke_test(doctor_text EXIT 0 OUTPUT "Device cpu: usable.*kernels.*gemm" ARGS doctor)
+ulie_smoke_test(doctor_json EXIT 0 JSON OUTPUT "\"devices\".*\"verdict\"" ARGS doctor --json)
+ulie_smoke_test(doctor_forced_impl EXIT 0 JSON OUTPUT "\"impl\": \"blocked\"" ENV
+  ULIE_FORCE_IMPL=gemm:blocked ARGS doctor --json)
+ulie_smoke_test(doctor_bad_force_impl EXIT 2 OUTPUT "unknown op \"matmul\"" ARGS
+  --force-impl matmul:x doctor)
+ulie_smoke_test(doctor_unsupported_dtype EXIT 3 OUTPUT "dtype bf16 is not supported on cpu" ARGS
+  --dtype bf16 doctor)
+
+# ulie generate (T11): usage errors exit 2 before any model is read; a missing folder exits 4.
+ulie_smoke_test(generate_needs_model EXIT 2 OUTPUT "--model DIR is required" ARGS
+  generate --prompt hi)
+ulie_smoke_test(generate_needs_prompt EXIT 2 OUTPUT "--prompt TEXT is required" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}")
+ulie_smoke_test(generate_bad_max_new_tokens EXIT 2 OUTPUT "--max-new-tokens must be" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --max-new-tokens 0)
+ulie_smoke_test(generate_missing_model EXIT 4 OUTPUT "config.json" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model" --prompt hi)
+ulie_smoke_test(generate_unsupported_dtype EXIT 3 OUTPUT "f32 only" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --dtype bf16)
+
+# ulie generate sampling flags (T16): range errors exit 2 before any model is read.
+ulie_smoke_test(generate_bad_temperature EXIT 2 OUTPUT "temperature = 3\\.0+ is out of range" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --temperature 3)
+ulie_smoke_test(generate_bad_top_p EXIT 2 OUTPUT "top_p = 0\\.0+ is out of range" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --top-p 0)
+string(REPEAT "x" 300 ulie_long_stop)
+ulie_smoke_test(generate_long_stop EXIT 2 OUTPUT "stop = a string of 300 bytes" ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --stop ${ulie_long_stop})
+
+# Same seed twice gives the same text; a new seed differs; temperature 0 ignores the seed and the
+# filters (greedy). Runs the tiny random Qwen3 from the Hugging Face cache at the pinned golden
+# revision (tools/golden/models.json); skipped when it is not downloaded.
+file(READ "${PROJECT_SOURCE_DIR}/tools/golden/models.json" ulie_golden_models)
+string(JSON ulie_model_count LENGTH "${ulie_golden_models}" models)
+math(EXPR ulie_model_last "${ulie_model_count} - 1")
+foreach(i RANGE ${ulie_model_last})
+  string(JSON slug GET "${ulie_golden_models}" models ${i} slug)
+  if(slug STREQUAL "tiny-qwen3")
+    string(JSON ulie_tiny_repo GET "${ulie_golden_models}" models ${i} repo)
+    string(JSON ulie_tiny_rev GET "${ulie_golden_models}" models ${i} revision)
+  endif()
+endforeach()
+string(REPLACE "/" "--" ulie_tiny_folder "models--${ulie_tiny_repo}")
+function(ulie_generate_repeat_test name expect args_a args_b)
+  add_test(NAME smoke.${name}
+    COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> -DHUB_FOLDER=${ulie_tiny_folder}
+            -DREVISION=${ulie_tiny_rev} "-DARGS_A=${args_a}" "-DARGS_B=${args_b}"
+            -DEXPECT=${expect} -P "${CMAKE_CURRENT_SOURCE_DIR}/smoke/generate_repeat.cmake")
+  set_tests_properties(smoke.${name} PROPERTIES LABELS "smoke;integration"
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+endfunction()
+set(ulie_gen_common "--prompt|The capital of France is|--max-new-tokens|16")
+ulie_generate_repeat_test(generate_same_seed_same_text SAME
+  "${ulie_gen_common}|--temperature|0.8|--seed|42"
+  "${ulie_gen_common}|--temperature|0.8|--seed|42")
+ulie_generate_repeat_test(generate_new_seed_new_text DIFFERENT
+  "${ulie_gen_common}|--temperature|0.8|--seed|42|--ignore-eos"
+  "${ulie_gen_common}|--temperature|0.8|--seed|43|--ignore-eos")
+ulie_generate_repeat_test(generate_temperature_zero_is_greedy SAME
+  "${ulie_gen_common}"
+  "${ulie_gen_common}|--temperature|0|--seed|7|--top-k|3|--top-p|0.5")
+
+# Official openai Python SDK test (T17, FR-A02) against `ulie serve --fake-engine` on a free port.
+# Label sdk. Skipped (not passed) when uv or Python 3.12 is missing; see tools/sdk-test/README.md.
+add_test(NAME sdk.openai_fake
+  COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> "-DSDK_DIR=${PROJECT_SOURCE_DIR}/tools/sdk-test"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
+set_tests_properties(sdk.openai_fake PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
+  TIMEOUT 300)
+# The same against the real tiny random Qwen3 on the CPU path (the T11 engine behind the server).
+if(DEFINED ENV{HF_HUB_CACHE})
+  set(ulie_hf_hub "$ENV{HF_HUB_CACHE}")
+elseif(DEFINED ENV{HF_HOME})
+  set(ulie_hf_hub "$ENV{HF_HOME}/hub")
+else()
+  set(ulie_hf_hub "$ENV{HOME}/.cache/huggingface/hub")
+endif()
+add_test(NAME sdk.openai_tiny_qwen3
+  COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> "-DSDK_DIR=${PROJECT_SOURCE_DIR}/tools/sdk-test"
+          "-DMODEL_GLOB=${ulie_hf_hub}/models--trl-internal-testing--tiny-Qwen3ForCausalLM/snapshots/*"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
+set_tests_properties(sdk.openai_tiny_qwen3 PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
+  TIMEOUT 600)
 
 # Guard scripts (T05, D27 and D31): scripts/check_vendor_isolation.sh and check_golden_lock.sh
 # against planted files in a temporary folder (tests/guards/guard_case.sh). They need bash, so on

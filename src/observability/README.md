@@ -1,6 +1,6 @@
 # src/observability/
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T18 registry built) · **Last updated:** 2026-12-07 · **Applies to:** v0.1.0 (December 2026)
 
 Observability: metrics, request logs and profiling markers.
 

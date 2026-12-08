@@ -248,3 +248,5 @@ compile_commands.json
 *.nsys-rep
 *.ncu-rep
 *.qdrep
+# Golden fixtures (T06) are small safetensors files that do belong in git (owner-locked, D27)
+!tests/golden/**/*.safetensors

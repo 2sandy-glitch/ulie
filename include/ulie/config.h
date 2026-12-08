@@ -43,9 +43,24 @@ struct Config {
     uint16_t port = 0;
     std::string model;           // model folder; empty: not set
     std::optional<DType> dtype;  // nullopt: "auto"
+    std::string cpu_simd;        // "auto", "scalar", "avx2", "avx512" or "neon" (ULIE_CPU_SIMD)
+    std::string force_impl;  // "op:impl[,op:impl]" (ULIE_FORCE_IMPL); checked by the ops registry
     int64_t max_num_seqs = 0;
     int64_t max_num_batched_tokens = 0;
-    std::string api_key_file;  // path only; the file is never read or printed here
+    int64_t kv_cache_mib = 0;       // CPU KV cache budget in MiB (the engine's block pool)
+    bool chunked_prefill = true;    // split long prompts across steps (T30)
+    std::string api_key_file;       // path only; the file is never read or printed here
+    std::string api_key;            // secret: ULIE_API_KEY only, never a flag or file value (D18)
+    std::string served_model_name;  // empty: the model's repo id or folder name
+    int64_t max_model_len = 0;      // 0: the model's max_position_embeddings
+    int64_t max_body_bytes = 0;
+    int64_t max_queue = 0;          // 0: max_num_seqs
+    int64_t max_prompt_tokens = 0;  // 0: max_model_len
+    int64_t max_output_tokens = 0;  // 0: max_model_len
+    int64_t max_stop_strings = 0;
+    int64_t max_stop_len = 0;
+    int64_t max_messages = 0;
+    int64_t drain_timeout_s = 0;
 
     std::string config_file;           // the file that was read; empty: none
     std::vector<ConfigEntry> entries;  // one per key, in table order

@@ -10,6 +10,9 @@
 #   - GCC 14 (noble universe package), set as the default gcc/g++/cc/c++
 #   - Clang, clang-format and clang-tidy 21 from apt.llvm.org (same major as the Linux laptop)
 #   - CMake 4.2.3 (official Kitware release, SHA-256 checked), Ninja, git, python3, ccache
+#   - Rust 1.100.1, minimal profile, through rustup-init 1.29.3 (SHA-256 checked), for the
+#     tokenizer shim (T09, ADR-0006)
+#   - OpenBLAS (libopenblas-dev) for the CPU GEMM (T10)
 #
 # No GPU toolchains here. CUDA and HIP compile checks use the official NVIDIA CUDA devel and
 # ROCm dev images (see docs/developer-guide/building.md).
@@ -22,6 +25,10 @@ ARG GCC_VERSION=14
 ARG CMAKE_VERSION=4.2.3
 ARG CMAKE_SHA256_X86_64=5bb505d5e0cca0480a330f7f27ccf52c2b8b5214c5bba97df08899f5ef650c23
 ARG CMAKE_SHA256_AARCH64=e529c75f18f27ba27c52b329efe7b1f98dc32ccc0c6d193c7ab343f888962672
+ARG RUSTUP_VERSION=1.29.3
+ARG RUSTUP_SHA256_X86_64=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+ARG RUSTUP_SHA256_AARCH64=9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
+ARG RUST_TOOLCHAIN=1.100.1
 # Fingerprint of the apt.llvm.org signing key (Sylvestre Ledru, Debian LLVM packages).
 ARG LLVM_SIGNER_FPR=6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
 ARG USER_UID=1000
@@ -29,7 +36,10 @@ ARG USER_GID=1000
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
-    CCACHE_DIR=/tmp/ccache
+    CCACHE_DIR=/tmp/ccache \
+    RUSTUP_HOME=/opt/rustup \
+    CARGO_HOME=/opt/cargo \
+    PATH=/opt/cargo/bin:$PATH
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -44,6 +54,7 @@ RUN apt-get update \
       gcc-${GCC_VERSION} \
       git \
       gnupg \
+      libopenblas-dev \
       ninja-build \
       python3 \
  && rm -rf /var/lib/apt/lists/*
@@ -90,6 +101,24 @@ RUN arch="$(uname -m)" \
  && ln -s "/opt/cmake-${CMAKE_VERSION}-linux-${arch}" /opt/cmake \
  && for t in cmake ctest cpack; do ln -s "/opt/cmake/bin/${t}" "/usr/local/bin/${t}"; done \
  && rm -rf "/tmp/${tarball}" /opt/cmake/doc /opt/cmake/man
+
+# Rust from the official rustup-init of a pinned version (SHA-256 checked), minimal profile, one
+# pinned toolchain. CARGO_HOME is writable by every uid: `make ... IN_DOCKER=1` runs as the host
+# user, and cargo keeps its crate download cache there.
+RUN arch="$(uname -m)" \
+ && case "${arch}" in \
+      x86_64)  sha="${RUSTUP_SHA256_X86_64}" ;; \
+      aarch64) sha="${RUSTUP_SHA256_AARCH64}" ;; \
+      *) echo "unsupported architecture: ${arch}" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/rustup-init \
+      "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${arch}-unknown-linux-gnu/rustup-init" \
+ && echo "${sha}  /tmp/rustup-init" | sha256sum -c - \
+ && chmod +x /tmp/rustup-init \
+ && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "${RUST_TOOLCHAIN}" \
+ && rm /tmp/rustup-init \
+ && chmod -R a+rwX /opt/cargo /opt/rustup \
+ && cargo --version
 
 # Non-root user. noble ships an "ubuntu" user with uid/gid 1000; remove it so ours can take them.
 RUN if id ubuntu >/dev/null 2>&1; then userdel -r ubuntu; fi \
