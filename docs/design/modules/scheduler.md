@@ -149,6 +149,14 @@ chunking off, on with an 8-token budget, and on with a 3-token chunk cap (the ch
 more steps, so chunking really happened). Also checked through `ulie serve` on Qwen3-0.6B (see
 the commit). The GPU re-run is part of T34.
 
+## As built (T31, 2026-12-08, branch feat/T31-prefix-cache)
+
+`SchedulerConfig::enable_prefix_caching` (vLLM's name). On admission a request attaches its
+longest cached prefix (at most `num_tokens - 1` tokens, whole blocks) and starts from there; after
+each step its newly filled blocks are cached. Details and the done-check:
+[kv-cache](kv-cache.md#as-built-t31-2026-12-08-branch-featt31-prefix-cache). No-evict admission
+now counts only the blocks a request still needs.
+
 ## Not in v0.1.0
 
 Priority policy, cache-aware admission, depth-2 overlap, k-token steps for speculative decoding,

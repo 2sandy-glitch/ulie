@@ -137,6 +137,39 @@ random model (block sizes 1, 3, 16) and on all 4 golden models x 8 prompts (bloc
 batch of the 8 golden prompts == each prompt alone, bit for bit, for 3 schedules (orders, admission
 rate, prefill chunks of 8, a 32-token step budget, block sizes 16 and 4).
 
+## As built (T31, 2026-12-08, branch feat/T31-prefix-cache)
+
+Prefix caching, after vLLM's hash-based automatic prefix caching. It reuses the T12 pieces (block
+hash, keyed lookup with a full compare, evictable LRU) and adds the attach step.
+
+| Piece | What |
+|---|---|
+| `KvManager::attach_prefix(request, tokens, extras, max_tokens)` | Walks the hash chain over whole blocks (each block's hash includes its parent's) and stops at the first miss or at `max_tokens`. The new request's table is built from the hit blocks with one more ref each (`BlockTable::adopt`); an evictable block is revived with its key. Diffs: `kCreate` + one `kAppend` per block. Returns the tokens attached; no hit, no table |
+| `register_full_blocks` | Now incremental: it remembers per request how many leading blocks are keyed and the last hash, so each block is hashed once, not from block 0 every step |
+| Freed blocks | A keyed block whose last holder ends goes to the evictable tail with its key, so later requests still hit it until `allocate` reuses it (LRU, tail of a prefix before its head) |
+| Collisions | A hit needs the stored key to equal the new one (hash, parent, tokens, extras), so a hash collision is a miss. Different `tenant_salt` never share blocks |
+
+Scheduler side (`SchedulerConfig::enable_prefix_caching`, default off in the struct, on through
+the `prefix-caching` setting):
+
+- On admission (new or after a recompute preemption) the request attaches its longest cached
+  prefix and starts at `num_computed = hit`. The cap is `num_tokens - 1`, so at least one token is
+  always computed and the step has logits to sample from (whole blocks only, so a full-block hit
+  recomputes its last block).
+- If the request is then not admitted (budget, slots, no-evict reserve), the blocks are given
+  back at once and stay cached.
+- After each step, blocks a request filled are registered before a finished request is freed.
+- No-evict admission counts only the blocks a request still needs, not the ones it attached.
+- Counters in tokens: `prefix_query_tokens` (tokens of admitted requests) and `prefix_hit_tokens`,
+  exported as `ulie_prefix_cache_queries_total` and `ulie_prefix_cache_hits_total`.
+
+Done-check, CPU: the tiny Qwen3 gives bit-identical tokens with the cache off, on, and on in a
+14-block pool with evictions and preemptions, for requests sharing a 13- or 18-token prefix (and
+equal to each request run alone). A seeded property test with shared prefixes runs 1200 requests
+per admission mode with the full invariant after every step and every output checked through the
+page table. Qwen3-0.6B through `ulie serve`: same text with the cache on and off; 96 of 175 prompt
+tokens served from the cache. The GPU re-run is part of T34.
+
 ## Not in v0.1.0
 
 Copy-on-write for n>1 (v0.2; ref counts are there from day one), int8 KV (v0.2), FP8 KV,

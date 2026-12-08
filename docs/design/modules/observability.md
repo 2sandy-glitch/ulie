@@ -81,6 +81,8 @@ the only other label, from a closed set.
 | `ulie_num_requests_running`, `ulie_num_requests_waiting` | gauge | Engine queue state |
 | `ulie_kv_cache_usage_perc` | gauge | KV blocks in use, 0 to 1 |
 | `ulie_num_preemptions_total` | counter | Scheduler preemptions since start |
+| `ulie_prefix_cache_queries_total` | counter | Prompt tokens looked up in the prefix cache (T31) |
+| `ulie_prefix_cache_hits_total` | counter | Prompt tokens served from the prefix cache (T31); hit rate = hits / queries |
 | `ulie_prompt_tokens_total`, `ulie_generation_tokens_total` | counter | Tokens of ended requests |
 | `ulie_request_success_total{finished_reason}` | counter | stop, length, abort |
 | `ulie_request_failure_total` | counter | Requests that ended with an error |
