@@ -8,6 +8,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace ulie::scheduler {
 namespace {
@@ -18,6 +19,16 @@ std::string req_str(RequestId id) {
 
 int64_t blocks_for(int64_t tokens, int64_t block_size) {
     return (tokens + block_size - 1) / block_size;
+}
+
+// The first n tokens of prompt + output.
+std::vector<TokenId> leading_tokens(const Request& r, int64_t n) {
+    std::vector<TokenId> t;
+    t.reserve(static_cast<size_t>(n));
+    for (int64_t i = 0; i < n; ++i) {
+        t.push_back(r.token_at(i));
+    }
+    return t;
 }
 
 }  // namespace
@@ -93,12 +104,18 @@ int64_t Scheduler::tokens_for(const Request& r, int64_t budget) const {
 }
 
 bool Scheduler::fits_no_evict(const Request& candidate) const {
+    // Blocks still to take for every running request and the candidate to reach max_tokens. A
+    // table's blocks are already held (the candidate's too, after a prefix-cache attach), so
+    // they are not counted again.
     const int64_t bs = kv_->pool().block_size();
-    int64_t reserve = blocks_for(candidate.max_tokens(), bs);
-    for (const RequestId id : running_) {
+    const auto still_needed = [&](RequestId id, int64_t max_tokens) {
         const kv::BlockTable* t = kv_->table(id);
         const auto held = t != nullptr ? static_cast<int64_t>(t->blocks().size()) : 0;
-        reserve += std::max<int64_t>(0, blocks_for(requests_.at(id).max_tokens(), bs) - held);
+        return std::max<int64_t>(0, blocks_for(max_tokens, bs) - held);
+    };
+    int64_t reserve = still_needed(candidate.id, candidate.max_tokens());
+    for (const RequestId id : running_) {
+        reserve += still_needed(id, requests_.at(id).max_tokens());
     }
     return reserve <= kv_->pool().num_available();
 }
@@ -163,15 +180,28 @@ Result<StepPlan> Scheduler::schedule() {
                running_.size() < static_cast<size_t>(config_.max_num_seqs)) {
             const RequestId id = waiting_.front();
             Request& r = requests_.at(id);
+            int64_t hit = 0;
+            if (config_.enable_prefix_caching) {
+                // Whole cached blocks, but never every token: the last one is computed so the
+                // step has logits to sample from.
+                ULIE_ASSIGN_OR_RETURN(hit, kv_->attach_prefix(id, leading_tokens(r, r.num_tokens()),
+                                                              {}, r.num_tokens() - 1));
+                r.num_computed = hit;
+            }
             const int64_t n = tokens_for(r, budget);  // chunk if needed
-            if (n > budget) {
-                break;  // chunking off: FCFS, so nobody behind it jumps ahead
-            }
-            if (config_.admission == AdmissionMode::kNoEvict && !fits_no_evict(r)) {
+            const bool admit = n <= budget &&  // chunking off: FCFS, nobody behind jumps ahead
+                               (config_.admission != AdmissionMode::kNoEvict || fits_no_evict(r)) &&
+                               kv_->can_allocate(id, n);
+            if (!admit) {
+                if (hit > 0) {  // give the cached blocks back; they stay cached
+                    ULIE_RETURN_IF_ERROR(kv_->free(id));
+                    r.num_computed = 0;
+                }
                 break;
             }
-            if (!kv_->can_allocate(id, n)) {
-                break;
+            if (config_.enable_prefix_caching) {
+                prefix_queries_ += static_cast<uint64_t>(r.num_tokens());
+                prefix_hits_ += static_cast<uint64_t>(hit);
             }
             ULIE_RETURN_IF_ERROR(reserve(id, n));
             waiting_.pop_front();
@@ -211,9 +241,17 @@ Result<std::vector<Request>> Scheduler::update(const StepPlan& plan, const StepR
         return Status::invalid_argument("update: a sample names a request not in the plan");
     }
 
+    const int64_t bs = kv_->pool().block_size();
     for (const ScheduledItem& it : plan.items) {
         Request& r = requests_.at(it.id);
+        const int64_t before = r.num_computed;
         r.num_computed += it.num_tokens;
+        // Cache the blocks this step filled (their KV is now written), before a finished request
+        // frees them below; freed keyed blocks stay findable until reused.
+        if (config_.enable_prefix_caching && r.num_computed / bs > before / bs) {
+            ULIE_RETURN_IF_ERROR(
+                kv_->register_full_blocks(it.id, leading_tokens(r, r.num_computed), {}));
+        }
         if (const auto s = sampled.find(it.id); s != sampled.end()) {
             r.output.push_back(s->second);
         }

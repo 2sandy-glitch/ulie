@@ -108,7 +108,10 @@ inline DriverRun run_engine(const SchedulerConfig& config, const kv::BlockPoolCo
         }
         run.steps.push_back(std::move(rec));
     }
-    if (kv->pool().num_free() != pool.num_blocks || kv->num_requests() != 0) {
+    // No block may still be in use. With prefix caching, freed blocks may stay cached
+    // (evictable); without it every block is free again, so this is the same check as before.
+    if (kv->pool().num_used() != 0 || kv->pool().num_available() != pool.num_blocks ||
+        kv->num_requests() != 0) {
         run.status = Status::internal("blocks leaked at the end");
     }
     run.preemptions = sched.num_preemptions();
