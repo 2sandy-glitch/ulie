@@ -74,8 +74,6 @@ Command-line only: `--config FILE`, `--print-config`, `--help`, `-V/--version`.
 | `device` | string | `auto` | `auto`, `cpu`, `cuda:N`, `hip:N` |
 | `kv-block-size` | int | backend's preferred size | Tokens per KV block |
 | `kv-memory-fraction` | float | to be measured | Share of free device memory for the KV pool |
-| `enable-prefix-caching` | bool | `true` | Reuse KV blocks for shared prompt prefixes |
-| `enable-chunked-prefill` | bool | `true` | Split long prompts across steps |
 | `allow-fallback` | bool | `true` | Use the next kernel when a fast one does not support the device (always logged) |
 | `seed` | int | random | Default sampling seed |
 
