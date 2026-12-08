@@ -4,6 +4,7 @@
 #include "kv_cache/kv_manager.h"
 
 #include <numeric>
+#include <span>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -124,6 +125,109 @@ TEST(KvManager, InvalidK) {
     auto m = KvManager::create({.num_blocks = 2, .block_size = 4}).value();
     EXPECT_EQ(m.allocate_slots(1, -3).status().code(), ErrorCode::kInvalidArgument);
     EXPECT_EQ(m.num_requests(), 0U);
+}
+
+// T31: a later request attaches the cached blocks of its prefix, sharing them.
+TEST(KvManager, AttachPrefixSharesCachedBlocks) {
+    auto m = KvManager::create({.num_blocks = 8, .block_size = 4}).value();
+    const auto tokens = iota_tokens(100, 10);  // 2 full blocks + 2 tokens
+    ASSERT_TRUE(m.allocate_slots(1, 10).ok());
+    ASSERT_TRUE(m.register_full_blocks(1, tokens, {}).ok());
+    const std::vector<BlockId> cached(m.table(1)->blocks().begin(),
+                                      m.table(1)->blocks().begin() + 2);
+    (void)m.take_diffs();
+
+    // While request 1 still runs: request 2 shares its two full blocks.
+    const Result<int64_t> hit = m.attach_prefix(2, tokens, {}, 9);
+    ASSERT_TRUE(hit.ok()) << hit.status().to_string();
+    EXPECT_EQ(hit.value(), 8);
+    EXPECT_EQ(m.table(2)->blocks(), cached);
+    EXPECT_EQ(m.table(2)->num_tokens(), 8);
+    EXPECT_EQ(m.pool().ref_count(cached[0]).value(), 2);
+    EXPECT_EQ(m.take_diffs().size(), 3U);  // create + 2 appends
+    EXPECT_TRUE(m.check_invariants().ok());
+
+    // New tokens go into a new block: nothing shared is written.
+    const auto copies = m.allocate_slots(2, 2);
+    ASSERT_TRUE(copies.ok());
+    EXPECT_TRUE(copies.value().empty());
+    EXPECT_EQ(m.table(2)->blocks().size(), 3U);
+    EXPECT_TRUE(m.check_invariants().ok());
+}
+
+TEST(KvManager, FreedBlocksStayCachedUntilReused) {
+    auto m = KvManager::create({.num_blocks = 4, .block_size = 4}).value();
+    const auto tokens = iota_tokens(7, 8);
+    ASSERT_TRUE(m.allocate_slots(1, 8).ok());
+    ASSERT_TRUE(m.register_full_blocks(1, tokens, {}).ok());
+    ASSERT_TRUE(m.free(1).ok());
+    EXPECT_EQ(m.pool().num_evictable(), 2);  // keys kept after the request ended
+
+    // A later request revives them (ref 1, used again, key kept).
+    EXPECT_EQ(m.attach_prefix(2, tokens, {}, 7).value(), 4);  // capped below 8: one block
+    const BlockId b = m.table(2)->blocks()[0];
+    EXPECT_EQ(m.pool().state(b).value(), BlockState::kUsed);
+    EXPECT_NE(m.pool().key(b), nullptr);
+    EXPECT_EQ(m.pool().num_evictable(), 1);
+    ASSERT_TRUE(m.free(2).ok());
+
+    // Filling the pool evicts them; then nothing is found.
+    ASSERT_TRUE(m.allocate_slots(3, 16).ok());
+    EXPECT_EQ(m.prefix_hit(tokens, {}), 0);
+    EXPECT_EQ(m.attach_prefix(4, tokens, {}, 7).value(), 0);
+    EXPECT_EQ(m.table(4), nullptr);  // no hit, no table
+    EXPECT_TRUE(m.check_invariants().ok());
+}
+
+TEST(KvManager, AttachPrefixStopsAtTheFirstMismatchAndRespectsTheCap) {
+    auto m = KvManager::create({.num_blocks = 8, .block_size = 4}).value();
+    const auto tokens = iota_tokens(0, 12);
+    ASSERT_TRUE(m.allocate_slots(1, 12).ok());
+    ASSERT_TRUE(m.register_full_blocks(1, tokens, {}).ok());
+
+    auto other = tokens;
+    other[5] = 999;  // second block differs, so the third (its child) cannot match either
+    EXPECT_EQ(m.attach_prefix(2, other, {}, 12).value(), 4);
+    EXPECT_EQ(m.attach_prefix(3, tokens, {}, 3).value(), 0);   // cap below one block
+    EXPECT_EQ(m.attach_prefix(4, tokens, {}, 11).value(), 8);  // whole blocks under the cap
+    const BlockHashExtras tenant{.tenant_salt = 42};
+    EXPECT_EQ(m.attach_prefix(5, tokens, tenant, 12).value(), 0);  // another tenant: no sharing
+    EXPECT_EQ(m.attach_prefix(2, tokens, {}, 12).status().code(), ErrorCode::kAlreadyExists);
+    EXPECT_TRUE(m.check_invariants().ok());
+}
+
+TEST(KvManager, IncrementalRegistrationKeysLikeOneCall) {
+    // Registering block by block (as the scheduler does each step) gives the same keys as one
+    // call over all tokens, including after an attach.
+    const auto tokens = iota_tokens(3, 16);
+    auto a = KvManager::create({.num_blocks = 8, .block_size = 4}).value();
+    auto b = KvManager::create({.num_blocks = 8, .block_size = 4}).value();
+    ASSERT_TRUE(a.allocate_slots(1, 16).ok());
+    ASSERT_TRUE(b.allocate_slots(1, 16).ok());
+    ASSERT_TRUE(a.register_full_blocks(1, tokens, {}).ok());
+    for (size_t n = 1; n <= tokens.size(); ++n) {
+        ASSERT_TRUE(b.register_full_blocks(1, std::span(tokens).first(n), {}).ok());
+    }
+    for (size_t i = 0; i < 4; ++i) {
+        ASSERT_NE(b.pool().key(b.table(1)->blocks()[i]), nullptr);
+        EXPECT_EQ(*a.pool().key(a.table(1)->blocks()[i]), *b.pool().key(b.table(1)->blocks()[i]));
+    }
+}
+
+TEST(KvManager, AttachedRequestRegistersItsNewBlocksWithTheRightParent) {
+    // Only the first 2 blocks are cached. A request attaches them, writes 2 more blocks and
+    // registers: the new blocks must chain on the attached ones, so all 4 are then found.
+    const auto tokens = iota_tokens(3, 16);
+    auto m = KvManager::create({.num_blocks = 8, .block_size = 4}).value();
+    ASSERT_TRUE(m.allocate_slots(1, 8).ok());
+    ASSERT_TRUE(m.register_full_blocks(1, std::span(tokens).first(8), {}).ok());
+    ASSERT_TRUE(m.free(1).ok());
+    EXPECT_EQ(m.prefix_hit(tokens, {}), 8);
+    EXPECT_EQ(m.attach_prefix(2, tokens, {}, 15).value(), 8);
+    ASSERT_TRUE(m.allocate_slots(2, 8).ok());
+    ASSERT_TRUE(m.register_full_blocks(2, tokens, {}).ok());
+    EXPECT_EQ(m.prefix_hit(tokens, {}), 16);
+    EXPECT_TRUE(m.check_invariants().ok());
 }
 
 }  // namespace
