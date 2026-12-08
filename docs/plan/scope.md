@@ -4,6 +4,10 @@
 
 This page is the only list of what the December releases contain. Decision [D26](../decisions.md) set the dates and v0.1.0; decision [D37](../decisions.md) pulled v0.2 to v0.6 into the same cycle. Other pages link here and do not repeat the lists.
 
+**Mission:** a from-scratch LLM inference engine that brings server-grade serving (many users at
+once, like vLLM and SGLang) to any machine (one binary on NVIDIA, AMD or CPU, like llama.cpp and
+Ollama), and gets faster with each release.
+
 ## 1. The cycle in one paragraph
 
 v0.1.0 is the first release of ULIE: one C++20 binary that loads a Llama-layout model from safetensors and serves it through an OpenAI-compatible API on CPU, NVIDIA (CUDA) and AMD (the same source built with HIP), with a paged KV cache, continuous batching, a hash prefix cache, run-time hardware detection with fallbacks, and a portable test kit. In the same 18 development days, v0.2 to v0.6 add serving basics, big models on small cards (INT4, GGUF), speed work, MoE and multi-GPU, and more APIs. The work runs as four parallel tracks ([timeline.md](timeline.md#4-tracks-view)). Santhosh tags each version in order as soon as its gate passes. Correctness is proven against Hugging Face (and llama.cpp for GGUF); speed is reported as a % of each device's measured roofline.

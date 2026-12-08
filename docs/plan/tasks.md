@@ -85,7 +85,7 @@ T01-T33 keep their content. T28-T33 moved earlier so the v0.1.0 gate can run on 
 
 | ID | Title | Module | Done-check | Depends on | Replaces |
 |---|---|---|---|---|---|
-| T18 | `/metrics` and request logs | observability | Prometheus text parses; queue, running, KV-use and token counters move under load; one finish line per request | T15, T17 | ULIE-245, 247 |
+| T18 | `/metrics` and request logs | observability | Prometheus text parses; queue, running, KV-use and token counters move under load; separate histograms for queue time, prefill time, TTFT, inter-token latency and end-to-end latency (vLLM-style names); on a load test TTFT is about queue time plus prefill time; one finish line per request carrying those timings | T15, T17 | ULIE-245, 247 |
 | T19 | Device layer, capability detection and fallback chain | ops-registry, backends | `DeviceCaps` reports warp size, memory, tensor cores, BF16/FP8/INT8 and SIMD level; ops registry picks the best kernel per op and logs every fallback; forcing a fast kernel off falls back without a crash | T10 | ULIE-109, 110, 203, 226 |
 | T30 | Chunked prefill (moved up from day 15; CPU first) | scheduler | Output with chunking on equals output with chunking off on CPU. The GPU re-run is part of T34 | T15 | ULIE-307 |
 
@@ -117,9 +117,9 @@ T01-T33 keep their content. T28-T33 moved earlier so the v0.1.0 gate can run on 
 
 | ID | Title | Module | Done-check | Depends on | Replaces |
 |---|---|---|---|---|---|
-| T26 | All GPU targets compile, with resource reports | CI, kernels | CI compiles sm_75 to sm_120 plus PTX and gfx90a, gfx942, gfx1030, gfx1100, gfx1151; register and spill report saved per kernel; spills over the set limit fail CI | T25 | ULIE-512, 202 (part) |
+| T26 | All GPU targets compile, with resource reports | CI, kernels | CI compiles sm_75 to sm_120 plus PTX and gfx90a, gfx942, gfx1030, gfx1100, gfx1151; register, spill, shared-memory and theoretical-occupancy report saved per kernel; spills over the set limit fail CI | T25 | ULIE-512, 202 (part) |
 | T27 | Fallback chain tests on GPU | ops-registry | With each fast kernel disabled in turn, output still equals the golden and the fallback is logged, on the A4000 and the 3050 | T25, T19 | ULIE-226 (part) |
-| T29 | `ulie bench` with roofline % (moved up from day 14) | test-kit | Measures memory bandwidth and GEMM peak, then decode and prefill speed as % of that roofline; results JSON validates against the schema | T28 | ULIE-133b, 134a |
+| T29 | `ulie bench` with roofline % (moved up from day 14) | test-kit | Measures memory bandwidth and GEMM peak, then decode and prefill speed and per-kernel bandwidth as % of that roofline; results JSON validates against the schema | T28 | ULIE-133b, 134a |
 | T33 | Mutation self-test and failure paths (moved up from day 16) | tests, server-api | Planted bugs in five ops are each caught by a test; client disconnect cancels the request; out-of-memory gives a typed error, not a crash | T32, T25 | ULIE-205 (part), 243 (part) |
 | T34 | v0.1.0 gate (was: catch-up slot) | release, tests | Every v0.1 Must done-check passes on the laptop, in CI and on the A4000, including chunked prefill and prefix cache invariance on the GPU; results JSON saved; Santhosh tags `v0.1.0` | T26, T27, T29, T33 | - |
 

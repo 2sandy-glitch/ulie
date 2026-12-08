@@ -62,7 +62,7 @@ locally before you open a PR. Run `make hooks` once to install the pre-commit gu
 - **Body:** what changed, why, how it was tested, and any trade-off or known gap. Wrap at 72 columns.
 - **One logical step per commit.** Squash fix-up commits before review.
 - **Templates:** feature and fix message formats are in [workflow.md](docs/developer-guide/workflow.md#3-commit-messages).
-  Add a `Task:` line for task work. Do not add `Introduced-by:` or AI attribution lines.
+  Add a `Task:` line for task work. Do not add `Introduced-by:`. Disclose AI help with a `Co-Authored-By:` line (D39).
 - **DCO sign-off.** Every commit carries a `Signed-off-by:` line (`git commit -s`). By adding it you
   certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/): you wrote the
   change or have the right to submit it under Apache-2.0. ULIE uses DCO, not a CLA.
@@ -81,7 +81,7 @@ docs and internal refactors do not need an RFC.
 
 ## 6. Review and merge
 
-- Work happens on one branch per task (`feat/T07-...`, `fix/...`); nobody pushes to `main`. Merged
+- Work happens on one branch per task (`feat/T07-...`, `fix/...`); pull requests target `dev/dec-2026` (the latest code); nobody pushes to `main` or `dev/dec-2026`. Merged
   branches are kept. Full flow: [workflow.md](docs/developer-guide/workflow.md).
 - Every commit passes the local checks (format, build, tests). CI runs only when it matters:
   checkpoints, build/CI/backend/kernel changes (`run-ci` label), release tags, or when Santhosh
@@ -89,7 +89,8 @@ docs and internal refactors do not need an RFC.
 - Santhosh reviews every PR. Core code (block pool, scheduler, kernels, sampler, engine loop) gets a
   line-by-line review and a written "why" in the PR. Plumbing may merge on passing local checks plus a skim.
 - GPU jobs never run on a PR from a fork until the maintainer approves that exact commit.
-- Santhosh merges every PR; PRs are squash-merged and the branch is kept. The maintainer may close a PR that ignores this guide, duplicates other work,
+- Santhosh merges every PR; PRs are merged with a merge commit (never squashed, so each
+  small signed commit is kept) and the branch is kept. The maintainer may close a PR that ignores this guide, duplicates other work,
   or does not fit the architecture.
 
 ## 7. AI assistance
@@ -100,10 +101,9 @@ AI coding agents write much of ULIE's code, against tests and goldens that are l
   whatever wrote it. A contributor who uses AI tools is responsible for understanding and defending
   every line they submit.
 - **No agent-only PRs.** A person must read, run and explain the change. Bulk or automated PRs are closed.
-- **Disclosure ([OPEN-1](docs/decisions.md)).** This is an open decision. Until Santhosh decides, the
-  current rule applies: commits carry no AI attribution trailer. For context, 2026 norms in public
-  projects (for example llama.cpp, LLVM and the Linux kernel) expect AI assistance to be disclosed.
-  This section will be updated when OPEN-1 is decided, at the latest before the repository is made public.
+- **Disclosure ([D39](docs/decisions.md)).** AI assistance is disclosed with a `Co-Authored-By:` line,
+  followed by the accountable person's `Signed-off-by:`. This matches 2026 norms in public projects
+  (for example llama.cpp, LLVM and the Linux kernel).
 - Agents follow [AGENTS.md](AGENTS.md).
 
 ## 8. Reporting problems

@@ -6,6 +6,12 @@
 
 ![ULIE architecture v2](docs/images/ulie-architecture-v2.svg)
 
+## Mission
+
+**Mission:** a from-scratch LLM inference engine that brings server-grade serving (many users at
+once, like vLLM and SGLang) to any machine (one binary on NVIDIA, AMD or CPU, like llama.cpp and
+Ollama), and gets faster with each release.
+
 ## What it is
 
 ULIE is an LLM inference engine written from scratch in C++20. It ships as one binary with no

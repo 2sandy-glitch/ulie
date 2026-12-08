@@ -50,7 +50,8 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D35 | Design-change process: RFCs, then ADRs | Accepted (owner direction) | [0001](adr/0001-record-architecture-decisions.md) |
 | D36 | Workflow: task branches kept, Santhosh merges, CI only when it matters | Accepted (owner direction) | [0021](adr/0021-testing-and-benchmarking-approach.md) |
 | D37 | Scope: v0.1 to v0.6 by 2026-12-24 with parallel tracks | Accepted (owner direction); amends D26 | - |
-| OPEN-1 | AI-assistance disclosure in commits | Open; default applies | - |
+| D38 | Integration branch `dev/dec-2026` for task pull requests | Accepted (owner direction); amends D36 | - |
+| D39 | AI assistance disclosed with `Co-Authored-By:` after T19 | Accepted (owner direction); settles OPEN-1 | - |
 | OPEN-2 | When to make the repo public | Open; default applies | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -230,7 +231,7 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 | D29 KV decisions | D30 |
 | D30 Warp and lane-mask rules | D31 |
 | ADR-0023 Multi-device execution model | ADR-0025 |
-| D31 AI-assistance policy | OPEN-1 |
+| D31 AI-assistance policy | D39 (was OPEN-1) |
 | D32 Security at CP1 | Part of D34 (SECURITY.md) |
 | D33 Readability budget | Not adopted now; may return as an RFC |
 
@@ -436,12 +437,26 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 - **Amends:** D26 (scope, stretch list and slip rule; the dates stand). Also moves INT4 from "after
   December" to v0.3.0; it stays a v1.0 Must (D32). Plan: [plan/README.md](plan/README.md).
 
-## OPEN-1. AI-assistance disclosure in commits (open; default applies)
-- **Question:** should commits say when an AI tool helped write them (for example an
-  `Assisted-by:` trailer), or should a stated policy cover it?
-- **Default until Santhosh decides:** the current rule. No AI attribution in commits.
-- **Note:** 2026 norms in public repos (llama.cpp, LLVM, the Linux kernel) expect disclosure and
-  a human who is accountable for every change. Decide before the repo goes public.
+## D38. Integration branch `dev/dec-2026` (4 Dec 2026)
+- **Decision:**
+  - `dev/dec-2026` is the latest code for the December cycle. Task branches start from it and
+    every task pull request targets it.
+  - `main` is the stable branch. Santhosh merges `dev/dec-2026` into `main` when a version gate
+    passes; release tags come from `main`.
+  - Nobody pushes to either branch directly. Everything else in D36 stays.
+  - When a branch is pushed, the AI writes a filled-in pull request description (task, what,
+    why, real test output, hardware, ticked checklist) for Santhosh to paste.
+- **Why:** `main` stays stable while many task branches land quickly during December.
+- **Amends:** D36 ("one branch per task from `main`").
+- **Process:** [developer-guide/workflow.md](developer-guide/workflow.md).
+
+## D39. AI assistance is disclosed in commits (4 Dec 2026)
+- **Decision:** commits after T19 (T20 on, plus T14, T15 and T18 when they are committed) end with
+  a `Co-Authored-By:` line for the AI assistant, followed by Santhosh's `Signed-off-by:`. He stays
+  the accountable author. Commits up to T19 keep their history unchanged.
+- **Why:** 2026 norms in public projects expect AI help to be disclosed, with a human accountable
+  for every change.
+- **Settles:** OPEN-1. **Amends:** D36 ("no AI attribution line").
 
 ## OPEN-2. When to make the repo public (open; default applies)
 - **Default:** private.
