@@ -75,6 +75,19 @@
 | CUDA and HIP compile for every listed target | CI compile-only jobs | v0.1.0 |
 | Each owner machine has a results JSON and a matrix row | ADR-0024 test kit | 2026-12-24 |
 
+## Amendment 2026-12-03 (clarification, no new decision)
+
+Two lines of the Decision above disagree with the [ADR-0005 amendment](0005-backend-abstraction.md)
+and the design home, which are the rules the code follows. This records which text applies:
+
+- **Fallback stays on one device.** The chain is fast path, own tuned, own generic kernel on the
+  same device. A running model never moves to the CPU; "CPU reference where the backend allows
+  host fallback" means the CPU twin is the floor of the CPU backend and the test reference for GPU
+  kernels, not a run-time fallback for a GPU model.
+- **Dtype.** `--dtype auto` picks a dtype the device supports and logs it. An explicitly requested
+  dtype the device lacks (for example `--dtype bf16` on sm_75) fails at load with a message that
+  names the device and the missing support. It is never changed silently.
+
 ## Links
 - [improvements](../research/improvements.md) §3, §5.2
 - [hardware-and-accelerators](../research/domains/hardware-and-accelerators.md)
