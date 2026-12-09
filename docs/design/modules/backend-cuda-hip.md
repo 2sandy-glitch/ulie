@@ -123,8 +123,10 @@ Checked on the RTX A4000 (sm_86, CUDA 13.5, GCC 13, `-DULIE_WERROR=ON`, `86-real
 tests, including `GpuCompat.*` (warp sum/max, ballot, int shuffle; block reduce for every warp
 multiple up to 1024), `GpuErrors.*` and `GpuDevice.*` (round trips sync and on a stream, pinned
 and pageable; a compute stream waiting for a 64 MiB upload on a copy stream; pinned counting). GCC 13 needs `-Wno-error=null-dereference` (a false
-report inside libstdc++). HIP is not built here (no ROCm); the new HIP names in `vendor.h`
-(`hipErrorNoBinaryForGpu`, ...) are unchecked until the CI `hip` job runs.
+report inside libstdc++). HIP: the CI `hip-compile` job was reproduced on the same machine in the
+`rocm/dev-ubuntu-24.04:7.2.4` container (AMD clang 22, CMake 4.4.5, Rust 1.100.1,
+`-DULIE_WERROR=ON`, gfx90a and gfx1100): the whole tree, including `gpu_device.cu`,
+`gpu_compat_test.cu` and the Device API v2 names, compiles and links (55 s). No AMD GPU run.
 
 ## Depends on
 
