@@ -201,12 +201,17 @@ protected:
     }
 
 private:
-    // Synchronous without a stream; else queued on it (truly async only from pinned memory).
+    // Without a stream: done on return. Else queued on it (truly async only from pinned memory).
     Status copy(void* dst, const void* src, size_t bytes, cudaMemcpyKind kind,
                 ops::Stream* stream) {
         ULIE_RETURN_IF_ERROR(check(cudaSetDevice(ordinal_), "cudaSetDevice"));
         if (stream == nullptr) {
-            return check(cudaMemcpy(dst, src, bytes, kind), "cudaMemcpy");
+            // Not cudaMemcpy: from pageable memory it may return once the data is in the driver's
+            // staging buffer, before it reaches the device, and ULIE's non-blocking streams do not
+            // wait for it. Queue on the default stream and wait for that stream instead.
+            ULIE_RETURN_IF_ERROR(
+                check(cudaMemcpyAsync(dst, src, bytes, kind, nullptr), "cudaMemcpyAsync"));
+            return check(cudaStreamSynchronize(nullptr), "cudaStreamSynchronize");
         }
         auto* s = static_cast<cudaStream_t>(stream->native_handle());
         return check(cudaMemcpyAsync(dst, src, bytes, kind, s), "cudaMemcpyAsync");
