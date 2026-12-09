@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -58,6 +59,8 @@ class FakeStream final : public ulie::ops::Stream {
 public:
     ulie::Status synchronize() override { return {}; }
 
+    ulie::Status wait(ulie::ops::Event& /*event*/) override { return {}; }
+
     [[nodiscard]] void* native_handle() const noexcept override { return nullptr; }
 };
 
@@ -85,6 +88,13 @@ public:
                                  bytes);  // NOLINT(*-no-malloc,*-owning-memory)
     }
 
+    ulie::Result<ulie::ops::Buffer> alloc_host(size_t bytes) override {
+        pinned_ += bytes;
+        return ulie::ops::Buffer(this, std::malloc(bytes),
+                                 bytes,  // NOLINT(*-no-malloc,*-owning-memory)
+                                 /*host_pinned=*/true);
+    }
+
     ulie::Result<std::unique_ptr<ulie::ops::Stream>> create_stream() override {
         return std::unique_ptr<ulie::ops::Stream>(std::make_unique<FakeStream>());
     }
@@ -96,7 +106,8 @@ public:
     [[nodiscard]] ulie::ops::MemoryStats memory_stats() const override {
         return {.total = caps().mem_total,
                 .free = caps().mem_total - allocated_,
-                .allocated = allocated_};
+                .allocated = allocated_,
+                .pinned = pinned_};
     }
 
     [[nodiscard]] ulie::Status last_error() const override { return {}; }
@@ -107,8 +118,26 @@ protected:
         allocated_ -= size;
     }
 
+    void release_host(void* data, size_t size) noexcept override {
+        std::free(data);  // NOLINT(*-no-malloc,*-owning-memory)
+        pinned_ -= size;
+    }
+
+    ulie::Status copy_in(void* device_ptr, const void* host_ptr, size_t bytes,
+                         ulie::ops::Stream* /*stream*/) override {
+        std::memcpy(device_ptr, host_ptr, bytes);
+        return {};
+    }
+
+    ulie::Status copy_out(void* host_ptr, const void* device_ptr, size_t bytes,
+                          ulie::ops::Stream* /*stream*/) override {
+        std::memcpy(host_ptr, device_ptr, bytes);
+        return {};
+    }
+
 private:
     uint64_t allocated_ = 0;
+    uint64_t pinned_ = 0;
 };
 
 // Caps of a fake NVIDIA GPU with compute capability major.minor, through the real tables.

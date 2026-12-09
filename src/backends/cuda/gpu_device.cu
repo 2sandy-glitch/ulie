@@ -50,6 +50,7 @@ public:
     GpuStream& operator=(GpuStream&&) = delete;
 
     Status synchronize() override;
+    Status wait(ops::Event& event) override;
 
     [[nodiscard]] void* native_handle() const noexcept override {
         return static_cast<void*>(stream_);
@@ -74,6 +75,8 @@ public:
     Status record(ops::Stream& stream) override;
     Status synchronize() override;
     Result<bool> query() override;
+
+    [[nodiscard]] cudaEvent_t handle() const noexcept { return event_; }
 
 private:
     GpuDevice* device_;
@@ -102,6 +105,17 @@ public:
         return ops::Buffer(this, data, bytes);
     }
 
+    Result<ops::Buffer> alloc_host(size_t bytes) override {
+        if (bytes == 0) {
+            return Status::invalid_argument(id() + ": alloc_host of 0 bytes");
+        }
+        ULIE_RETURN_IF_ERROR(check(cudaSetDevice(ordinal_), "cudaSetDevice"));
+        void* data = nullptr;
+        ULIE_RETURN_IF_ERROR(check(cudaMallocHost(&data, bytes), "cudaMallocHost"));
+        pinned_ += bytes;
+        return ops::Buffer(this, data, bytes, /*host_pinned=*/true);
+    }
+
     Result<std::unique_ptr<ops::Stream>> create_stream() override {
         ULIE_RETURN_IF_ERROR(check(cudaSetDevice(ordinal_), "cudaSetDevice"));
         cudaStream_t stream = nullptr;
@@ -122,6 +136,7 @@ public:
         ops::MemoryStats m;
         m.total = caps().mem_total;
         m.allocated = allocated_;
+        m.pinned = pinned_;
         size_t free_bytes = 0;
         size_t total_bytes = 0;
         if (cudaSetDevice(ordinal_) == cudaSuccess &&
@@ -170,15 +185,51 @@ protected:
         allocated_ -= size;
     }
 
+    void release_host(void* data, size_t size) noexcept override {
+        static_cast<void>(cudaFreeHost(data));
+        pinned_ -= size;
+    }
+
+    Status copy_in(void* device_ptr, const void* host_ptr, size_t bytes,
+                   ops::Stream* stream) override {
+        return copy(device_ptr, host_ptr, bytes, cudaMemcpyHostToDevice, stream);
+    }
+
+    Status copy_out(void* host_ptr, const void* device_ptr, size_t bytes,
+                    ops::Stream* stream) override {
+        return copy(host_ptr, device_ptr, bytes, cudaMemcpyDeviceToHost, stream);
+    }
+
 private:
+    // Synchronous without a stream; else queued on it (truly async only from pinned memory).
+    Status copy(void* dst, const void* src, size_t bytes, cudaMemcpyKind kind,
+                ops::Stream* stream) {
+        ULIE_RETURN_IF_ERROR(check(cudaSetDevice(ordinal_), "cudaSetDevice"));
+        if (stream == nullptr) {
+            return check(cudaMemcpy(dst, src, bytes, kind), "cudaMemcpy");
+        }
+        auto* s = static_cast<cudaStream_t>(stream->native_handle());
+        return check(cudaMemcpyAsync(dst, src, bytes, kind, s), "cudaMemcpyAsync");
+    }
+
     int ordinal_;
     std::atomic<uint64_t> allocated_{0};
+    std::atomic<uint64_t> pinned_{0};
     mutable std::mutex mutex_;
     Status sticky_;  // guarded by mutex_
 };
 
 Status GpuStream::synchronize() {
     return device_->check(cudaStreamSynchronize(stream_), "cudaStreamSynchronize");
+}
+
+Status GpuStream::wait(ops::Event& event) {
+    auto* gpu_event = dynamic_cast<GpuEvent*>(&event);
+    if (gpu_event == nullptr) {
+        return Status::invalid_argument("stream wait on an event of another backend");
+    }
+    return device_->check(cudaStreamWaitEvent(stream_, gpu_event->handle(), 0),
+                          "cudaStreamWaitEvent");
 }
 
 Status GpuEvent::record(ops::Stream& stream) {

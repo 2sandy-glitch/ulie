@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <iostream>
 #include <string>
+#include <utility>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -150,6 +151,74 @@ TEST(CpuForceImpl, ForcedImplWinsOverForcedSimdForItsOp) {
         ulie::cpu::detect_cpu_features(),
         {.simd_request = "avx2", .forced_impls = *forced, .logger = nullptr});
     EXPECT_EQ(t.variant(OpKind::kDot), "scalar");
+}
+
+// Device API v2 (RFC-0002) on the CPU: copies, pinned host buffers, stream waits.
+ulie::cpu::CpuDevice make_cpu() {
+    return ulie::cpu::CpuDevice(ulie::cpu::cpu_device_caps(ulie::cpu::detect_cpu_features()));
+}
+
+TEST(CpuDevice, CopiesRoundTripThroughADeviceBuffer) {
+    auto dev = make_cpu();
+    auto buf = dev.alloc(64);
+    ASSERT_TRUE(buf.ok());
+    std::array<uint8_t, 16> in{};
+    for (size_t i = 0; i < in.size(); ++i) {
+        in[i] = static_cast<uint8_t>(i + 1);
+    }
+    auto stream = dev.create_stream();
+    ASSERT_TRUE(stream.ok());
+    ASSERT_TRUE(dev.copy_to_device(*buf, 40, in.data(), in.size(), stream->get()).ok());
+    std::array<uint8_t, 16> out{};
+    ASSERT_TRUE(dev.copy_to_host(out.data(), *buf, 40, out.size(), nullptr).ok());
+    EXPECT_EQ(in, out);
+    EXPECT_TRUE(dev.copy_to_device(*buf, 64, nullptr, 0, nullptr).ok());  // 0 bytes: no-op
+}
+
+TEST(CpuDevice, CopyChecksRangeOwnerAndPointer) {
+    auto dev = make_cpu();
+    auto other = make_cpu();
+    auto buf = dev.alloc(32);
+    auto foreign = other.alloc(32);
+    auto pinned = dev.alloc_host(32);
+    ASSERT_TRUE(buf.ok() && foreign.ok() && pinned.ok());
+    std::array<uint8_t, 32> host{};
+    using ulie::ErrorCode;
+    EXPECT_EQ(dev.copy_to_device(*buf, 16, host.data(), 17, nullptr).code(),
+              ErrorCode::kOutOfRange);
+    EXPECT_EQ(dev.copy_to_host(host.data(), *buf, 33, 1, nullptr).code(), ErrorCode::kOutOfRange);
+    EXPECT_EQ(dev.copy_to_device(*buf, SIZE_MAX, host.data(), 2, nullptr).code(),
+              ErrorCode::kOutOfRange);  // offset + bytes would wrap
+    EXPECT_EQ(dev.copy_to_device(*foreign, 0, host.data(), 1, nullptr).code(),
+              ErrorCode::kInvalidArgument);
+    EXPECT_EQ(dev.copy_to_device(*pinned, 0, host.data(), 1, nullptr).code(),
+              ErrorCode::kInvalidArgument);
+    EXPECT_EQ(dev.copy_to_host(nullptr, *buf, 0, 1, nullptr).code(), ErrorCode::kInvalidArgument);
+}
+
+TEST(CpuDevice, PinnedBuffersAreCountedAndFreed) {
+    auto dev = make_cpu();
+    EXPECT_EQ(dev.alloc_host(0).status().code(), ulie::ErrorCode::kInvalidArgument);
+    {
+        auto pinned = dev.alloc_host(4096);
+        ASSERT_TRUE(pinned.ok());
+        EXPECT_TRUE(pinned->host_pinned());
+        EXPECT_EQ(dev.memory_stats().pinned, 4096U);
+        EXPECT_EQ(dev.memory_stats().allocated, 0U);
+        ulie::ops::Buffer moved = std::move(*pinned);
+        EXPECT_TRUE(moved.host_pinned());
+        EXPECT_EQ(dev.memory_stats().pinned, 4096U);
+    }
+    EXPECT_EQ(dev.memory_stats().pinned, 0U);
+}
+
+TEST(CpuDevice, StreamWaitIsANoOp) {
+    auto dev = make_cpu();
+    auto stream = dev.create_stream();
+    auto event = dev.create_event();
+    ASSERT_TRUE(stream.ok() && event.ok());
+    ASSERT_TRUE((*event)->record(**stream).ok());
+    EXPECT_TRUE((*stream)->wait(**event).ok());
 }
 
 }  // namespace

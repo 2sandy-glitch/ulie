@@ -21,8 +21,14 @@
 #define cudaMalloc hipMalloc
 #define cudaFree hipFree
 #define cudaMemcpy hipMemcpy
+#define cudaMemcpyKind hipMemcpyKind
 #define cudaMemcpyDeviceToHost hipMemcpyDeviceToHost
 #define cudaMemcpyHostToDevice hipMemcpyHostToDevice
+// Device API v2 (RFC-0002): pinned host memory, async copies, stream waits.
+#define cudaMallocHost hipHostMalloc
+#define cudaFreeHost hipHostFree
+#define cudaMemcpyAsync hipMemcpyAsync
+#define cudaStreamWaitEvent hipStreamWaitEvent
 #define cudaDeviceSynchronize hipDeviceSynchronize
 // Device layer (T19): discovery, memory, streams, events, versions, error names.
 #define cudaDeviceProp hipDeviceProp_t

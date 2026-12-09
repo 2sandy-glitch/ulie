@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <new>
@@ -36,6 +37,8 @@ constexpr std::align_val_t kAlignment{64};
 class CpuStream final : public ops::Stream {
 public:
     Status synchronize() override { return {}; }
+
+    Status wait(ops::Event& /*event*/) override { return {}; }
 
     [[nodiscard]] void* native_handle() const noexcept override { return nullptr; }
 };
@@ -150,6 +153,37 @@ void CpuDevice::release(void* data, size_t size) noexcept {
     allocated_.fetch_sub(size, std::memory_order_relaxed);
 }
 
+Result<ops::Buffer> CpuDevice::alloc_host(size_t bytes) {
+    if (bytes == 0) {
+        return Status::invalid_argument("cpu alloc_host of 0 bytes");
+    }
+    void* data = ::operator new(bytes, kAlignment, std::nothrow);
+    if (data == nullptr) {
+        return Status::resource_exhausted("cpu alloc_host of " + std::to_string(bytes) +
+                                          " bytes failed");
+    }
+    pinned_.fetch_add(bytes, std::memory_order_relaxed);
+    return ops::Buffer(this, data, bytes, /*host_pinned=*/true);
+}
+
+void CpuDevice::release_host(void* data, size_t size) noexcept {
+    ::operator delete(data, kAlignment);
+    pinned_.fetch_sub(size, std::memory_order_relaxed);
+}
+
+// CPU "device" memory is host memory, and streams run at once: both copies are memcpy.
+Status CpuDevice::copy_in(void* device_ptr, const void* host_ptr, size_t bytes,
+                          ops::Stream* /*stream*/) {
+    std::memcpy(device_ptr, host_ptr, bytes);
+    return {};
+}
+
+Status CpuDevice::copy_out(void* host_ptr, const void* device_ptr, size_t bytes,
+                           ops::Stream* /*stream*/) {
+    std::memcpy(host_ptr, device_ptr, bytes);
+    return {};
+}
+
 Result<std::unique_ptr<ops::Stream>> CpuDevice::create_stream() {
     return std::unique_ptr<ops::Stream>(std::make_unique<CpuStream>());
 }
@@ -162,7 +196,8 @@ ops::MemoryStats CpuDevice::memory_stats() const {
     const HostMemory mem = read_host_memory();
     return {.total = mem.total,
             .free = mem.available,
-            .allocated = allocated_.load(std::memory_order_relaxed)};
+            .allocated = allocated_.load(std::memory_order_relaxed),
+            .pinned = pinned_.load(std::memory_order_relaxed)};
 }
 
 ops::DeviceProbe device_probe() noexcept {

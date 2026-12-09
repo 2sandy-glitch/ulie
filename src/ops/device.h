@@ -16,7 +16,7 @@
 namespace ulie::ops {
 
 // Bumped when the Device interface changes in a way a backend must follow (ADR-0005).
-inline constexpr int kDeviceApiVersion = 1;
+inline constexpr int kDeviceApiVersion = 2;  // 2: copies, pinned host, Stream::wait (RFC-0002)
 
 enum class DeviceKind : uint8_t {
     kCpu = 0,
@@ -63,19 +63,21 @@ struct DeviceCaps {
 struct MemoryStats {
     uint64_t total = 0;      // bytes
     uint64_t free = 0;       // bytes free now, as the OS or driver reports it
-    uint64_t allocated = 0;  // bytes held by live Buffers of this device
+    uint64_t allocated = 0;  // bytes held by live device Buffers of this device
+    uint64_t pinned = 0;     // bytes held by live pinned host Buffers (alloc_host)
 };
 
 class Device;
 
-// Device memory owned by one Buffer (RAII, move-only). Freed through its device when destroyed;
-// the device must outlive its buffers.
+// Memory owned by one Buffer (RAII, move-only): device memory from Device::alloc, or pinned host
+// memory from Device::alloc_host (host_pinned()). Freed through its device when destroyed; the
+// device must outlive its buffers.
 class Buffer {
 public:
     Buffer() noexcept = default;
 
-    Buffer(Device* device, void* data, size_t size) noexcept
-        : device_(device), data_(data), size_(size) {}
+    Buffer(Device* device, void* data, size_t size, bool host_pinned = false) noexcept
+        : device_(device), data_(data), size_(size), host_pinned_(host_pinned) {}
 
     ~Buffer();
     Buffer(const Buffer&) = delete;
@@ -89,6 +91,9 @@ public:
 
     [[nodiscard]] Device* device() const noexcept { return device_; }
 
+    // True for host memory from alloc_host: the CPU reads and writes it directly.
+    [[nodiscard]] bool host_pinned() const noexcept { return host_pinned_; }
+
     [[nodiscard]] bool empty() const noexcept { return data_ == nullptr; }
 
     // Frees now; the Buffer becomes empty.
@@ -98,7 +103,10 @@ private:
     Device* device_ = nullptr;
     void* data_ = nullptr;
     size_t size_ = 0;
+    bool host_pinned_ = false;
 };
+
+class Event;
 
 // An ordered queue of device work. On the CPU work runs at once, so synchronize() returns at once.
 class Stream {
@@ -112,6 +120,10 @@ public:
 
     // Waits until all work queued so far is done.
     virtual Status synchronize() = 0;
+
+    // Work queued on this stream after the call starts only when `event` is complete (a compute
+    // stream waiting for a copy stream, D29). The host does not block. CPU: nothing to wait for.
+    virtual Status wait(Event& event) = 0;
 
     // The vendor handle (cudaStream_t, hipStream_t) for backend code; nullptr on the CPU.
     [[nodiscard]] virtual void* native_handle() const noexcept = 0;
@@ -158,6 +170,21 @@ public:
     // Device memory. kResourceExhausted when it does not fit; kInvalidArgument for 0 bytes.
     virtual Result<Buffer> alloc(size_t bytes) = 0;
 
+    // Page-locked host memory for fast, asynchronous copies (CPU device: plain aligned memory).
+    // kResourceExhausted when the OS will not pin that much; kInvalidArgument for 0 bytes.
+    virtual Result<Buffer> alloc_host(size_t bytes) = 0;
+
+    // Copies `bytes` from host memory into the device Buffer `dst` of this device, at `offset`.
+    // stream == nullptr: returns when the copy is done. Otherwise queued on `stream`: `src` must
+    // stay valid until the stream reaches the copy (use pinned memory for a real overlap).
+    // kInvalidArgument for a buffer of another device or a pinned host buffer; kOutOfRange when
+    // offset + bytes passes the end. 0 bytes is a no-op.
+    Status copy_to_device(Buffer& dst, size_t offset, const void* src, size_t bytes,
+                          Stream* stream);
+
+    // The reverse: `bytes` from the device Buffer `src` at `offset` into host memory `dst`.
+    Status copy_to_host(void* dst, const Buffer& src, size_t offset, size_t bytes, Stream* stream);
+
     virtual Result<std::unique_ptr<Stream>> create_stream() = 0;
     virtual Result<std::unique_ptr<Event>> create_event() = 0;
 
@@ -172,6 +199,16 @@ protected:
     friend class Buffer;
     // Frees memory from alloc(). Called only by Buffer.
     virtual void release(void* data, size_t size) noexcept = 0;
+
+    // Frees memory from alloc_host(). Called only by Buffer.
+    virtual void release_host(void* data, size_t size) noexcept = 0;
+
+    // The copies behind copy_to_device / copy_to_host, after the checks: device_ptr points
+    // inside a device buffer of this device; host_ptr is any host memory.
+    virtual Status copy_in(void* device_ptr, const void* host_ptr, size_t bytes,
+                           Stream* stream) = 0;
+    virtual Status copy_out(void* host_ptr, const void* device_ptr, size_t bytes,
+                            Stream* stream) = 0;
 
 private:
     std::string id_;

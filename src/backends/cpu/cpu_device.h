@@ -40,6 +40,8 @@ public:
 
     // 64-byte aligned host memory.
     Result<ops::Buffer> alloc(size_t bytes) override;
+    // Plain 64-byte aligned host memory, counted as pinned.
+    Result<ops::Buffer> alloc_host(size_t bytes) override;
     Result<std::unique_ptr<ops::Stream>> create_stream() override;
     Result<std::unique_ptr<ops::Event>> create_event() override;
     [[nodiscard]] ops::MemoryStats memory_stats() const override;
@@ -48,9 +50,15 @@ public:
 
 protected:
     void release(void* data, size_t size) noexcept override;
+    void release_host(void* data, size_t size) noexcept override;
+    Status copy_in(void* device_ptr, const void* host_ptr, size_t bytes,
+                   ops::Stream* stream) override;
+    Status copy_out(void* host_ptr, const void* device_ptr, size_t bytes,
+                    ops::Stream* stream) override;
 
 private:
     std::atomic<uint64_t> allocated_{0};
+    std::atomic<uint64_t> pinned_{0};
 };
 
 // The CPU probe for DeviceRegistry: always one device, "cpu".
