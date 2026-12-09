@@ -439,3 +439,11 @@ foreach(case IN LISTS ulie_guard_cases)
     set_tests_properties(guards.${case} PROPERTIES LABELS guards SKIP_REGULAR_EXPRESSION "SKIPPED:")
   endif()
 endforeach()
+# Warp rules for GPU sources (D31, T22): no warpSize, raw shuffles/ballots or 32-lane masks outside
+# gpu_compat.h and vendor.h.
+if(ULIE_BASH)
+  add_test(NAME guards.gpu_kernel_rules
+    COMMAND "${ULIE_BASH}" "${PROJECT_SOURCE_DIR}/scripts/check_gpu_kernel_rules.sh"
+            "${PROJECT_SOURCE_DIR}")
+  set_tests_properties(guards.gpu_kernel_rules PROPERTIES LABELS guards)
+endif()

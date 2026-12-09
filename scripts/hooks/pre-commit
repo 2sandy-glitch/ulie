@@ -16,6 +16,7 @@ cd "$top" || exit 1
 status=0
 
 bash scripts/check_vendor_isolation.sh --staged || status=1
+bash scripts/check_gpu_kernel_rules.sh "$top" || status=1
 
 # Only ULIE_GOLDEN_OK approves here; a GOLDEN_APPROVED left in the shell does not.
 GOLDEN_APPROVED=${ULIE_GOLDEN_OK:-0} bash scripts/check_golden_lock.sh --staged || status=1
