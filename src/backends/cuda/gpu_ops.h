@@ -95,6 +95,27 @@ struct PagedAttentionArgs {
 Status paged_attention(ops::Device& device, const PagedAttentionArgs& args, const PagedKvView& kv,
                        unsigned* bad_tokens, ops::Stream& stream);
 
+// ---- Simple paged prefill attention of T24 (kernels/paged_attention.cu) -------------------------
+
+// Query tokens per prefill tile.
+inline constexpr int32_t kPrefillTile = 8;
+
+// Tokens [first_token, first_token + n_tokens) of the flattened batch, all of one sequence;
+// n_tokens in [1, kPrefillTile] (more are ignored).
+struct PrefillTile {
+    int32_t first_token = 0;
+    int32_t n_tokens = 0;
+};
+
+// The same attention as paged_attention, for prefill: the tiles (built on the host from the
+// scheduled chunks) let up to kPrefillTile tokens of one sequence share every key read. Tokens no
+// tile covers are not written. A token that is invalid, or not of its tile's first token's
+// sequence, gets a zero output and adds 1 to *bad_tokens. Correct first, not fast (no tensor
+// cores, no split-KV); the FlashAttention-style kernel is T54.
+Status paged_prefill_attention(ops::Device& device, const PagedAttentionArgs& args,
+                               const PagedKvView& kv, const PrefillTile* tiles, size_t n_tiles,
+                               unsigned* bad_tokens, ops::Stream& stream);
+
 // Adds this backend's entries to `registry`: gemm "cublas" / "hipblas" at rank 1 when the vendor
 // BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope.
 void register_gpu_ops(ops::OpsRegistry& registry);
