@@ -24,6 +24,11 @@ function(ulie_set_warnings target)
       -Wimplicit-fallthrough)
     if(ULIE_WERROR)
       list(APPEND cxx_flags -Werror)
+      # GCC 13 (Ubuntu 24.04's default) reports a false null dereference inside libstdc++'s own
+      # <streambuf> at -O3. Keep the warning, but do not fail the build on it there.
+      if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
+        list(APPEND cxx_flags -Wno-error=null-dereference)
+      endif()
     endif()
   endif()
   target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${cxx_flags}>")
