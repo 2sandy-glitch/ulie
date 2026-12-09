@@ -12,4 +12,7 @@ namespace ulie::gpu {
 // are a kDeviceError status. Never aborts.
 ops::DeviceProbe device_probe() noexcept;
 
+// The vendor ordinal of a device made by this backend's probe; -1 for any other device.
+int device_ordinal(const ops::Device& device) noexcept;
+
 }  // namespace ulie::gpu

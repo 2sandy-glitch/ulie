@@ -149,6 +149,8 @@ public:
         return m;
     }
 
+    [[nodiscard]] int ordinal() const noexcept { return ordinal_; }
+
     [[nodiscard]] Status last_error() const override {
         const std::scoped_lock lock(mutex_);
         return sticky_;
@@ -334,6 +336,11 @@ Result<ops::ProbeResult> probe() {
 }
 
 }  // namespace
+
+int device_ordinal(const ops::Device& device) noexcept {
+    const auto* gpu = dynamic_cast<const GpuDevice*>(&device);
+    return gpu != nullptr ? gpu->ordinal() : -1;
+}
 
 ops::DeviceProbe device_probe() noexcept {
 #if defined(ULIE_HIP)

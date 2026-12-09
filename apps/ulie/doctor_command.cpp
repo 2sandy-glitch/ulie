@@ -33,6 +33,7 @@
 
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
 #include "gpu_device.h"
+#include "gpu_ops.h"
 #endif
 
 #if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__))
@@ -281,7 +282,9 @@ int run_doctor(const Config& config, const DoctorArgs& args, std::ostream& out, 
     const ops::DeviceRegistry devices = ops::DeviceRegistry::create(probes, &global_logger());
     ops::OpsRegistry registry;
     cpu::register_cpu_ops(registry);
-    // GPU kernels register here once they exist (T21 onwards).
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+    gpu::register_gpu_ops(registry);
+#endif
 
     const cpu::HostMemory mem = cpu::read_host_memory();
     json report = {
