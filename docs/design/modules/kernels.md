@@ -105,6 +105,23 @@ decode batches and shuffled mixed batches, bad tokens and bad slots, refused sha
 runs pass. Two deliberate bugs (wrong KV head, last key dropped) both fail the grid. HIP compiles
 for gfx90a (wave64) and gfx1100 (wave32).
 
+## As built (T24, branch feat/T24-prefill-sampler)
+
+Simple paged prefill attention, in `kernels/paged_attention.cu`: `paged_prefill_attention` takes
+the T23 arguments plus host-built tiles (`PrefillTile`: up to `kPrefillTile` = 8 consecutive
+tokens of one sequence). One block of 512 threads per (tile, query head) stages 16 keys and values
+at a time in shared memory; warp w runs the online softmax of token w over them, skipping keys past
+its position. So a tile reads each key once instead of once per token. It matches the double
+oracle within the T23 bound, in prefill layout and in shuffled (chunked, mixed) batches; a token
+of another sequence in a tile gets zeros and is counted; a malformed tile writes nothing. No
+tensor cores and no split-KV: correct first; the FlashAttention-style kernel is T54.
+
+The GPU sampler (`kernels/sampler.cu`) is described in [sampler.md](sampler.md#gpu-sampler-t24).
+
+Checks: two planted bugs (no causal mask, wrong KV head) both fail the prefill grid; 36/36 GPU
+tests, 20 repeats of the paged and sampler tests without a failure; HIP compiles for gfx90a and
+gfx1100.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md). Built into [backend-cpu](backend-cpu.md) and
