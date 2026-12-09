@@ -165,12 +165,15 @@ void register_gpu_ops(ops::OpsRegistry& registry) {
                       .rank = ops::kRankFastPath,
                       .needs = {}});
     }
-    registry.add({.op = ops::OpKind::kGemm,
-                  .device = kKind,
-                  .dtype = DType::kF32,
-                  .name = "generic",
-                  .rank = ops::kRankGeneric,
-                  .needs = {}});
+    for (const ops::OpKind op : {ops::OpKind::kGemm, ops::OpKind::kEmbedding, ops::OpKind::kRmsNorm,
+                                 ops::OpKind::kAdd, ops::OpKind::kSiluMul, ops::OpKind::kRope}) {
+        registry.add({.op = op,
+                      .device = kKind,
+                      .dtype = DType::kF32,
+                      .name = "generic",
+                      .rank = ops::kRankGeneric,
+                      .needs = {}});
+    }
 }
 
 }  // namespace ulie::gpu

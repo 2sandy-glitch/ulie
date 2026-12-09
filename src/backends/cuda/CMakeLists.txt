@@ -1,7 +1,7 @@
 # ulie::backend_cuda: the CUDA build of the GPU sources: the T01 stub kernel, the device layer
 # (T19, T20) and the ops (GEMM with the run-time vendor BLAS, T21).
 ulie_add_module(backend_cuda
-  SOURCES gpu_stub.cu gpu_device.cu blas_loader.cu gpu_gemm.cu
+  SOURCES gpu_stub.cu gpu_device.cu blas_loader.cu gpu_gemm.cu kernels/basic_ops.cu
   DEPENDS ulie::core ulie::ops)
 target_include_directories(ulie_backend_cuda PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(ulie_backend_cuda PUBLIC ULIE_WITH_CUDA=1)
