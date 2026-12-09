@@ -128,6 +128,21 @@ report inside libstdc++). HIP: the CI `hip-compile` job was reproduced on the sa
 `-DULIE_WERROR=ON`, gfx90a and gfx1100): the whole tree, including `gpu_device.cu`,
 `gpu_compat_test.cu` and the Device API v2 names, compiles and links (55 s). No AMD GPU run.
 
+## As built (T21, branch feat/T21-vendor-gemm)
+
+| Part | Where | Notes |
+|---|---|---|
+| BLAS loader | `blas_loader.{h,cu}` | [RFC-0003](../../rfcs/0003-load-gpu-blas-at-run-time.md): cuBLAS (`libcublas.so.<runtime major>`, then `libcublas.so`; Windows `cublas64_<major>.dll`) or hipBLAS (`libhipblas.so.3`, `libhipblas.so`) opened once with `dlopen`, each name tried first in `<exe dir>/lib/` and then on the system path. Binds create, destroy, set-stream and SGEMM; no BLAS header or library at build time. `blas_note()` says what loaded or what was tried |
+| GEMM | `gpu_gemm.cu`, `gpu_ops.h` | `gemm_vendor` (row-major via swapped column-major SGEMM, one handle per device, default math mode: no TF32) and `gemm_generic` (16x16 shared-memory tiles, FP32, not tuned). Registry: `cublas`/`hipblas` rank 1 only when loaded, `generic` rank 3 always |
+| CPU-twin harness | `tests/unit/backend_gpu/twin_harness.h` | Poison NaN (`0x7FC0DEAD`) in every device buffer plus guard zones; reports unwritten outputs, reads of padding (NaN leaks) and writes outside the output. Uses only the Device API, so it serves HIP too |
+
+Checked on the RTX A4000: both GEMMs pass the grid of 1730 cases (m, n, k in {1, 3, 16, 17, 64,
+100}, four transposes, padded leading dimensions, two alpha/beta pairs, two larger shapes) against
+`gemm_ref` within the doubled length-k rounding bound. With cuBLAS hidden the vendor entry is
+absent and the loader note names every path tried; with cuBLAS in `<exe dir>/lib/` it loads from
+there. `readelf -d ulie` lists no CUDA, HIP or BLAS library. Full ctest 756/756; HIP compiles
+and links for gfx90a and gfx1100 in the ROCm 7.2.4 container.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md), [kernels](kernels.md), CUDA toolkit or ROCm at
