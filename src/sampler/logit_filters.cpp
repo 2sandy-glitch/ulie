@@ -53,7 +53,7 @@ void apply_top_p(std::vector<Candidate>& c, float top_p) {
         return;
     }
     std::ranges::sort(c, ranks_before);
-    const double top = c.front().logit;  // the largest, after the sort
+    const auto top = static_cast<double>(c.front().logit);  // the largest, after the sort
     double total = 0.0;
     for (const Candidate& x : c) {
         total += std::exp(static_cast<double>(x.logit) - top);
@@ -80,7 +80,7 @@ void apply_min_p(std::vector<Candidate>& c, float min_p) {
 
 std::size_t draw_index(std::span<const Candidate> c, double u) {
     ULIE_CHECK(!c.empty(), "draw_index: no candidates");
-    const double top = max_logit(c);
+    const auto top = static_cast<double>(max_logit(c));
     double total = 0.0;
     for (const Candidate& x : c) {
         total += std::exp(static_cast<double>(x.logit) - top);
