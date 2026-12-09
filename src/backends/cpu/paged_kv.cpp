@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <new>
 #include <string>
 #include <utility>
 #include <vector>
@@ -99,8 +100,15 @@ Result<CpuPagedKvCache> CpuPagedKvCache::create(const CpuKvLayout& layout) {
     }
     CpuPagedKvCache cache(layout);
     const std::size_t floats = layout.num_blocks * layout.block_size * row;
-    cache.keys_.assign(layout.num_layers, std::vector<float>(floats, 0.0F));
-    cache.values_.assign(layout.num_layers, std::vector<float>(floats, 0.0F));
+    try {
+        cache.keys_.assign(layout.num_layers, std::vector<float>(floats, 0.0F));
+        cache.values_.assign(layout.num_layers, std::vector<float>(floats, 0.0F));
+    } catch (const std::bad_alloc&) {
+        return Status::resource_exhausted(
+            "paged KV: out of memory for " +
+            std::to_string(2 * layout.num_layers * floats * sizeof(float)) +
+            " bytes; use fewer KV blocks");
+    }
     return cache;
 }
 
