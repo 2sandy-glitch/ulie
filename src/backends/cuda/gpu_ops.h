@@ -47,6 +47,54 @@ Status silu_mul(ops::Device& device, const float* gate, const float* up, float* 
 Status rope(ops::Device& device, float* x, size_t n_tokens, size_t n_heads, size_t head_dim,
             const int32_t* positions, const float* inv_freq, ops::Stream& stream);
 
+// ---- Kernels of T23 (kernels/paged_attention.cu): paged KV write and paged decode attention ----
+
+// One layer of paged KV storage in device memory, the CPU layout (D30, backends/cpu/paged_kv.h):
+// [num_blocks][block_size][kv_heads][head_dim] floats for k and for v; block b, offset r is row
+// b * block_size + r.
+struct PagedKvView {
+    float* k = nullptr;
+    float* v = nullptr;
+    size_t num_blocks = 0;
+    size_t block_size = 0;
+    size_t kv_heads = 0;
+    size_t head_dim = 0;
+};
+
+// The largest head_dim paged_attention takes (every supported model family is at or under it).
+inline constexpr size_t kMaxPagedHeadDim = 256;
+
+// Copies row t of k and v ([n, kv_heads, head_dim]) into slot slots[t]. A slot outside the layer
+// is skipped and adds 1 to *bad_slots (device memory; may be null). Unlike the CPU twin, which
+// stops at the first bad slot, the other rows are still written.
+Status paged_kv_write(ops::Device& device, const PagedKvView& kv, const int64_t* slots, size_t n,
+                      const float* k, const float* v, unsigned* bad_slots, ops::Stream& stream);
+
+// The arguments of cpu::PagedAttentionArgs, every pointer in device memory.
+struct PagedAttentionArgs {
+    size_t n_tokens = 0;
+    size_t n_heads = 0;
+    size_t n_kv_heads = 0;
+    size_t head_dim = 0;
+    float scale = 0.0F;
+    const float* q = nullptr;            // [n_tokens, n_heads, head_dim]
+    float* out = nullptr;                // [n_tokens, n_heads, head_dim]
+    const int32_t* positions = nullptr;  // [n_tokens]
+    const int32_t* token_seq = nullptr;  // [n_tokens], each < n_seqs
+    size_t n_seqs = 0;
+    const int32_t* indptr = nullptr;   // [n_seqs + 1], CSR page table
+    const int32_t* indices = nullptr;  // block ids
+};
+
+// Paged causal grouped-query attention, the GPU form of cpu::paged_attention: token t sees its
+// sequence's keys at positions 0 .. positions[t]. One block per (token, head), online softmax over
+// the keys, so it serves decode (one token per sequence) at any context length; long contexts are
+// not split over blocks yet. A token whose page-table row, position or block ids are invalid gets
+// a zero output and adds 1 to *bad_tokens (device memory; may be null). kInvalidArgument for bad
+// shapes, head_dim over kMaxPagedHeadDim, or null buffers.
+Status paged_attention(ops::Device& device, const PagedAttentionArgs& args, const PagedKvView& kv,
+                       unsigned* bad_tokens, ops::Stream& stream);
+
 // Adds this backend's entries to `registry`: gemm "cublas" / "hipblas" at rank 1 when the vendor
 // BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope.
 void register_gpu_ops(ops::OpsRegistry& registry);
