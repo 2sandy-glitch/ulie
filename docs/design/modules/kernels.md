@@ -61,6 +61,27 @@ void launch_rms_norm(const OpArgs&, Stream&);   // registered as rank-3 entry
 void rms_norm_ref(TensorView x, TensorView w, TensorView y, float eps);  // CPU twin
 ```
 
+## As built (T22, branch feat/T22-kernels)
+
+`src/backends/cuda/kernels/basic_ops.cu`, FP32, one source for CUDA and HIP; entry points in
+`gpu_ops.h`; registered as `generic` (rank 3).
+
+| Kernel | Launch | Match with the CPU twin (A4000) |
+|---|---|---|
+| Embedding | one block per token | bit for bit. An id outside the vocabulary gives a zero row and adds to an optional device counter (a kernel cannot return a Status per token) |
+| RMSNorm | one block per row, `block_reduce` (FP32) | within (n + 8) ulp: the CPU twin sums in double |
+| Residual add | grid-stride | bit for bit |
+| SiLU-mul | grid-stride, `expf`, no fast math | within 4 ulp, including gates where exp under- or overflows |
+| RoPE (half rotation) | one block per token | bit for bit: same float angle, cos/sin in double rounded once, `__fmul_rn`/`__fadd_rn` so no FMA |
+
+Tests: `tests/unit/backend_gpu/gpu_kernels_test.cpp` with the T21 poison harness; 20 repeated
+runs pass. The warp rules are a check now: `scripts/check_gpu_kernel_rules.sh` (ctest
+`guards.gpu_kernel_rules`, pre-commit) fails on the `warpSize` built-in, raw shuffles or ballots
+and 32-lane masks outside `gpu_compat.h` and `vendor.h`. HIP compiles for gfx90a and gfx1100.
+
+The embedding test found a T20 bug once: a synchronous upload from pageable memory could still
+be in flight when a kernel on a non-blocking stream read it (fixed in T20; see its commit).
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md). Built into [backend-cpu](backend-cpu.md) and
