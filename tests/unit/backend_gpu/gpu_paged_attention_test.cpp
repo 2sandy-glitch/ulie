@@ -33,6 +33,7 @@ using ulie::ops::Device;
 using ulie::ops::Stream;
 using ulie_test::PoisonedArray;
 
+constexpr double kU = 0x1p-24;  // unit roundoff of FP32
 
 struct Gpu {
     std::unique_ptr<Device> dev;
@@ -193,6 +194,110 @@ Layer fill_layer(Gpu& g, const Shape& s, const Pages& p, std::mt19937& rng) {
     return L;
 }
 
+// The error bound of one GPU attention output against the double oracle, from the FP32 rounding of
+// each step (u = 2^-24, d = head_dim, n = visible keys, S = max_j |scale| * sum_i |q_i| |k_j,i|):
+//   each score is off by at most e_s = (d + 2) u S (dot product of d terms, then the scale);
+//   each softmax weight, relative, by at most r = 2 e_s + (2 n + 16) u (two scores in the
+//   exponent, expf within 2 ulp, the online rescaling multiplies once per key, the warp merge);
+//   out_i = sum_j p_j v_j / sum_j p_j is off by at most (2 r + n u) max_j |v_j,i|,
+// plus one rounding of the oracle's own result.
+std::vector<float> attention_bounds(const Shape& s, const Pages& p, const Layer& L,
+                                    const std::vector<float>& q, const std::vector<int32_t>& seq,
+                                    const std::vector<int32_t>& pos, float scale,
+                                    const std::vector<float>& want) {
+    const size_t d = s.head_dim;
+    const size_t row = s.kv_heads * d;
+    const size_t group = s.n_heads / s.kv_heads;
+    std::vector<float> bound(want.size());
+    for (size_t t = 0; t < seq.size(); ++t) {
+        const int32_t* blocks = p.indices.data() + p.indptr[static_cast<size_t>(seq[t])];
+        const auto n = static_cast<size_t>(pos[t]) + 1;
+        for (size_t h = 0; h < s.n_heads; ++h) {
+            const float* qh = q.data() + ((t * s.n_heads) + h) * d;
+            const size_t off = (h / group) * d;
+            double big_s = 0.0;
+            std::vector<double> big_v(d, 0.0);
+            for (size_t j = 0; j < n; ++j) {
+                const auto b = static_cast<size_t>(blocks[j / s.block_size]);
+                const size_t base = ((b * s.block_size) + (j % s.block_size)) * row + off;
+                double sum = 0.0;
+                for (size_t i = 0; i < d; ++i) {
+                    sum += std::fabs(static_cast<double>(qh[i]) *
+                                     static_cast<double>(L.k_cpu[base + i]));
+                    big_v[i] =
+                        std::max(big_v[i], std::fabs(static_cast<double>(L.v_cpu[base + i])));
+                }
+                big_s = std::max(big_s, std::fabs(static_cast<double>(scale)) * sum);
+            }
+            const double e_s = static_cast<double>(d + 2) * kU * big_s;
+            const double r = (2.0 * e_s) + (static_cast<double>((2 * n) + 16) * kU);
+            for (size_t i = 0; i < d; ++i) {
+                const size_t at = ((t * s.n_heads) + h) * d + i;
+                const double e = ((2.0 * r) + (static_cast<double>(n) * kU)) * big_v[i] +
+                                 (kU * std::fabs(static_cast<double>(want[at])));
+                bound[at] = static_cast<float>(e);
+            }
+        }
+    }
+    return bound;
+}
+
+// Runs GPU and oracle attention for the tokens (seq[t], pos[t]) and compares them.
+void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
+                     const std::vector<int32_t>& seq, const std::vector<int32_t>& pos,
+                     std::mt19937& rng) {
+    const size_t n = seq.size();
+    const size_t q_floats = n * s.n_heads * s.head_dim;
+    const std::vector<float> q = random_floats(q_floats, rng);
+    const float scale = 1.0F / std::sqrt(static_cast<float>(s.head_dim));
+
+    std::vector<float> want(q_floats);
+    ulie::cpu::PagedAttentionArgs ca{.n_tokens = n,
+                                     .n_heads = s.n_heads,
+                                     .n_kv_heads = s.kv_heads,
+                                     .head_dim = s.head_dim,
+                                     .scale = scale,
+                                     .q = q.data(),
+                                     .out = want.data(),
+                                     .positions = pos.data(),
+                                     .token_seq = seq.data(),
+                                     .n_seqs = p.indptr.size() - 1,
+                                     .indptr = p.indptr.data(),
+                                     .indices = p.indices.data()};
+    ASSERT_TRUE(ulie::cpu::paged_attention_ref(ca, L.cpu).ok());
+
+    const PoisonedArray q_d = to_device(*g.dev, q);
+    auto out_d = ulie_test::alloc_poisoned(*g.dev, q_floats);
+    ASSERT_TRUE(out_d.ok());
+    const Buffer pos_d = raw_to_device(*g.dev, pos);
+    const Buffer seq_d = raw_to_device(*g.dev, seq);
+    const Buffer indptr_d = raw_to_device(*g.dev, p.indptr);
+    const Buffer indices_d = raw_to_device(*g.dev, p.indices);
+    const Buffer bad = raw_to_device(*g.dev, std::vector<unsigned>{0});
+    ulie::gpu::PagedAttentionArgs ga{.n_tokens = n,
+                                     .n_heads = s.n_heads,
+                                     .n_kv_heads = s.kv_heads,
+                                     .head_dim = s.head_dim,
+                                     .scale = scale,
+                                     .q = q_d.data(),
+                                     .out = out_d->data(),
+                                     .positions = static_cast<const int32_t*>(pos_d.data()),
+                                     .token_seq = static_cast<const int32_t*>(seq_d.data()),
+                                     .n_seqs = p.indptr.size() - 1,
+                                     .indptr = static_cast<const int32_t*>(indptr_d.data()),
+                                     .indices = static_cast<const int32_t*>(indices_d.data())};
+    ASSERT_TRUE(
+        ulie::gpu::paged_attention(*g.dev, ga, L.gpu, static_cast<unsigned*>(bad.data()), *g.stream)
+            .ok());
+    ASSERT_TRUE(g.stream->synchronize().ok());
+    EXPECT_EQ(read_counter(*g.dev, bad), 0U) << name(s);
+    auto got = ulie_test::download_checked(*g.dev, *out_d);
+    ASSERT_TRUE(got.ok()) << name(s) << ": " << got.status().message();
+    const std::vector<float> bound = attention_bounds(s, p, L, q, seq, pos, scale, want);
+    EXPECT_EQ(ulie_test::first_mismatch(*got, want, bound, [](size_t) { return false; }), "")
+        << name(s);
+}
+
 const std::vector<Shape> kShapes = {
     {.n_heads = 4, .kv_heads = 4, .head_dim = 64, .block_size = 16},   // multi-head
     {.n_heads = 8, .kv_heads = 2, .head_dim = 128, .block_size = 16},  // GQA, the common size
@@ -235,6 +340,94 @@ TEST(GpuPagedKv, WriteMatchesCpuTwinAndTouchesNothingElse) {
     }
 }
 
+// Decode: one query per sequence at its last position, over the shuffled pages.
+TEST(GpuPagedAttention, DecodeMatchesOracleOverShuffledPages) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(2300);
+    for (const Shape& s : kShapes) {
+        const Pages p = make_pages(kLengths, s.block_size, rng);
+        Layer L = fill_layer(g, s, p, rng);
+        std::vector<int32_t> seq;
+        std::vector<int32_t> pos;
+        for (size_t i = 0; i < kLengths.size(); ++i) {
+            seq.push_back(static_cast<int32_t>(i));
+            pos.push_back(static_cast<int32_t>(kLengths[i] - 1));
+        }
+        check_attention(g, s, p, L, seq, pos, rng);
+    }
+}
+
+// A flattened batch: every position of every sequence, in a shuffled order, so each token's
+// output must depend only on its own query and its own sequence's keys.
+TEST(GpuPagedAttention, MixedBatchMatchesOracle) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(2301);
+    for (const Shape& s : kShapes) {
+        const Pages p = make_pages({5, 33, 70}, s.block_size, rng);
+        Layer L = fill_layer(g, s, p, rng);
+        std::vector<size_t> order(p.tok_seq.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::shuffle(order.begin(), order.end(), rng);
+        std::vector<int32_t> seq;
+        std::vector<int32_t> pos;
+        for (const size_t i : order) {
+            seq.push_back(p.tok_seq[i]);
+            pos.push_back(p.tok_pos[i]);
+        }
+        check_attention(g, s, p, L, seq, pos, rng);
+    }
+}
+
+// Bad tokens (row past the table, position past the blocks, a block id outside the pool) get a
+// zero output and are counted; the good token in the same batch is unaffected.
+TEST(GpuPagedAttention, BadTokensGiveZerosAndAreCounted) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(2302);
+    const Shape s{.n_heads = 4, .kv_heads = 2, .head_dim = 32, .block_size = 4};
+    Pages p = make_pages({8, 8}, s.block_size, rng);
+    Layer L = fill_layer(g, s, p, rng);
+    p.indices[static_cast<size_t>(p.indptr[1])] =
+        static_cast<int32_t>(p.num_blocks);  // sequence 1: bad first block
+    const std::vector<int32_t> seq = {0, 2, 0, 1};
+    const std::vector<int32_t> pos = {7, 0, 8, 3};  // good, bad row, past blocks, bad block
+    const size_t q_floats = seq.size() * s.n_heads * s.head_dim;
+    const PoisonedArray q_d = to_device(*g.dev, random_floats(q_floats, rng));
+    auto out_d = ulie_test::alloc_poisoned(*g.dev, q_floats);
+    ASSERT_TRUE(out_d.ok());
+    const Buffer pos_d = raw_to_device(*g.dev, pos);
+    const Buffer seq_d = raw_to_device(*g.dev, seq);
+    const Buffer indptr_d = raw_to_device(*g.dev, p.indptr);
+    const Buffer indices_d = raw_to_device(*g.dev, p.indices);
+    const Buffer bad = raw_to_device(*g.dev, std::vector<unsigned>{0});
+    const ulie::gpu::PagedAttentionArgs ga{
+        .n_tokens = seq.size(),
+        .n_heads = s.n_heads,
+        .n_kv_heads = s.kv_heads,
+        .head_dim = s.head_dim,
+        .scale = 0.5F,
+        .q = q_d.data(),
+        .out = out_d->data(),
+        .positions = static_cast<const int32_t*>(pos_d.data()),
+        .token_seq = static_cast<const int32_t*>(seq_d.data()),
+        .n_seqs = 2,
+        .indptr = static_cast<const int32_t*>(indptr_d.data()),
+        .indices = static_cast<const int32_t*>(indices_d.data())};
+    ASSERT_TRUE(
+        ulie::gpu::paged_attention(*g.dev, ga, L.gpu, static_cast<unsigned*>(bad.data()), *g.stream)
+            .ok());
+    ASSERT_TRUE(g.stream->synchronize().ok());
+    EXPECT_EQ(read_counter(*g.dev, bad), 3U);
+    auto got = ulie_test::download_checked(*g.dev, *out_d);
+    ASSERT_TRUE(got.ok()) << got.status().message();
+    const size_t per_token = s.n_heads * s.head_dim;
+    for (size_t i = 0; i < per_token; ++i) {
+        EXPECT_FALSE(std::isnan((*got)[i])) << "good token element " << i;
+    }
+    for (size_t i = per_token; i < got->size(); ++i) {
+        EXPECT_EQ((*got)[i], 0.0F) << "bad token element " << i;
+    }
+}
+
 // A slot outside the layer is skipped and counted; the other rows are still written.
 TEST(GpuPagedKv, BadSlotIsSkippedAndCounted) {
     ULIE_NEED_GPU(g);
@@ -264,4 +457,36 @@ TEST(GpuPagedKv, BadSlotIsSkippedAndCounted) {
     for (size_t i = 0; i < 4; ++i) {
         EXPECT_EQ((*got)[12 + i], rows[i]);
     }
+}
+
+// Shapes the kernel cannot run are refused before launch.
+TEST(GpuPagedAttention, RefusesBadShapes) {
+    ULIE_NEED_GPU(g);
+    float dummy = 0.0F;
+    const int32_t idummy = 0;
+    ulie::gpu::PagedKvView kv{
+        .k = &dummy, .v = &dummy, .num_blocks = 1, .block_size = 1, .kv_heads = 1, .head_dim = 258};
+    ulie::gpu::PagedAttentionArgs a{.n_tokens = 1,
+                                    .n_heads = 1,
+                                    .n_kv_heads = 1,
+                                    .head_dim = 258,
+                                    .scale = 1.0F,
+                                    .q = &dummy,
+                                    .out = &dummy,
+                                    .positions = &idummy,
+                                    .token_seq = &idummy,
+                                    .n_seqs = 1,
+                                    .indptr = &idummy,
+                                    .indices = &idummy};
+    EXPECT_EQ(ulie::gpu::paged_attention(*g.dev, a, kv, nullptr, *g.stream).code(),
+              ulie::ErrorCode::kInvalidArgument);  // head_dim over the maximum
+    a.head_dim = kv.head_dim = 64;
+    a.n_heads = 3;
+    a.n_kv_heads = kv.kv_heads = 2;
+    EXPECT_EQ(ulie::gpu::paged_attention(*g.dev, a, kv, nullptr, *g.stream).code(),
+              ulie::ErrorCode::kInvalidArgument);  // heads not a multiple of kv heads
+    a.n_heads = 2;
+    kv.head_dim = 32;
+    EXPECT_EQ(ulie::gpu::paged_attention(*g.dev, a, kv, nullptr, *g.stream).code(),
+              ulie::ErrorCode::kInvalidArgument);  // layer shape differs
 }
