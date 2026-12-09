@@ -82,6 +82,29 @@ and 32-lane masks outside `gpu_compat.h` and `vendor.h`. HIP compiles for gfx90a
 The embedding test found a T20 bug once: a synchronous upload from pageable memory could still
 be in flight when a kernel on a non-blocking stream read it (fixed in T20; see its commit).
 
+## As built (T23, branch feat/T23-paged-attention)
+
+`src/backends/cuda/kernels/paged_attention.cu`, FP32, one source for CUDA and HIP; entry points
+and the `PagedKvView` / `PagedAttentionArgs` structs in `gpu_ops.h`. The KV layout is the CPU one
+(D30, `backends/cpu/paged_kv.h`), so a block can move between the two without reshaping.
+
+| Kernel | Launch | Match with the CPU twin (A4000) |
+|---|---|---|
+| Paged KV write | one block per token | bit for bit, and no slot outside the written ones changes. A bad slot is skipped and counted; the CPU twin stops at the first one instead |
+| Paged attention | one block per (token, query head); each warp walks every n-th key with an online softmax; the warps merge through shared memory | within a bound derived from FP32 rounding (score error (d + 2)uS, weight error 2e_s + (2n + 16)u, output (2r + nu)·max\|v\|), against the double oracle `paged_attention_ref` |
+
+The attention takes any flattened batch, so it serves decode (one token per sequence) and is
+correct, not fast, for prefill. head_dim up to 256 (`kMaxPagedHeadDim`). A token whose
+page-table row, position or block ids are invalid gets a zero output and adds to an optional
+device counter. Long contexts are not split over blocks yet (split-KV): one block reads all of a
+sequence's keys. Not in the ops registry yet; the CPU paged ops are not either (T25 wires both).
+
+Tests: `tests/unit/backend_gpu/gpu_paged_attention_test.cpp`: 6 head layouts (MHA, GQA, MQA,
+head_dim 1 to 256, block sizes 1 to 16), page tables shuffled over a pool with spare blocks,
+decode batches and shuffled mixed batches, bad tokens and bad slots, refused shapes. 20 repeated
+runs pass. Two deliberate bugs (wrong KV head, last key dropped) both fail the grid. HIP compiles
+for gfx90a (wave64) and gfx1100 (wave32).
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md). Built into [backend-cpu](backend-cpu.md) and
