@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "gpu_device.h"
+#include "gpu_errors.h"
 #include "ops/device.h"
 #include "ops/device_registry.h"
 #include "ops/gpu_arch_caps.h"
@@ -33,16 +34,6 @@ constexpr const char* kIdPrefix = "cuda:";
 // An empty kernel: cudaFuncGetAttributes on it tells whether this binary has an image (or PTX)
 // the device can run.
 __global__ void probe_kernel() {
-}
-
-std::string error_text(cudaError_t e) {
-    return std::string(cudaGetErrorName(e)) + ": " + cudaGetErrorString(e);
-}
-
-// Errors after which the device context is unusable for the rest of the process.
-bool is_sticky(cudaError_t e) {
-    return e == cudaErrorIllegalAddress || e == cudaErrorLaunchFailure ||
-           e == cudaErrorECCUncorrectable;
 }
 
 class GpuDevice;
@@ -148,13 +139,19 @@ public:
         return sticky_;
     }
 
-    // OK for cudaSuccess; else a kDeviceError naming the call, remembered when sticky.
+    // OK for success and not-ready; else a Status coded by the error class (gpu_errors.h) and
+    // naming the call. A sticky error is remembered for last_error().
     Status check(cudaError_t e, const char* call) {
         if (e == cudaSuccess) {
             return {};
         }
-        Status status = Status::device_error(id() + ": " + call + " failed: " + error_text(e));
-        if (is_sticky(e)) {
+        const GpuErrorClass c = classify(e);
+        if (c == GpuErrorClass::kNotReady) {
+            static_cast<void>(cudaGetLastError());
+            return {};
+        }
+        Status status = to_status(e, id() + ": " + call);
+        if (c == GpuErrorClass::kSticky) {
             const std::scoped_lock lock(mutex_);
             if (sticky_.ok()) {
                 sticky_ = status;

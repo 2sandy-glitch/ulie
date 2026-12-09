@@ -166,14 +166,16 @@ target_include_directories(ulie_backend_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURC
 
 # GPU device layer (T19), only in CUDA or HIP builds: the real probe runs on any machine; with no
 # driver or no GPU it reports zero devices and a note, never a crash.
+# The .cu tests (T20) are CUDA here and HIP in the hip preset.
 if(ULIE_BACKEND_CUDA)
   ulie_add_gtest(ulie_backend_gpu_tests
-    SOURCES unit/backend_gpu/gpu_probe_test.cpp
+    SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_errors_test.cu
     LINK ulie::backend_cuda ulie::backend_cpu nlohmann_json::nlohmann_json
     LABELS unit)
 elseif(ULIE_BACKEND_HIP)
+  set_source_files_properties(unit/backend_gpu/gpu_errors_test.cu PROPERTIES LANGUAGE HIP)
   ulie_add_gtest(ulie_backend_gpu_tests
-    SOURCES unit/backend_gpu/gpu_probe_test.cpp
+    SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_errors_test.cu
     LINK ulie::backend_hip ulie::backend_cpu nlohmann_json::nlohmann_json
     LABELS unit)
 endif()

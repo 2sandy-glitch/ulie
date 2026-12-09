@@ -55,6 +55,13 @@
 #define cudaErrorIllegalAddress hipErrorIllegalAddress
 #define cudaErrorLaunchFailure hipErrorLaunchFailure
 #define cudaErrorECCUncorrectable hipErrorECCNotCorrectable
+// Error classes (T20, gpu_errors.h).
+#define cudaErrorInvalidDevice hipErrorInvalidDevice
+#define cudaErrorNoKernelImageForDevice hipErrorNoBinaryForGpu
+#define cudaErrorInvalidDeviceFunction hipErrorInvalidDeviceFunction
+#define cudaErrorInvalidValue hipErrorInvalidValue
+#define cudaErrorInvalidConfiguration hipErrorInvalidConfiguration
+#define cudaErrorLaunchOutOfResources hipErrorLaunchOutOfResources
 
 // Warp (wavefront) size is a compile-time constant per target, never warpSize at run time.
 // CDNA (gfx9: gfx90a, gfx942) runs wave64; RDNA (gfx10+) runs wave32. The host pass of a HIP
