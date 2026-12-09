@@ -2,14 +2,14 @@
 
 | Field | Value |
 |---|---|
-| State | Review (proposed; the decision is Santhosh's) |
+| State | Implemented |
 | Author | Santhosh (drafted with an AI coding agent during T20) |
 | Created | 2026-12-09 |
 | Last updated | 2026-12-09 |
 | Target release | v0.1.0 |
 | Affects | ops (`src/ops/device.{h,cpp}`), backends/cpu, backends/cuda (and HIP), test fakes |
 | Changes decisions | none (adds what [design README](../design/README.md) section 4 lists as "not built yet"); bumps `kDeviceApiVersion` 1 -> 2 |
-| Pull request / tracking issue | T20 branch `feat/T20-cuda-hip-base` |
+| Pull request / tracking issue | Issue #28; T20 branch `feat/T20-cuda-hip-base` |
 
 ## Summary
 
@@ -132,12 +132,13 @@ device, pinned memory as a buffer kind) and keeps it to raw bytes.
 
 | Field | Value |
 |---|---|
-| Outcome | <filled in by Santhosh> |
-| Date | |
-| Reason | |
-| Recorded as | |
+| Outcome | Accepted |
+| Date | 2026-12-09 |
+| Reason | T21 and the engine cannot move data to or from a GPU without it, and vendor calls must stay in `src/backends/` (D31) |
+| Recorded as | Issue #28; `kDeviceApiVersion` 2 |
 
 ## History
 | Date | Change |
 |---|---|
 | 2026-12-09 | Draft opened in Review |
+| 2026-12-09 | Accepted by Santhosh; implemented on `feat/T20-cuda-hip-base`. As built, the range and owner checks live once in `ops::Device` (non-virtual `copy_to_device` / `copy_to_host`) and backends implement protected `copy_in` / `copy_out`; `GpuStream::wait` takes only events of the GPU backend |

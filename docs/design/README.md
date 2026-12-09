@@ -280,9 +280,9 @@ class Device {
 };
 ```
 
-Not built yet, but needed by the engine loop (D29) and the KV layout (D30): pinned host
-allocation, host-to-device and device-to-host copies on a stream, a stream waiting on an event,
-and `kv_layout()`. They are added by RFC before T20, with a bump of `kDeviceApiVersion`.
+Added in T20 by [RFC-0002](../rfcs/0002-device-api-copies-pinned-memory.md) (`kDeviceApiVersion`
+2): `alloc_host` (pinned host memory), `copy_to_device` / `copy_to_host` (synchronous or on a
+stream) and `Stream::wait(Event&)`. Still to come: `kv_layout()` (T23, D30).
 
 **Ops registry with fallback chain**: built in T19. Source of truth: `src/ops/ops_registry.h`;
 details in [ops-registry](modules/ops-registry.md).

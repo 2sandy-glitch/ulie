@@ -117,11 +117,12 @@ guides (MFMA, WMMA, FP8 formats). Tests: `tests/unit/ops/gpu_arch_caps_test.cpp`
 | Device helpers | `gpu_compat.h` | `shfl_xor`, `ballot` (returns `lane_mask_t`: 64-bit on HIP), `lane_id`, `warp_sum`, `warp_max`, `block_reduce<kIsMax>`; templated on the warp width, default `ULIE_WARP`. `ULIE_MAX_WARP` (64) sizes shared scratch. Block size must be a multiple of the warp. From spike S2 |
 | Error classes | `gpu_errors.h` | `classify(cudaError_t)`: ok, not-ready, out-of-memory, no-driver, no-device, no-code-for-device, bad-launch, sticky, other. `to_status` maps them to `kResourceExhausted`, `kUnsupported`, `kInternal` (a ULIE bug) and `kDeviceError`; the message ends with `[class]`. `GpuDevice::check` uses it |
 | Lazy driver load | link setup | cudart is static and opens the driver at run time: `readelf -d ulie` lists only libc/libstdc++/libm/libgcc, so a CPU-only machine starts. T21 must keep this for cuBLAS (static link or dlopen) |
-| Copies, pinned host, stream wait | [RFC-0002](../../rfcs/0002-device-api-copies-pinned-memory.md) | In review; built after Santhosh accepts it |
+| Copies, pinned host, stream wait | `gpu_device.cu`, `ops/device.{h,cpp}` | [RFC-0002](../../rfcs/0002-device-api-copies-pinned-memory.md), accepted (issue #28). `copy_to_device` / `copy_to_host` check the buffer, pointer and range once in `ops::Device`, then `cudaMemcpy` (no stream) or `cudaMemcpyAsync`. `alloc_host` is `cudaMallocHost`, counted in `MemoryStats::pinned`. `Stream::wait` is `cudaStreamWaitEvent`. `kDeviceApiVersion` 2 |
 
-Checked on the RTX A4000 (sm_86, CUDA 13.5, GCC 13, `-DULIE_WERROR=ON`, `86-real`): 740/740
+Checked on the RTX A4000 (sm_86, CUDA 13.5, GCC 13, `-DULIE_WERROR=ON`, `86-real`): 747/747
 tests, including `GpuCompat.*` (warp sum/max, ballot, int shuffle; block reduce for every warp
-multiple up to 1024) and `GpuErrors.*`. GCC 13 needs `-Wno-error=null-dereference` (a false
+multiple up to 1024), `GpuErrors.*` and `GpuDevice.*` (round trips sync and on a stream, pinned
+and pageable; a compute stream waiting for a 64 MiB upload on a copy stream; pinned counting). GCC 13 needs `-Wno-error=null-dereference` (a false
 report inside libstdc++). HIP is not built here (no ROCm); the new HIP names in `vendor.h`
 (`hipErrorNoBinaryForGpu`, ...) are unchecked until the CI `hip` job runs.
 
