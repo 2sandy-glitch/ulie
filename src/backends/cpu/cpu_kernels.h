@@ -9,6 +9,7 @@
 #include <span>
 #include <string_view>
 
+#include "ops/gemm_args.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
 #include "ulie/env.h"
@@ -60,24 +61,8 @@ using AddFn = void (*)(const float* a, const float* b, float* out, size_t n);
 // A row with nothing visible (valid == 0, or every visible value -inf) becomes all zeros.
 using SoftmaxFn = void (*)(float* x, size_t n, size_t valid, const float* mask);
 
-// C = alpha * op(A) * op(B) + beta * C, row-major, with op(X) = X or X^T (as cblas_sgemm with
-// CblasRowMajor). op(A) is m x k, op(B) is k x n, C is m x n. With beta == 0, C is only written
-// (NaN in C is not read), as BLAS does.
-struct GemmArgs {
-    bool trans_a = false;
-    bool trans_b = false;
-    size_t m = 0;
-    size_t n = 0;
-    size_t k = 0;
-    float alpha = 1.0F;
-    const float* a = nullptr;
-    size_t lda = 0;  // row stride of A as stored: >= k (no trans) or >= m (trans)
-    const float* b = nullptr;
-    size_t ldb = 0;  // row stride of B as stored: >= n (no trans) or >= k (trans)
-    float beta = 0.0F;
-    float* c = nullptr;
-    size_t ldc = 0;  // >= n
-};
+// GEMM arguments, shared with the GPU backend (ops/gemm_args.h).
+using GemmArgs = ops::GemmArgs;
 
 using GemmFn = void (*)(const GemmArgs& args);
 
