@@ -1,0 +1,5 @@
+# Direct dependencies of the GGUF reference tools (T42, T43). Exact pins: requirements.txt.
+# gguf is the Python package of the llama.cpp repository (MIT); its quants module is the
+# reference dequantiser (ADR-0010: ggml is the test oracle).
+gguf==0.19.0
+numpy==2.5.5

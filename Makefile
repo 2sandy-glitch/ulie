@@ -26,7 +26,7 @@ FORMAT_FILES = git ls-files --cached --others --exclude-standard -- '*.h' '*.hpp
 .DEFAULT_GOAL := help
 .PHONY: help configure build test invariance fuzz format format-check asan tsan clean build-image \
         guards hooks \
-        goldens-venv goldens goldens-check sdk-venv
+        goldens-venv goldens goldens-check gguf-refs-venv gguf-refs sdk-venv
 
 # Sanitizer run-time options for `make asan` / `make tsan` (CI sets the same): stop at the first
 # report and print a stack, so any finding fails the test. A value already in the environment wins.
@@ -50,6 +50,7 @@ help:
 	@echo "  hooks         copy scripts/hooks/pre-commit into .git/hooks/ (no git config change)"
 	@echo "  goldens-venv  create tools/golden/.venv with uv (pinned, CPU torch)"
 	@echo "  goldens       write HF golden files into tests/golden/ (T06; Santhosh reviews and locks)"
+	@echo "  gguf-refs     write llama.cpp dequant references into tests/golden/gguf-dequant/ (T42)"
 	@echo "  goldens-check re-verify golden file hashes against the manifests"
 	@echo "  sdk-venv      create tools/sdk-test/.venv with uv (pinned openai SDK, T17)"
 	@echo "  clean         remove build/"
@@ -85,6 +86,19 @@ goldens-venv: $(GOLDEN_PY)
 goldens: $(GOLDEN_PY)
 	$(GOLDEN_PY) tools/golden/make_goldens.py --out $(GOLDEN_OUT)
 	$(GOLDEN_PY) tools/golden/check_goldens.py $(GOLDEN_OUT)
+
+GGUF_VENV  = tools/gguf/.venv
+GGUF_PY    = $(GGUF_VENV)/bin/python
+GGUF_TYPES ?= F32,F16,BF16,Q8_0
+
+$(GGUF_PY):
+	uv venv --python 3.12 $(GGUF_VENV)
+	VIRTUAL_ENV=$(GGUF_VENV) uv pip install -r tools/gguf/requirements.txt
+
+gguf-refs-venv: $(GGUF_PY)
+
+gguf-refs: $(GGUF_PY)
+	$(GGUF_PY) tools/gguf/make_dequant_refs.py --types $(GGUF_TYPES)
 
 goldens-check:
 	python3 tools/golden/check_goldens.py $(GOLDEN_OUT)
