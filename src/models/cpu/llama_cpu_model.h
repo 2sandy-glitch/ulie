@@ -61,6 +61,12 @@ public:
     static Result<LlamaCpuModel> load(const std::filesystem::path& model_dir, Logger* logger,
                                       const ulie::cpu::CpuKernels& kernels);
 
+    // Loads a llama.cpp GGUF file (T44): config from its metadata (gguf_model_config), every
+    // weight dequantised to FP32 once. The tokenizer is not in here: use the matching Hugging
+    // Face tokenizer.json. Out of memory is kResourceExhausted.
+    static Result<LlamaCpuModel> load_gguf(const std::filesystem::path& gguf_path, Logger* logger,
+                                           const ulie::cpu::CpuKernels& kernels);
+
     // A model from parts (tests build tiny random models this way). kInvalidArgument for a config
     // the CPU path cannot run (odd head_dim, bad RoPE settings).
     static Result<LlamaCpuModel> from_parts(ModelConfig config, WeightStore weights,

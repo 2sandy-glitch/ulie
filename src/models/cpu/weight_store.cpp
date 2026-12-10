@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,7 +16,10 @@
 #include <vector>
 
 #include "backends/cpu/cpu_kernels.h"
+#include "backends/cpu/gguf_dequant.h"
+#include "models/gguf_model.h"
 #include "ulie/dtype.h"
+#include "ulie/gguf.h"
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
 #include "ulie/model_weights.h"
@@ -27,6 +32,17 @@ namespace {
 // Elements widened per chunk. The 16-bit source is first copied into an aligned buffer, because
 // safetensors data may sit at an odd address.
 constexpr std::size_t kChunk = 16384;
+
+// At most this many problems are written into a GGUF load error; the rest are counted.
+constexpr std::size_t kMaxListed = 20;
+
+std::string shape_text(const std::vector<int64_t>& shape) {
+    std::string out = "[";
+    for (std::size_t i = 0; i < shape.size(); ++i) {
+        out += (i == 0 ? "" : ", ") + std::to_string(shape[i]);
+    }
+    return out + "]";
+}
 
 std::string layer_name(int64_t layer, std::string_view suffix) {
     return "model.layers." + std::to_string(layer) + "." + std::string(suffix);
@@ -89,6 +105,84 @@ Result<WeightStore> WeightStore::load(const ModelConfig& config,
         store.bytes_ += numel * sizeof(float);
         store.tensors_.emplace_back(expected.name, std::move(buffer));
     }
+    return finish(config, std::move(store));
+}
+
+Result<WeightStore> WeightStore::load_gguf(const ModelConfig& config,
+                                           const loader::GgufFile& file) {
+    struct Planned {
+        const ExpectedTensor* expected;
+        const loader::GgufTensorInfo* tensor;
+    };
+
+    const std::vector<ExpectedTensor> expected = expected_weights(config);
+    std::vector<Planned> plan;
+    std::vector<std::string> problems;
+    std::set<std::string, std::less<>> used;
+    bool unsupported = false;
+    for (const ExpectedTensor& e : expected) {
+        if (config.tie_word_embeddings && e.name == "lm_head.weight") {
+            continue;  // tied: the embedding table is the LM head
+        }
+        const std::string name = gguf_tensor_name(e.name);
+        const loader::GgufTensorInfo* t = name.empty() ? nullptr : file.find(name);
+        if (t == nullptr) {
+            if (e.required) {
+                problems.push_back(name + " (" + e.name + "): missing");
+            }
+            continue;
+        }
+        used.insert(name);
+        if (t->shape != e.shape) {
+            problems.push_back(name + ": shape " + shape_text(t->shape) + ", expected " +
+                               shape_text(e.shape));
+        } else if (ulie::cpu::dequant_block(static_cast<uint32_t>(t->type)).elements == 0) {
+            unsupported = true;
+            problems.push_back(name + ": type " +
+                               std::string(loader::ggml_type_name(static_cast<uint32_t>(t->type))) +
+                               " cannot be dequantised yet");
+        } else {
+            plan.push_back({.expected = &e, .tensor = t});
+        }
+    }
+    for (const loader::GgufTensorInfo& t : file.tensors()) {
+        if (!used.contains(t.name)) {
+            problems.push_back(t.name + ": unexpected");
+        }
+    }
+    if (!problems.empty()) {
+        std::string message = "GGUF " + file.path().string() + ": " +
+                              std::to_string(problems.size()) + " problem(s): ";
+        const std::size_t shown = std::min(problems.size(), kMaxListed);
+        for (std::size_t i = 0; i < shown; ++i) {
+            message += (i == 0 ? "" : "; ") + problems[i];
+        }
+        if (shown < problems.size()) {
+            message += "; and " + std::to_string(problems.size() - shown) + " more";
+        }
+        return unsupported && problems.size() == 1 ? Status::unsupported(std::move(message))
+                                                   : Status::invalid_argument(std::move(message));
+    }
+
+    WeightStore store;
+    for (const Planned& p : plan) {
+        std::size_t numel = 1;
+        for (const int64_t d : p.expected->shape) {
+            numel *= static_cast<std::size_t>(d);
+        }
+        AlignedFloats buffer(numel);
+        const Status s = ulie::cpu::dequantize(static_cast<uint32_t>(p.tensor->type),
+                                               file.bytes(*p.tensor), buffer.span());
+        if (!s.ok()) {
+            return Status(s.code(), p.tensor->name + ": " + std::string(s.message()));
+        }
+        store.bytes_ += numel * sizeof(float);
+        store.tensors_.emplace_back(p.expected->name, std::move(buffer));
+    }
+    return finish(config, std::move(store));
+}
+
+Result<WeightStore> WeightStore::finish(const ModelConfig& config, WeightStore store) {
     std::ranges::sort(store.tensors_, {}, &std::pair<std::string, AlignedFloats>::first);
 
     auto need = [&store](const std::string& name) -> Result<const float*> {

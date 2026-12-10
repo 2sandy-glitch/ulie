@@ -25,6 +25,8 @@
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/linear.h"
 #include "models/cpu/weight_store.h"
+#include "models/gguf_model.h"
+#include "ulie/gguf.h"
 #include "ulie/loader.h"
 #include "ulie/log.h"
 #include "ulie/model_config.h"
@@ -113,6 +115,45 @@ Result<LlamaCpuModel> LlamaCpuModel::load(const std::filesystem::path& model_dir
         logger->info("models", "model loaded",
                      {{"architecture", model.config().architecture},
                       {"layers", model.config().num_hidden_layers},
+                      {"dtype", std::string("f32")},
+                      {"weights_bytes", static_cast<int64_t>(bytes)},
+                      {"load_ms", ms.count()}});
+    }
+    return model;
+}
+
+Result<LlamaCpuModel> LlamaCpuModel::load_gguf(const std::filesystem::path& gguf_path,
+                                               Logger* logger,
+                                               const ulie::cpu::CpuKernels& kernels) {
+    const auto start = std::chrono::steady_clock::now();
+    ULIE_ASSIGN_OR_RETURN(const std::unique_ptr<loader::GgufFile> file,
+                          loader::GgufFile::open(gguf_path));
+    ULIE_ASSIGN_OR_RETURN(ModelConfig config, gguf_model_config(*file));
+    const auto load_weights = [&]() -> Result<WeightStore> {
+        try {
+            return WeightStore::load_gguf(config, *file);
+        } catch (const std::bad_alloc&) {
+            std::size_t floats = 0;
+            for (const loader::GgufTensorInfo& t : file->tensors()) {
+                floats += static_cast<std::size_t>(std::accumulate(
+                    t.shape.begin(), t.shape.end(), int64_t{1}, std::multiplies<>()));
+            }
+            return Status::resource_exhausted("model load: out of memory: the FP32 weights of " +
+                                              gguf_path.string() + " need about " +
+                                              std::to_string(floats * sizeof(float)) + " bytes");
+        }
+    };
+    ULIE_ASSIGN_OR_RETURN(WeightStore weights, load_weights());
+    const std::size_t bytes = weights.bytes();
+    ULIE_ASSIGN_OR_RETURN(LlamaCpuModel model,
+                          from_parts(std::move(config), std::move(weights), kernels));
+    if (logger != nullptr) {
+        const std::chrono::duration<double, std::milli> ms =
+            std::chrono::steady_clock::now() - start;
+        logger->info("models", "model loaded",
+                     {{"architecture", model.config().architecture},
+                      {"layers", model.config().num_hidden_layers},
+                      {"format", std::string("gguf")},
                       {"dtype", std::string("f32")},
                       {"weights_bytes", static_cast<int64_t>(bytes)},
                       {"load_ms", ms.count()}});

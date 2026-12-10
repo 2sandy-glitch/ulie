@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "models/cpu/aligned_floats.h"
+#include "ulie/gguf.h"
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
@@ -53,6 +54,12 @@ public:
     // not loaded. Errors: kInvalidArgument listing every weight problem.
     static Result<WeightStore> load(const ModelConfig& config, const loader::WeightSource& source);
 
+    // The same store from a llama.cpp GGUF file (T44): each tensor of expected_weights(config),
+    // found under its GGUF name (gguf_tensor_name), is dequantised to FP32 once
+    // (ulie::cpu::dequantize). Missing, misshapen, unsupported-type and unexpected tensors are all
+    // listed in one kInvalidArgument (unsupported types: kUnsupported) before any memory is used.
+    static Result<WeightStore> load_gguf(const ModelConfig& config, const loader::GgufFile& file);
+
     [[nodiscard]] const LlamaWeights& weights() const noexcept { return weights_; }
 
     // Bytes of FP32 data held.
@@ -63,6 +70,9 @@ public:
 
 private:
     WeightStore() = default;
+
+    // Sorts the tensors and points weights_ at them; shared by load and load_gguf.
+    static Result<WeightStore> finish(const ModelConfig& config, WeightStore store);
 
     std::vector<std::pair<std::string, AlignedFloats>> tensors_;  // sorted by name
     LlamaWeights weights_;
