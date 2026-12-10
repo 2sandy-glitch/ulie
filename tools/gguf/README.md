@@ -16,7 +16,7 @@ refuses to overwrite them without `--force`. Python is used only here, never at 
 ```sh
 make gguf-refs-venv                    # tools/gguf/.venv, pinned (uv)
 make gguf-refs                         # F32, F16, BF16, Q8_0 (T42)
-make gguf-refs GGUF_TYPES=Q4_K,Q5_K,Q6_K
+make gguf-refs GGUF_TYPES=Q4_K,Q5_K,Q6_K   # K-quants (T43); Q5_K synthetic only
 ```
 
 The same run twice gives byte-identical files. To update the pins:

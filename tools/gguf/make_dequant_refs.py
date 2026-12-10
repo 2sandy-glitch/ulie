@@ -99,11 +99,15 @@ def synthetic_cases(type_name, rng):
         cases["edges"] = np.array([0.0, -0.0, 1e-45, 3.4e38, np.inf, -np.inf, np.nan],
                                   dtype="<f4").view(np.uint8)
     else:
-        # One block per edge value of the leading f16 scale d, the rest of the block random.
-        blocks = rng.integers(0, 256, size=(len(EDGE_HALVES), size), dtype=np.uint8)
-        for i, h in enumerate(EDGE_HALVES):
-            blocks[i, 0:2] = np.frombuffer(struct.pack("<H", h), dtype=np.uint8)
-        cases["edge_scales"] = blocks.reshape(-1)
+        # One block per edge value of each f16 scale field, the rest of the block random:
+        # d (and dmin for Q4_K / Q5_K) lead the block; Q6_K keeps d in its last two bytes.
+        fields = {"Q6_K": {"d": size - 2}, "Q4_K": {"d": 0, "dmin": 2},
+                  "Q5_K": {"d": 0, "dmin": 2}}.get(type_name, {"d": 0})
+        for field, at in fields.items():
+            blocks = rng.integers(0, 256, size=(len(EDGE_HALVES), size), dtype=np.uint8)
+            for i, h in enumerate(EDGE_HALVES):
+                blocks[i, at:at + 2] = np.frombuffer(struct.pack("<H", h), dtype=np.uint8)
+            cases["edge_scales" if field == "d" else f"edge_{field}"] = blocks.reshape(-1)
     return cases
 
 
