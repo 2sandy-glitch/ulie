@@ -111,6 +111,16 @@ ulie_add_gtest(ulie_forward_golden_tests
 target_compile_definitions(ulie_forward_golden_tests PRIVATE
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 
+# Real GGUF models on the CPU (T44): the pinned Qwen3-0.6B Q8_0 and Q4_K_M files map to the
+# safetensors config and tokenizer.json vocabulary, and their greedy ids equal llama.cpp's on the
+# golden prompts (skipped until that golden is locked). Skipped when the files are not cached.
+ulie_add_gtest(ulie_gguf_forward_tests
+  SOURCES integration/models/gguf_model_forward_test.cpp
+  LINK ulie::engine ulie::models_cpu ulie::tokenizer nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_compile_definitions(ulie_gguf_forward_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden" ULIE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
 # Mutation self-test (T33): a planted bug in each of five ops (rms_norm, rope, silu_mul, softmax,
 # gemm) must fail the golden check that the correct kernels pass. Same weights and skip rule.
 ulie_add_gtest(ulie_mutation_self_tests
