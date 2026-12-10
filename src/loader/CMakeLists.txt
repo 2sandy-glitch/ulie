@@ -9,6 +9,8 @@ ulie_add_module(loader SOURCES
   shard_index.cpp
   safetensors_weights.cpp
   gguf_types.cpp
+  gguf_metadata.cpp
+  gguf_parser.cpp
   weight_source.cpp
   sha256.cpp
   file_integrity.cpp
