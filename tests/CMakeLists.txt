@@ -49,6 +49,7 @@ target_compile_definitions(ulie_loader_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJEC
 ulie_add_gtest(ulie_loader_integration_tests
   SOURCES
     integration/loader/qwen3_load_test.cpp
+    integration/loader/gguf_real_file_test.cpp
   LINK ulie::loader
   LABELS integration)
 target_compile_definitions(ulie_loader_integration_tests
