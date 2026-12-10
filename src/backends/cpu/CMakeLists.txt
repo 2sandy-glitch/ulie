@@ -32,6 +32,7 @@ ulie_add_module(backend_cpu SOURCES
   dot_axpy_neon.cpp
   argmax_ref.cpp
   convert_ref.cpp
+  gguf_dequant.cpp
   gemm_ref.cpp
   gemm_blocked.cpp
   gemm_blas.cpp
