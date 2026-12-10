@@ -186,6 +186,31 @@ Qwen3-0.6B files (about 596 million weights each) and checks all values are fini
 the files are not in the Hugging Face cache. Planted mutants (scale bits shifted by 3, a Q5_K mask
 stepping by 1, a Q6_K offset of 31) each fail the golden test.
 
+## As built: GGUF models on the CPU (T44, in progress)
+
+`LlamaCpuModel::load_gguf(path, logger, kernels)` runs a llama.cpp GGUF file on the CPU:
+
+| Step | How |
+|---|---|
+| Config | `gguf_model_config` (`src/models/gguf_model.h`) writes the GGUF metadata as the `config.json` of the same Hugging Face model and parses it with `parse_model_config`, so GGUF models get the same checks and caps. `vocab_size` is the first dim of `token_embd.weight`; no `output.weight` means tied embeddings. |
+| Architectures | `qwen3` only. `llama` GGUF files store q and k permuted for llama.cpp's RoPE; they are `kUnsupported` until that is undone and tested. |
+| Weights | `WeightStore::load_gguf` finds each tensor of `expected_weights` under its GGUF name (`gguf_tensor_name`, e.g. `blk.3.attn_q.weight`) and dequantises it to FP32 once. Missing, misshapen, unexpected and unsupported-type tensors are all listed before any memory is used. |
+| Tokenizer | Not read from the GGUF: the matching Hugging Face `tokenizer.json`. The test checks the two vocabularies are equal id for id. |
+
+FP32 weights cost 4 bytes a weight (Qwen3-0.6B: about 2.4 GB); running quantised weights
+directly is later work.
+
+Tests: 9 unit tests on a tiny GGUF built in memory (config, names, tied and untied head, Q8_0
+weights, each refusal). On the real Qwen3-0.6B Q8_0 and Q4_K_M files: config equal to the
+safetensors config, vocabulary equal to `tokenizer.json`, every checked tensor nearer its own
+Hugging Face tensor than a same-shaped neighbour (a swapped gate/up or q/k norm mapping fails), and
+greedy ids on the 8 golden prompts. Measured on the laptop against the BF16 Hugging Face ids:
+Q8_0 gives exactly the same 16 ids on 5 of 8 prompts, and the 3 others diverge where the BF16 top-2
+gap is 0.02-0.13 (median gap 1.3); Q4_K_M gives 2 of 8. The done-check compares with llama.cpp's
+ids on the same file, `tests/golden/<manifest>/llama_cpp_greedy.json`
+(`{"prompts": [{"id", "generated_ids"}]}`, input ids from the qwen3-0.6b golden manifest, the
+golden's number of steps, EOS ignored). That file is not made yet: it needs llama.cpp built here.
+
 ## Not in v0.1.0
 
 GGUF reader, threaded or O_DIRECT reads, on-GPU slicing for tensor parallelism, INT4 layouts.
