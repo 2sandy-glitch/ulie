@@ -172,10 +172,20 @@ ulie_add_gtest(ulie_backend_cpu_tests
     unit/backend_cpu/paged_attention_test.cpp
     unit/backend_cpu/dispatch_test.cpp
     unit/backend_cpu/cpu_device_test.cpp
+    unit/backend_cpu/gguf_dequant_test.cpp
   LINK ulie::backend_cpu nlohmann_json::nlohmann_json
   LABELS unit)
 # The device-layer test helpers (FakeDevice, CapturedLog) live with the ops tests.
 target_include_directories(ulie_backend_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
+
+# GGUF dequantisation on the CPU (T42, T43) against llama.cpp's reference values, captured by
+# tools/gguf/make_dequant_refs.py into tests/golden/gguf-dequant/ and locked by Santhosh (D27).
+ulie_add_gtest(ulie_gguf_dequant_golden_tests
+  SOURCES integration/backend_cpu/gguf_dequant_golden_test.cpp
+  LINK ulie::backend_cpu ulie::loader
+  LABELS golden integration)
+target_compile_definitions(ulie_gguf_dequant_golden_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 
 # GPU device layer (T19), only in CUDA or HIP builds: the real probe runs on any machine; with no
 # driver or no GPU it reports zero devices and a note, never a crash.
