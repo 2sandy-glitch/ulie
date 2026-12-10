@@ -1,6 +1,6 @@
 # Module: loader
 
-**Owner:** Santhosh · **Status:** in progress (T07) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T07 built, T41 built) · **Last updated:** 2026-12-10 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/loader/`. Part of [architecture v2](../README.md).
 
@@ -133,6 +133,28 @@ Measured on the laptop (2026-12-01, GCC 15 Release, warm page cache): opening Qw
   error, never a crash.
 - Real file: Qwen3-0.6B tensors match the names, shapes and first bytes from `tools/`.
 - Fuzz target in `tests/fuzz/` (libFuzzer, ASan, UBSan).
+
+## As built: GGUF reader (T41)
+
+`ulie::loader::GgufFile` (`include/ulie/gguf.h`) opens a GGUF v2 or v3 file made by llama.cpp:
+header, metadata and tensor index, checked in full before anything is handed out. Files:
+`gguf_cursor.h` (bounds-checked reads), `gguf_metadata.cpp` (key-value section),
+`gguf_parser.cpp` (tensor index and data section), `gguf_types.cpp` (ggml block layouts),
+`gguf_file.cpp` (mapping and lookups).
+
+| Rule | Value |
+|---|---|
+| Versions | 2 and 3; version 1 (32-bit counts) and anything else is `kUnsupported` |
+| Caps | header 100 MB, 2^20 tensors, 2^20 keys, key 65535 bytes, string 16 MiB, array 2^24 items, tensor name 63 bytes, rank 1-4 |
+| Values | 13 GGUF value types; nested arrays and unknown types `kUnsupported`; bool must be 0 or 1; keys printable ASCII and unique |
+| Alignment | `general.alignment` must be a u32 power of two up to 1 MiB; default 32 |
+| Tensors | known ggml type id (F32, F16, BF16, Q4_0/1, Q5_0/1, Q8_0/1, Q2_K-Q8_K, I8-I64, F64); innermost dim a multiple of the block; size arithmetic checked |
+| Data section | every tensor aligned, inside the file, packed in order: only alignment padding between tensors and after the last one |
+| Shapes | returned row-major (outermost first), the reverse of GGUF's stored order, like safetensors |
+
+Opening a file does not mean ULIE can run it: dequantisation (T42, T43) and the model mapping (T44)
+decide which types load. Verified on Qwen's Qwen3-0.6B Q8_0 and a Qwen3-0.6B Q4_K_M, both pinned by
+revision and SHA-256 in `src/models/manifests/`.
 
 ## Not in v0.1.0
 
