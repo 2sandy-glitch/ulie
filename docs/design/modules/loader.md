@@ -156,6 +156,18 @@ Opening a file does not mean ULIE can run it: dequantisation (T42, T43) and the 
 decide which types load. Verified on Qwen's Qwen3-0.6B Q8_0 and a Qwen3-0.6B Q4_K_M, both pinned by
 revision and SHA-256 in `src/models/manifests/`.
 
+## As built: GGUF dequantisation on the CPU (T42)
+
+`ulie::cpu::dequantize(type, bytes, out)` (`src/backends/cpu/gguf_dequant.h`) turns ggml blocks
+into float32. T42 types: F32, F16, BF16 and Q8_0 (an f16 scale and 32 int8 values; each value is
+`q * d` in float32, which is exact). Sources may be unaligned, as tensors in a mapped GGUF file
+are. Other types are `kUnsupported`; wrong sizes are `kInvalidArgument`.
+
+The oracle is the reference dequantiser of the llama.cpp repository (the `gguf` Python package,
+pinned in `tools/gguf/`). `make gguf-refs` writes raw blocks and its values into
+`tests/golden/gguf-dequant/`: the first and last 64 blocks of real Qwen3-0.6B tensors, plus
+synthetic edge blocks. `ulie_gguf_dequant_golden_tests` demands bit equality.
+
 ## Not in v0.1.0
 
 GGUF reader, threaded or O_DIRECT reads, on-GPU slicing for tensor parallelism, INT4 layouts.
