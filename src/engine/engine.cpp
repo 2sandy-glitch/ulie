@@ -103,8 +103,10 @@ Result<std::unique_ptr<Engine>> Engine::create(const EngineConfig& config,
         kv::KvManager kv,
         kv::KvManager::create({.num_blocks = config.num_blocks, .block_size = config.block_size}));
     e->kv_ = std::make_unique<kv::KvManager>(std::move(kv));
+    scheduler::SchedulerConfig sched_config = config.scheduler;
+    sched_config.kv_free_window = static_cast<int64_t>(model.kv_free_window());
     ULIE_ASSIGN_OR_RETURN(scheduler::Scheduler sched,
-                          scheduler::Scheduler::create(config.scheduler, *e->kv_));
+                          scheduler::Scheduler::create(sched_config, *e->kv_));
     e->scheduler_ = std::make_unique<scheduler::Scheduler>(std::move(sched));
     ULIE_ASSIGN_OR_RETURN(
         e->runner_, CpuModelRunner::create(model, e->rows_, config.num_blocks, config.block_size));
