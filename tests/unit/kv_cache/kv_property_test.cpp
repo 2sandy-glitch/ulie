@@ -40,9 +40,9 @@ TEST(KvProperty, InvariantsHoldAfterEveryRandomStep) {
                 const auto a = static_cast<uint32_t>(rng());
                 const auto b = static_cast<uint32_t>(rng());
                 const Status st = d.step(op, a, b);
-                ASSERT_TRUE(st.ok())
-                    << st.to_string() << " (pool " << s.num_blocks << "x" << s.block_size
-                    << ", seed " << seed << ", step " << i << ", op " << (op % 8) << ")";
+                ASSERT_TRUE(st.ok()) << st.to_string() << " (pool " << s.num_blocks << "x"
+                                     << s.block_size << ", seed " << seed << ", step " << i
+                                     << ", op " << (op % testing::KvOpsDriver::kNumOps) << ")";
             }
             total_steps += d.steps();
             total_copies += d.copies();
