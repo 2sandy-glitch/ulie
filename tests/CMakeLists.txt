@@ -185,7 +185,7 @@ ulie_add_gtest(ulie_gguf_dequant_golden_tests
   LINK ulie::backend_cpu ulie::loader
   LABELS golden integration)
 target_compile_definitions(ulie_gguf_dequant_golden_tests PRIVATE
-  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden" ULIE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 # GPU device layer (T19), only in CUDA or HIP builds: the real probe runs on any machine; with no
 # driver or no GPU it reports zero devices and a note, never a crash.

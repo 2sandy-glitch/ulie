@@ -82,10 +82,17 @@ TEST(GgufDequant, RefusesBadSizesAndTypes) {
               ErrorCode::kInvalidArgument);
     EXPECT_EQ(dequantize(kF32, std::span(block).first(5), std::span(out).first(1)).code(),
               ErrorCode::kInvalidArgument);
-    for (const uint32_t t : {2U, 12U, 13U, 14U, 99U}) {
+    for (const uint32_t t : {2U, 3U, 10U, 11U, 15U, 99U}) {
         EXPECT_EQ(dequantize(t, block, out).code(), ErrorCode::kUnsupported) << t;
         EXPECT_EQ(ulie::cpu::dequant_block(t).elements, 0U) << t;
     }
+    // A K-quant super-block is 256 values; a truncated one is refused.
+    std::vector<std::byte> k(144);
+    std::vector<float> k_out(256);
+    EXPECT_TRUE(dequantize(12, k, k_out).ok());
+    EXPECT_EQ(dequantize(12, std::span(k).first(143), k_out).code(), ErrorCode::kInvalidArgument);
+    EXPECT_EQ(dequantize(14, k, k_out).code(), ErrorCode::kInvalidArgument);  // Q6_K is 210 bytes
+    EXPECT_EQ(ulie::cpu::dequant_block(13).bytes, 176U);
     EXPECT_TRUE(dequantize(kQ8_0, {}, {}).ok());
     EXPECT_EQ(ulie::cpu::dequant_block(kQ8_0).bytes, 34U);
 }
