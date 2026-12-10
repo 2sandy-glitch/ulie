@@ -168,6 +168,24 @@ pinned in `tools/gguf/`). `make gguf-refs` writes raw blocks and its values into
 `tests/golden/gguf-dequant/`: the first and last 64 blocks of real Qwen3-0.6B tensors, plus
 synthetic edge blocks. `ulie_gguf_dequant_golden_tests` demands bit equality.
 
+## As built: GGUF K-quants on the CPU (T43)
+
+T43 adds the 256-value super-blocks used by `Q4_K_M` files:
+
+| Type | Bytes | Layout | Value |
+|---|---|---|---|
+| Q4_K | 144 | f16 `d`, f16 `dmin`, 12 bytes of packed 6-bit scales and mins, 128 bytes of 4-bit q | `d*sc * q - dmin*m` |
+| Q5_K | 176 | as Q4_K plus 32 bytes of high bits | same, with a 5-bit q |
+| Q6_K | 210 | 128 bytes low 4 bits, 64 bytes high 2 bits, 16 int8 scales, f16 `d` | `d*sc * (q - 32)` |
+
+The multiply and the subtract are separate float32 steps (no fused multiply-add), the same order
+as the reference, so results are bit-equal. The golden test covers real Qwen3-0.6B Q4_K and Q6_K
+blocks (from the pinned Q4_K_M file) and synthetic blocks; Q5_K has synthetic blocks only, as
+neither pinned file has a Q5_K tensor. A second test dequantises every tensor of both pinned
+Qwen3-0.6B files (about 596 million weights each) and checks all values are finite; it skips when
+the files are not in the Hugging Face cache. Planted mutants (scale bits shifted by 3, a Q5_K mask
+stepping by 1, a Q6_K offset of 31) each fail the golden test.
+
 ## Not in v0.1.0
 
 GGUF reader, threaded or O_DIRECT reads, on-GPU slicing for tensor parallelism, INT4 layouts.
