@@ -180,13 +180,17 @@ protected:
     }
 
     // Paged attention of positions [past, len) of one sequence.
+    // window: sliding window (0: full causal). blocks: the page table, default s.blocks.
     std::vector<float> run_paged(CpuPagedKvCache& cache, const PagedSequence& s, std::size_t past,
-                                 std::size_t len, const std::vector<float>& q, bool oracle) {
+                                 std::size_t len, const std::vector<float>& q, bool oracle,
+                                 std::size_t window = 0,
+                                 const std::vector<int32_t>* blocks = nullptr) {
+        const std::vector<int32_t>& table = blocks != nullptr ? *blocks : s.blocks;
         const std::size_t n = len - past;
         std::vector<int32_t> positions(n);
         std::iota(positions.begin(), positions.end(), static_cast<int32_t>(past));
         const std::vector<int32_t> token_seq(n, 0);
-        const std::vector<int32_t> indptr = {0, static_cast<int32_t>(s.blocks.size())};
+        const std::vector<int32_t> indptr = {0, static_cast<int32_t>(table.size())};
         std::vector<float> out(n * kHeads * kHeadDim, -7.0F);
         const PagedAttentionArgs args{.n_tokens = n,
                                       .n_heads = kHeads,
@@ -199,7 +203,8 @@ protected:
                                       .token_seq = token_seq.data(),
                                       .n_seqs = 1,
                                       .indptr = indptr.data(),
-                                      .indices = s.blocks.data()};
+                                      .indices = table.data(),
+                                      .window = window};
         const ulie::Status st = oracle ? ulie::cpu::paged_attention_ref(args, cache.layer(0))
                                        : ulie::cpu::paged_attention(kernels_, args, cache.layer(0));
         EXPECT_TRUE(st.ok()) << st.to_string();
@@ -245,6 +250,94 @@ TEST_P(PagedAttention, MatchesDoubleOracle) {
         EXPECT_TRUE(ulie_test::all_near(run_paged(cache, s, 0, len, q, false),
                                         run_paged(cache, s, 0, len, q, true), 1e-4, 1e-5))
             << "block size " << bs;
+    }
+}
+
+// Sliding window (T37): token at position p sees keys p - window + 1 .. p. The paged kernel is
+// bit-identical to the dense one with the same window and near the double oracle.
+TEST_P(PagedAttention, SlidingWindowEqualsDenseAndOracle) {
+    for (const std::size_t bs : {1U, 4U, 16U}) {
+        for (const std::size_t len : {1U, 5U, 17U, 33U}) {
+            for (const std::size_t window : {1U, 3U, 4U, 16U, 64U}) {
+                for (const std::size_t past : {std::size_t{0}, len / 2}) {
+                    SCOPED_TRACE("block " + std::to_string(bs) + " len " + std::to_string(len) +
+                                 " window " + std::to_string(window) + " past " +
+                                 std::to_string(past));
+                    CpuPagedKvCache cache = make_cache(64, bs);
+                    const PagedSequence s =
+                        write_sequence(cache, len, static_cast<uint32_t>(len + bs + window));
+                    const std::size_t n = len - past;
+                    const std::vector<float> q = ulie_test::random_vector(
+                        n * kHeads * kHeadDim, static_cast<uint32_t>(len + window));
+                    std::vector<float> dense(n * kHeads * kHeadDim);
+                    const AttentionShape shape{.n_q = n,
+                                               .n_kv = len,
+                                               .n_heads = kHeads,
+                                               .n_kv_heads = kKvHeads,
+                                               .head_dim = kHeadDim,
+                                               .scale = kScale,
+                                               .window = window};
+                    ASSERT_TRUE(ulie::cpu::attention_causal(kernels_, shape, q.data(), s.k.data(),
+                                                            s.v.data(), dense.data())
+                                    .ok());
+                    const std::vector<float> paged =
+                        run_paged(cache, s, past, len, q, false, window);
+                    EXPECT_TRUE(same_bits(paged, dense));
+                    EXPECT_TRUE(ulie_test::all_near(
+                        paged, run_paged(cache, s, past, len, q, true, window), 1e-4, 1e-5));
+                }
+            }
+        }
+    }
+}
+
+// A window that covers the whole context is full attention, bit for bit.
+TEST_P(PagedAttention, WindowCoveringTheContextEqualsFullAttention) {
+    CpuPagedKvCache cache = make_cache(64, 4);
+    const std::size_t len = 29;
+    const PagedSequence s = write_sequence(cache, len, 5);
+    const std::vector<float> q = ulie_test::random_vector(len * kHeads * kHeadDim, 6);
+    const std::vector<float> full = run_paged(cache, s, 0, len, q, false);
+    for (const std::size_t window : {len, len + 1, std::size_t{1} << 20}) {
+        EXPECT_TRUE(same_bits(run_paged(cache, s, 0, len, q, false, window), full)) << window;
+    }
+}
+
+// Blocks wholly before the window are never read, so the engine may free them: replacing them
+// with the null id (-1) gives the same output.
+TEST_P(PagedAttention, BlocksBeforeTheWindowAreNeverRead) {
+    const std::size_t bs = 4;
+    const std::size_t window = 6;
+    const std::size_t len = 30;
+    const std::size_t past = 20;  // first query at 20 sees keys 15..; blocks 0-2 (keys 0-11) unused
+    CpuPagedKvCache cache = make_cache(64, bs);
+    const PagedSequence s = write_sequence(cache, len, 9);
+    const std::vector<float> q = ulie_test::random_vector((len - past) * kHeads * kHeadDim, 10);
+    std::vector<int32_t> freed = s.blocks;
+    for (std::size_t i = 0; (i + 1) * bs <= past + 1 - window; ++i) {
+        freed[i] = -1;
+    }
+    ASSERT_EQ(freed[2], -1);
+    ASSERT_NE(freed[3], -1);
+    EXPECT_TRUE(same_bits(run_paged(cache, s, past, len, q, false, window, &freed),
+                          run_paged(cache, s, past, len, q, false, window)));
+    EXPECT_TRUE(same_bits(run_paged(cache, s, past, len, q, true, window, &freed),
+                          run_paged(cache, s, past, len, q, true, window)));
+}
+
+// With a window of 1 a token sees only itself: softmax of one score is 1, so out is its value.
+TEST_P(PagedAttention, WindowOfOneReturnsTheTokensOwnValue) {
+    CpuPagedKvCache cache = make_cache(16, 4);
+    const std::size_t len = 9;
+    const PagedSequence s = write_sequence(cache, len, 3);
+    const std::vector<float> q = ulie_test::random_vector(len * kHeads * kHeadDim, 4);
+    const std::vector<float> out = run_paged(cache, s, 0, len, q, false, 1);
+    for (std::size_t t = 0; t < len; ++t) {
+        for (std::size_t h = 0; h < kHeads; ++h) {
+            const float* want = s.v.data() + (t * kRow) + ((h / (kHeads / kKvHeads)) * kHeadDim);
+            const float* got = out.data() + (((t * kHeads) + h) * kHeadDim);
+            EXPECT_EQ(std::memcmp(got, want, kHeadDim * sizeof(float)), 0) << t << " " << h;
+        }
     }
 }
 

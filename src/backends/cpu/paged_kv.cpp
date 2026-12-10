@@ -60,7 +60,9 @@ Status check_paged_args(const PagedAttentionArgs& a, const PagedKvLayer& kv) {
                                         std::to_string(a.positions[t]) +
                                         " is past the sequence's blocks");
         }
-        for (std::size_t i = 0; i < needed; ++i) {
+        const std::size_t first_block =
+            first_visible_key(static_cast<std::size_t>(a.positions[t]), a.window) / kv.block_size;
+        for (std::size_t i = first_block; i < needed; ++i) {
             const int32_t b = a.indices[static_cast<std::size_t>(begin) + i];
             if (b < 0 || std::cmp_greater_equal(b, kv.num_blocks)) {
                 return Status::out_of_range("paged attention: block id " + std::to_string(b) +
@@ -71,14 +73,14 @@ Status check_paged_args(const PagedAttentionArgs& a, const PagedKvLayer& kv) {
     return {};
 }
 
-// Row offsets (in floats) of keys 0 .. visible - 1 of a sequence through its block list.
-void key_rows(const int32_t* blocks, std::size_t visible, const PagedKvLayer& kv,
+// Row offsets (in floats) of keys first .. visible - 1 of a sequence through its block list.
+void key_rows(const int32_t* blocks, std::size_t first, std::size_t visible, const PagedKvLayer& kv,
               std::vector<std::size_t>& rows) {
-    rows.resize(visible);
+    rows.resize(visible - first);
     const std::size_t row = kv.kv_heads * kv.head_dim;
-    for (std::size_t j = 0; j < visible; ++j) {
+    for (std::size_t j = first; j < visible; ++j) {
         const auto b = static_cast<std::size_t>(blocks[j / kv.block_size]);
-        rows[j] = ((b * kv.block_size) + (j % kv.block_size)) * row;
+        rows[j - first] = ((b * kv.block_size) + (j % kv.block_size)) * row;
     }
 }
 
@@ -181,9 +183,10 @@ Status paged_attention(const CpuKernels& kernels, const PagedAttentionArgs& a,
     std::vector<float> scores;
     for (std::size_t t = 0; t < a.n_tokens; ++t) {
         const auto visible = static_cast<std::size_t>(a.positions[t]) + 1;
-        key_rows(a.indices + a.indptr[a.token_seq[t]], visible, kv, rows);
-        scores.resize(std::max(scores.size(), visible));
-        detail::attend_token(kernels, a.q + (t * q_stride), visible, kv.k, kv.v, rows.data(),
+        const std::size_t first = first_visible_key(visible - 1, a.window);
+        key_rows(a.indices + a.indptr[a.token_seq[t]], first, visible, kv, rows);
+        scores.resize(std::max(scores.size(), rows.size()));
+        detail::attend_token(kernels, a.q + (t * q_stride), rows.size(), kv.k, kv.v, rows.data(),
                              a.n_heads, a.n_kv_heads, a.head_dim, a.scale, scores.data(),
                              a.out + (t * q_stride));
     }
@@ -197,13 +200,17 @@ Status paged_attention_ref(const PagedAttentionArgs& a, const PagedKvLayer& kv) 
     const std::size_t row = a.n_kv_heads * d;
     std::vector<std::size_t> rows;
     for (std::size_t t = 0; t < a.n_tokens; ++t) {
-        const auto visible = static_cast<std::size_t>(a.positions[t]) + 1;
-        // Written out here rather than through key_rows, so the oracle checks the kernel's paging.
+        const auto pos = static_cast<std::size_t>(a.positions[t]);
+        // Written out here rather than through key_rows, so the oracle checks the kernel's paging
+        // and its window.
+        const std::size_t first = a.window == 0 || pos < a.window ? 0 : pos - a.window + 1;
+        const std::size_t visible = pos + 1 - first;
         const int32_t* blocks = a.indices + a.indptr[a.token_seq[t]];
         rows.assign(visible, 0);
         for (std::size_t j = 0; j < visible; ++j) {
-            const auto block = static_cast<std::size_t>(blocks[j / kv.block_size]);
-            rows[j] = (block * kv.block_size * row) + ((j % kv.block_size) * row);
+            const std::size_t key = first + j;
+            const auto block = static_cast<std::size_t>(blocks[key / kv.block_size]);
+            rows[j] = (block * kv.block_size * row) + ((key % kv.block_size) * row);
         }
         for (std::size_t h = 0; h < a.n_heads; ++h) {
             const float* q = a.q + (((t * a.n_heads) + h) * d);
