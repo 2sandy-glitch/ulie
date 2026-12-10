@@ -29,7 +29,8 @@ constexpr std::array kEntries = {
         .qk_norm = true,
         .weight_names = "Llama layout + model.layers.{i}.self_attn.{q,k}_norm.weight "
                         "(+ {q,k,v,o}_proj.bias when attention_bias)",
-        .options = "head_dim, tie_word_embeddings, attention_bias, rope_scaling: default",
+        .options = "head_dim, tie_word_embeddings, attention_bias, use_sliding_window + "
+                   "sliding_window + max_window_layers (CPU), rope_scaling: default",
     },
     ArchEntry{
         .architecture = "Qwen2ForCausalLM",  // Qwen2 and Qwen2.5
@@ -39,7 +40,8 @@ constexpr std::array kEntries = {
         .bias_rule = AttentionBiasRule::kAlwaysQkv,
         .qk_norm = false,
         .weight_names = "Llama layout + model.layers.{i}.self_attn.{q,k,v}_proj.bias",
-        .options = "tie_word_embeddings, use_sliding_window: false, rope_scaling: default",
+        .options = "tie_word_embeddings, use_sliding_window + sliding_window + max_window_layers "
+                   "(CPU), rope_scaling: default",
     },
     ArchEntry{
         .architecture = "LlamaForCausalLM",  // Llama 3, 3.1, 3.2 (and same-layout checkpoints)
