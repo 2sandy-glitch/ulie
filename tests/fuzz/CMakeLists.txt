@@ -37,3 +37,11 @@ add_executable(chat_template_fuzz chat_template_fuzz.cpp)
 target_link_libraries(chat_template_fuzz PRIVATE ulie::tokenizer)
 target_link_options(chat_template_fuzz PRIVATE -fsanitize=fuzzer)
 ulie_set_warnings(chat_template_fuzz)
+
+# GGUF files (T41): header, metadata, tensor index and data-section rules.
+# Run: build/<dir>/tests/fuzz/gguf_fuzz tests/fuzz/corpus/gguf -dict=tests/fuzz/gguf.dict
+add_executable(gguf_fuzz gguf_fuzz.cpp)
+target_link_libraries(gguf_fuzz PRIVATE ulie::loader)
+target_include_directories(gguf_fuzz PRIVATE "${PROJECT_SOURCE_DIR}/src/loader")
+target_link_options(gguf_fuzz PRIVATE -fsanitize=fuzzer)
+ulie_set_warnings(gguf_fuzz)

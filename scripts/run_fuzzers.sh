@@ -19,7 +19,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 build=${1:?usage: run_fuzzers.sh BUILD_DIR [SECONDS] [ARTIFACTS]}
 seconds=${2:-60}
 artifacts=${3:-$build/fuzz-artifacts}
-targets="safetensors kv_ops model_config request_json chat_template"
+targets="safetensors kv_ops model_config request_json chat_template gguf"
 
 mkdir -p "$artifacts"
 work=$(mktemp -d)
