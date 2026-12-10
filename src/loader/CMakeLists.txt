@@ -11,6 +11,7 @@ ulie_add_module(loader SOURCES
   gguf_types.cpp
   gguf_metadata.cpp
   gguf_parser.cpp
+  gguf_file.cpp
   weight_source.cpp
   sha256.cpp
   file_integrity.cpp
