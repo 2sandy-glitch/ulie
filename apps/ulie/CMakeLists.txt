@@ -1,8 +1,8 @@
 # The ulie program (T04): CLI11 command line, config loading, sub-commands (generate: T11; serve:
-# T17; doctor: T19, its results file T28; selftest: T28; bench is a placeholder). ulie_cli holds
+# T17; doctor: T19, its results file T28; selftest: T28; bench: T29). ulie_cli holds
 # everything except main(), so tests link it.
 add_library(ulie_cli STATIC cli.cpp commands.cpp generate_command.cpp serve_command.cpp
-  doctor_command.cpp selftest_command.cpp)
+  doctor_command.cpp selftest_command.cpp bench_command.cpp)
 target_include_directories(ulie_cli PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(ulie_cli PUBLIC ulie::core
   PRIVATE CLI11::CLI11 nlohmann_json::nlohmann_json ulie::engine ulie::models_cpu ulie::server

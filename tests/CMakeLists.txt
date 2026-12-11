@@ -280,7 +280,7 @@ target_include_directories(ulie_observability_tests PRIVATE
 
 # ulie doctor through run_cli (T19): the --json output parses and holds the documented sections.
 ulie_add_gtest(ulie_app_tests
-  SOURCES unit/app/doctor_test.cpp unit/app/selftest_test.cpp
+  SOURCES unit/app/doctor_test.cpp unit/app/selftest_test.cpp unit/app/bench_test.cpp
   LINK ulie_cli ulie::testkit nlohmann_json::nlohmann_json
   LABELS unit)
 target_compile_definitions(ulie_app_tests PRIVATE
@@ -288,9 +288,9 @@ target_compile_definitions(ulie_app_tests PRIVATE
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 
 # The test kit's parts (T28): results file and schema, CPU kernel grid with planted bugs, the
-# golden rules with a scripted model.
+# golden rules with a scripted model; the bench roofline arithmetic (T29).
 ulie_add_gtest(ulie_testkit_tests
-  SOURCES unit/testkit/testkit_test.cpp
+  SOURCES unit/testkit/testkit_test.cpp unit/testkit/roofline_test.cpp
   LINK ulie::testkit nlohmann_json::nlohmann_json
   LABELS unit)
 target_compile_definitions(ulie_testkit_tests PRIVATE
@@ -337,9 +337,10 @@ ulie_smoke_test(print_config_precedence EXIT 0 JSON
   OUTPUT "\"host\": {[^}]*\"0\\.0\\.0\\.0\",[^}]*\"file\".*\"port\": {[^}]*9002,[^}]*\"flag\".*\"max-num-seqs\": {[^}]*5,[^}]*\"env\""
   ENV ULIE_PORT=9001 ULIE_MAX_NUM_SEQS=5
   ARGS serve --config "${CMAKE_CURRENT_SOURCE_DIR}/smoke/ulie.toml" --port 9002 --print-config)
-# ulie bench is still a placeholder (T29); selftest is real since T28 (selftest_* below).
-ulie_smoke_test(placeholder_bench EXIT 3 OUTPUT "not implemented yet \\(task T[0-9]+\\)"
-  ARGS bench)
+# ulie bench (T29): the golden is required (the correctness gate); a missing one exits 4.
+ulie_smoke_test(bench_needs_golden EXIT 2 OUTPUT "--golden DIR is required" ARGS bench)
+ulie_smoke_test(bench_missing_golden EXIT 4 OUTPUT "no golden manifest" ARGS
+  bench --golden "${CMAKE_CURRENT_BINARY_DIR}/no-such-golden")
 
 # ulie serve (T17): usage errors exit 2 before anything binds; a secret as a flag is refused and
 # names the env var and the key file flag (FR-A35); a missing model folder exits 4.
