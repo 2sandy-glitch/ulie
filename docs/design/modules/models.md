@@ -82,7 +82,7 @@ RoPE maths and per-layer cache spec are T11 and later; T08 is the description an
 
 | Header | Item | What it does |
 |---|---|---|
-| [model_config.h](../../../include/ulie/model_config.h) | `ModelConfig` | One normalised struct: family (`kLlamaLayout`), architecture string, model type, sizes, KV heads, head dim, `rms_norm_eps`, `rope_theta`, `RopeScaling` (`kNone` / `kLlama3` + its four fields), max positions, `tie_word_embeddings`, `attention_bias` (q/k/v), `o_proj_bias`, `qk_norm`, `torch_dtype`, bos/eos/pad ids, sliding-window settings (recorded), `generation` |
+| [model_config.h](../../../include/ulie/model_config.h) | `ModelConfig` | One normalised struct: family (`kLlamaLayout`), architecture string, model type, sizes, KV heads, head dim, `rms_norm_eps`, `rope_theta`, `RopeScaling` (`kNone` / `kLlama3` + its four fields), max positions, `tie_word_embeddings`, `attention_bias` (q/k/v), `o_proj_bias`, `qk_norm`, `torch_dtype`, bos/eos/pad ids, sliding-window settings (`attention_window(config, layer)` gives each layer's window, T37), `generation` |
 | | `parse_model_config(text)`, `load_model_config(dir)` | Strict parse (1 MiB, depth 16, no duplicate keys, via the loader's `parse_strict_json`); the folder reader adds the optional `generation_config.json` and prefixes errors with the file path |
 | | `GenerationDefaults`, `parse_generation_config(text)` | bos, eos list, pad, do_sample, temperature, top_k, top_p, repetition_penalty, max_new_tokens: recorded only, never applied (greedy golden mode must not pick them up) |
 | | `ModelConfig::stop_token_ids()` | generation_config's eos list when present, else config.json's |
@@ -116,7 +116,7 @@ Anything else: `kUnsupported`, naming the string and listing the supported ones 
 | `rms_norm_eps`, `rope_theta`, `tie_word_embeddings`, `hidden_act` | Defaults 1e-6, 10000, false, `silu` (the HF defaults for all three families). `hidden_act` other than `silu` is refused |
 | `rope_scaling` / `rope_parameters` | `rope_type` or old `type`; `default` = none; `llama3` needs factor, low/high freq factors (high > low) and original max positions; `linear`, `dynamic`, `yarn`, `longrope` and unknown types refused. `rope_parameters` (transformers 5) wins and may carry `rope_theta` |
 | `torch_dtype` / `dtype` | float32, float16 or bfloat16; both keys read, must agree |
-| `use_sliding_window`, `sliding_window`, `layer_types` | Recorded. Enabled window (or no `use_sliding_window` key with a non-null `sliding_window`, or a `sliding_attention` layer) refused: "sliding window arrives in v0.2". `layer_types` must list one `full_attention` per layer |
+| `use_sliding_window`, `sliding_window`, `max_window_layers`, `layer_types` | Qwen2 and Qwen3 (T37): with `use_sliding_window`, layer i uses `sliding_window` when i >= `max_window_layers`, as transformers builds `layer_types`. Absent keys take transformers' defaults (4096, 28); a null `sliding_window` means no window. An explicit `layer_types` must agree layer by layer. Llama refuses a window (transformers' Llama has none). Mistral: ST6. CPU only until T38 |
 | `mlp_bias: true`, `partial_rotary_factor != 1`, `quantization_config` | Refused (`kUnsupported`); quantized checkpoints arrive in v0.3 |
 | Others (`attention_dropout`, `initializer_range`, `use_cache`, ...) | Ignored; each logged at debug ("config key ignored") |
 

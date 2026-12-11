@@ -62,7 +62,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 
 | Task | Title | Version | Track | Target day | Status | Notes |
 |---|---|---|---|---|---|---|
-| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | not started | |
+| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | built, PR pending | `feat/T37-sliding-window`: window mask in dense and paged CPU attention, blocks outside the window freed, Qwen2/Qwen3 window config; tiny-qwen2.5-swa golden (window 3 on layer 1) equals HF, ids exact on 8 prompts; golden files await locking. GPU runner must refuse windowed models until T38 |
 | ST6 | Mistral through the Llama-layout builder | v0.2 | B | 9 | not started | Was stretch |
 | T38 | Sliding window in GPU kernels | v0.2 | B | 12 | not started | |
 | T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | not started | |
