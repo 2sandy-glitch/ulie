@@ -73,6 +73,7 @@ if(ULIE_GPU_BACKEND)
   add_subdirectory(src/models/gpu)
   add_subdirectory(src/engine/gpu)
 endif()
+add_subdirectory(src/testkit)
 add_subdirectory(apps/ulie)
 
 if(ULIE_BUILD_TESTS)
