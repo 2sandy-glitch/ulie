@@ -34,6 +34,11 @@ Status embedding(ops::Device& device, const float* table, size_t vocab, size_t d
 Status rms_norm(ops::Device& device, const float* x, const float* w, float* y, size_t rows,
                 size_t n, float eps, ops::Stream& stream);
 
+// Copies `bytes` from device memory `src` to device memory `dst` on `stream` (the vendor copy, no
+// ULIE kernel). The device-to-device bandwidth probe of `ulie bench` (T29).
+Status copy_device(ops::Device& device, void* dst, const void* src, size_t bytes,
+                   ops::Stream& stream);
+
 // out = a + b.
 Status add(ops::Device& device, const float* a, const float* b, float* out, size_t n,
            ops::Stream& stream);
