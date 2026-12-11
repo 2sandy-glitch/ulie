@@ -194,6 +194,17 @@ if(TARGET ulie_backend_gpu_tests)
   target_include_directories(ulie_backend_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
 endif()
 
+# T25: the FP32 GPU forward.
+if(TARGET ulie_engine_gpu)
+  # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
+  ulie_add_gtest(ulie_models_gpu_tests
+    SOURCES unit/models_gpu/gpu_llama_model_test.cpp
+    LINK ulie::models_gpu
+    LABELS unit)
+  target_include_directories(ulie_models_gpu_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
+endif()
+
 # Paged KV bookkeeping (T12): block pool, block tables with copy-on-write, versioned block hash
 # with locked vectors, staged diffs, CSR export, and a seeded random-operation property test with
 # the full invariant check after every step.
