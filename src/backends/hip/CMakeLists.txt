@@ -16,3 +16,9 @@ target_compile_definitions(ulie_backend_hip
   PRIVATE ULIE_USE_HIP=1)
 target_link_libraries(ulie_backend_hip PUBLIC hip::host)
 target_link_libraries(ulie_backend_hip PRIVATE ${CMAKE_DL_LIBS})  # dlopen for hipBLAS (RFC-0003)
+# T26: ROCm clang prints VGPRs, SGPRs, spills, scratch, LDS and occupancy per kernel as remarks;
+# scripts/gpu_resource_report.py reads them from the build log.
+if(ULIE_GPU_RESOURCE_REMARKS)
+  target_compile_options(ulie_backend_hip PRIVATE
+    "$<$<COMPILE_LANGUAGE:HIP>:-Rpass-analysis=kernel-resource-usage>")
+endif()
