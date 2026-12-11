@@ -71,6 +71,7 @@ elseif(ULIE_BACKEND_HIP)
 endif()
 if(ULIE_GPU_BACKEND)
   add_subdirectory(src/models/gpu)
+  add_subdirectory(src/engine/gpu)
 endif()
 add_subdirectory(apps/ulie)
 
