@@ -65,7 +65,7 @@ ApiServer::ApiServer(ApiServerOptions options, EngineChannel& engine, const Text
       engine_(engine),
       codec_(codec),
       log_(log),
-      metrics_(options_.model.id, options_.model.backend, options_.model.backend) {
+      metrics_(options_.model.id, options_.model.backend, options_.model.device) {
 }
 
 std::span<const RouteInfo> ApiServer::routes() noexcept {

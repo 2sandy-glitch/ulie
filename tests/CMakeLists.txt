@@ -341,7 +341,12 @@ ulie_smoke_test(serve_missing_model EXIT 4 OUTPUT "config.json" ARGS
   serve --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model")
 # serve runs the same T19 checks as generate before any file is read.
 ulie_smoke_test(serve_unsupported_dtype EXIT 3 OUTPUT "dtype bf16 is not supported on cpu" ARGS
-  serve --model "${CMAKE_CURRENT_BINARY_DIR}" --dtype bf16)
+  --device cpu serve --model "${CMAKE_CURRENT_BINARY_DIR}" --dtype bf16)
+# T25: a device that is not there, or of a backend this build lacks, fails before any file is read.
+ulie_smoke_test(serve_missing_device EXIT 3 OUTPUT "--device cuda:9" ARGS
+  --device cuda:9 serve --model "${CMAKE_CURRENT_BINARY_DIR}")
+ulie_smoke_test(serve_bad_device_spelling EXIT 2 OUTPUT "must be auto, cpu, cuda:N or hip:N" ARGS
+  --device gpu0 serve --model "${CMAKE_CURRENT_BINARY_DIR}")
 ulie_smoke_test(serve_bad_force_impl EXIT 2 OUTPUT "unknown op \"matmul\"" ARGS
   --force-impl matmul:x serve --model "${CMAKE_CURRENT_BINARY_DIR}")
 ulie_smoke_test(print_config_redacts_api_key EXIT 0 JSON OUTPUT "\"api-key\": {[^}]*<redacted>"
@@ -433,6 +438,21 @@ add_test(NAME sdk.openai_tiny_qwen3
           -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
 set_tests_properties(sdk.openai_tiny_qwen3 PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
   TIMEOUT 600)
+# T25: the same with the model on the first GPU (`--device cuda:0` / `hip:0`), GPU builds only.
+if(TARGET ulie_engine_gpu)
+  if(ULIE_BACKEND_HIP)
+    set(ulie_sdk_device hip:0)
+  else()
+    set(ulie_sdk_device cuda:0)
+  endif()
+  add_test(NAME sdk.openai_tiny_qwen3_gpu
+    COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> "-DSDK_DIR=${PROJECT_SOURCE_DIR}/tools/sdk-test"
+            "-DMODEL_GLOB=${ulie_hf_hub}/models--trl-internal-testing--tiny-Qwen3ForCausalLM/snapshots/*"
+            "-DDEVICE=${ulie_sdk_device}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
+  set_tests_properties(sdk.openai_tiny_qwen3_gpu PROPERTIES LABELS sdk
+    SKIP_REGULAR_EXPRESSION "SKIPPED:" TIMEOUT 600)
+endif()
 
 # Guard scripts (T05, D27 and D31): scripts/check_vendor_isolation.sh and check_golden_lock.sh
 # against planted files in a temporary folder (tests/guards/guard_case.sh). They need bash, so on

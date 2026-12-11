@@ -44,9 +44,10 @@ Rules:
 | `dtype` | `ULIE_DTYPE` | `auto`, `f32`, `f16`, `bf16` | `auto` | Weight and compute type. `auto` picks the best the device supports |
 | `cpu-simd` | `ULIE_CPU_SIMD` | `auto`, `scalar`, `avx2`, `avx512`, `neon` | `auto` | CPU kernel SIMD level. `auto` picks the best the CPU runs; a level the CPU lacks falls back to the best one and logs a warning. For testing |
 | `force-impl` | `ULIE_FORCE_IMPL` | `op:impl[,op:impl...]`, for example `gemm:blocked,rms_norm:scalar` | empty | Force the kernel of an op, for tests and A/B runs. Wins over `cpu-simd` for its op. An implementation the device cannot run, or a name the op does not have there, falls back to the best one and logs a warning; an unknown op or bad syntax is an error. Names per device: `ulie doctor` |
+| `device` | `ULIE_DEVICE` | `auto`, `cpu`, `cuda:N`, `hip:N` | `auto` | Where the model runs (T25). `auto` takes the first GPU when the build has a GPU backend and a GPU is present, else the CPU, and logs the choice. A named device that is missing, or of a backend this build lacks, is an error at start-up. The GPU path runs FP32 weights for now |
 | `max-num-seqs` | `ULIE_MAX_NUM_SEQS` | int, 1-1048576 | `64` | Most requests in one step |
 | `max-num-batched-tokens` | `ULIE_MAX_NUM_BATCHED_TOKENS` | int, 1-16777216 | `2048` | Token budget per step (scheduler) |
-| `kv-cache-mib` | `ULIE_KV_CACHE_MIB` | int, 1-1048576 | `2048` | Memory for the KV cache in MiB (CPU engine block pool); with Qwen3-0.6B in FP32 one token takes 224 KiB, so 2048 MiB holds about 9,300 tokens across all running requests |
+| `kv-cache-mib` | `ULIE_KV_CACHE_MIB` | int, 1-1048576 | `2048` | Memory for the KV cache in MiB (the engine block pool, on the CPU or the GPU); with Qwen3-0.6B in FP32 one token takes 224 KiB, so 2048 MiB holds about 9,300 tokens across all running requests |
 | `chunked-prefill` | `ULIE_CHUNKED_PREFILL` | enum: `on`, `off` | `on` | Split long prompts across engine steps so decodes keep running. `off` schedules each prompt whole; a request whose prompt plus `max_tokens` exceeds `max-num-batched-tokens` is then refused with 400. Output is the same either way |
 | `prefix-caching` | `ULIE_PREFIX_CACHING` | enum: `on`, `off` | `on` | Reuse cached KV blocks when prompts share a prefix (for example the same system prompt), so the shared part is not computed again. Whole blocks only; the last prompt token is always computed. Output is the same either way |
 | `api-key-file` | `ULIE_API_KEY_FILE` | path | none | File with the API key(s), one per line (`#` comments and blank lines skipped); enables `Authorization: Bearer` checks (T17) |
@@ -71,7 +72,6 @@ Command-line only: `--config FILE`, `--print-config`, `--help`, `-V/--version`.
 
 | Key | Type | Default (planned) | Meaning |
 |---|---|---|---|
-| `device` | string | `auto` | `auto`, `cpu`, `cuda:N`, `hip:N` |
 | `kv-block-size` | int | backend's preferred size | Tokens per KV block |
 | `kv-memory-fraction` | float | to be measured | Share of free device memory for the KV pool |
 | `allow-fallback` | bool | `true` | Use the next kernel when a fast one does not support the device (always logged) |
