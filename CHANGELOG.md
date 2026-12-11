@@ -125,6 +125,10 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   New `prefix-caching` config key (`on`/`off`, default `on`) and `/metrics` counters
   `ulie_prefix_cache_queries_total` and `ulie_prefix_cache_hits_total`. Output with the cache on
   equals output with it off, bit for bit, on CPU.
+- Test kit, task T28 (2026-12-11): `ulie selftest` checks every kernel the device picks against
+  its reference and runs golden prompts (`--golden DIR`) on the CPU and every GPU, judged by the
+  locked tolerance rules, with the logit error at the golden top-k ids; `ulie doctor --output` and
+  `selftest --output` write one results file per machine (schema 1, merged, atomic write).
 
 ### Fixed
 
