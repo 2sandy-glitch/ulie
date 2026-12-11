@@ -194,7 +194,9 @@ if(TARGET ulie_backend_gpu_tests)
   target_include_directories(ulie_backend_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
 endif()
 
-# T25: the FP32 GPU forward.
+# The T25 done-check: the FP32 GPU forward gives the Hugging Face greedy ids of every golden
+# prompt except at recorded near-ties, alone and through the engine with the GPU runner. Skips
+# without a GPU or the weights.
 if(TARGET ulie_engine_gpu)
   # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
   ulie_add_gtest(ulie_models_gpu_tests
@@ -203,6 +205,12 @@ if(TARGET ulie_engine_gpu)
     LABELS unit)
   target_include_directories(ulie_models_gpu_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
+  ulie_add_gtest(ulie_gpu_golden_tests
+    SOURCES integration/models/gpu_golden_forward_test.cpp
+    LINK ulie::engine_gpu ulie::models_gpu nlohmann_json::nlohmann_json
+    LABELS golden integration)
+  target_compile_definitions(ulie_gpu_golden_tests PRIVATE
+    ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 endif()
 
 # Paged KV bookkeeping (T12): block pool, block tables with copy-on-write, versioned block hash
