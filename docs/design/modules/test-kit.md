@@ -1,6 +1,6 @@
 # Module: test kit
 
-**Owner:** Santhosh · **Status:** in progress (T28 built) · **Last updated:** 2026-12-11 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T28, T29 built) · **Last updated:** 2026-12-11 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/testkit/`. Part of [architecture v2](../README.md). Full spec and results JSON
 schema: [developer-guide/test-kit.md](../../developer-guide/test-kit.md).
@@ -93,6 +93,29 @@ only kernel is the scalar reference reports `skipped`.
 
 Checked on the RTX A4000 (sm_86, CUDA 13.5): see the T28 commit messages and
 `docs/plan/status.md`. HIP builds of the test kit have not been compiled yet.
+
+## As built: T29 (2026-12-11)
+
+`ulie bench` (`src/testkit/bench.{h,cpp}`, GPU parts in `bench_gpu.{h,cpp}`, byte and FLOP counts
+in `roofline.{h,cpp}`) runs on one device: device limits, `kernel.add`, `kernel.silu_mul`,
+`kernel.rms_norm`, then `decode-b1`, `prefill-512` and `serve-8` through the engine, each behind a
+correctness gate (golden prompts for the model, twin checks for a kernel). The GPU backend gained
+`copy_device` (a vendor device-to-device copy) for the bandwidth probe. Details:
+[developer-guide/test-kit.md](../../developer-guide/test-kit.md#3-ulie-bench).
+
+First run on the RTX A4000 (sm_86, CUDA 13.5, FP32 weights, medians of 5 runs; device limits
+311 GB/s and 10.1 TFLOP/s measured):
+
+| Scenario | Qwen3-0.6B | Qwen2.5-3B-Instruct |
+|---|---|---|
+| decode-b1 | 80.5 tokens/s, 62.8% of roofline | 22.9 tokens/s, 91.3% |
+| prefill-512 | 3,774 tokens/s, 35.1% | 954 tokens/s, 55.0% |
+| serve-8 | 430 tokens/s; ITL p50 17.0 ms, p99 24.1 ms | 119 tokens/s; ITL p50 58.8 ms, p99 66.4 ms |
+| kernels add / silu_mul / rms_norm | 100% / 100% / 70% | 99% / 99% / 68% |
+
+Qwen2.5-3B is gated by its one-time reference outputs (not a locked golden). About 2 GB of GPU
+memory was held outside ULIE during the runs (`other_load: true`). Not built yet: `serve-32`,
+`prefill-4096`, `prefix-hit`, GPU clock, temperature and power capture.
 
 ## Decisions
 

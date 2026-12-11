@@ -129,6 +129,10 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   its reference and runs golden prompts (`--golden DIR`) on the CPU and every GPU, judged by the
   locked tolerance rules, with the logit error at the golden top-k ids; `ulie doctor --output` and
   `selftest --output` write one results file per machine (schema 1, merged, atomic write).
+- Benchmarks, task T29 (2026-12-11): `ulie bench` measures the device's bandwidth and FP32 GEMM
+  peak, then kernel bandwidth, batch-1 decode, 512-token prefill and 8 concurrent users through
+  the engine, as % of that roofline, each behind a correctness gate; results go to the bench
+  section of the results file.
 
 ### Fixed
 
