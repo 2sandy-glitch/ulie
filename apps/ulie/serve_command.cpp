@@ -317,8 +317,15 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
                     (static_cast<std::size_t>(options.limits.max_model_len) + bs - 1) / bs + 1,
                 .num_blocks = static_cast<std::size_t>(engine_config->num_blocks),
                 .block_size = bs};
-            auto gpu_model =
-                models::gpu::GpuLlamaModel::create(*backend.model, *backend.device, limits, &log);
+            // force-impl was checked when the backend loaded; the GPU walks its own chains (T27).
+            const Result<std::vector<ops::ForcedImpl>> forced =
+                ops::parse_force_impl(config.force_impl);
+            if (!forced.ok()) {
+                return fail(err, kExitUsage, std::string(forced.status().message()));
+            }
+            auto gpu_model = models::gpu::GpuLlamaModel::create(
+                *backend.model, *backend.device, limits, &log,
+                models::gpu::GpuKernelOptions{.forced_impls = *forced});
             if (!gpu_model.ok()) {
                 return fail(err, kExitModelLoad, gpu_model.status().to_string());
             }

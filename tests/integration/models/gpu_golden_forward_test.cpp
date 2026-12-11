@@ -12,6 +12,10 @@
 // golden top-k values are printed next to the CPU FP32 limit for information; the GPU activation
 // tolerance is Santhosh's to set (D27), so it is not a gate here. Skips without a GPU or without
 // the weights.
+//
+// T27 (GpuFallbackGolden): the same two checks with each fast kernel switched off in turn (the
+// vendor GEMM by force-impl, the decode attention kernel by GpuKernelOptions), and the choice
+// must appear in the model's log lines.
 
 #include <algorithm>
 #include <cmath>
@@ -27,6 +31,8 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -39,8 +45,10 @@
 #include "models/cpu/llama_cpu_model.h"
 #include "models/gpu/gpu_llama_model.h"
 #include "ops/device.h"
+#include "ops/ops_registry.h"
 #include "ulie/dtype.h"
 #include "ulie/loader.h"
+#include "ulie/log.h"
 #include "ulie/status.h"
 
 namespace {
@@ -48,6 +56,7 @@ namespace {
 namespace fs = std::filesystem;
 using nlohmann::json;
 using ulie::models::cpu::LlamaCpuModel;
+using ulie::models::gpu::GpuKernelOptions;
 using ulie::models::gpu::GpuLlamaModel;
 using ulie::models::gpu::GpuModelLimits;
 
@@ -145,16 +154,19 @@ std::size_t compare_ids(const Prompt& p, const std::vector<int32_t>& got, double
     return steps;
 }
 
-class GpuGoldenForward : public ::testing::TestWithParam<std::string> {
+// Loads one golden model (a folder under tests/golden, or "extra") onto the first GPU with the
+// given kernel choices and runs the two checks. The model's log lines are kept in lines_.
+class GoldenRun : public ::testing::Test {
 protected:
-    void SetUp() override {
+    void load(const std::string& name, const GpuKernelOptions& kernels) {
+        name_ = name;
         auto probe = ulie::gpu::device_probe().probe();
         if (!probe.ok() || probe->devices.empty()) {
             GTEST_SKIP() << "no GPU";
         }
         device_ = std::move(probe->devices.front());
-        fs::path dir = kGoldenDir / GetParam();
-        if (GetParam() == "extra") {
+        fs::path dir = kGoldenDir / name;
+        if (name == "extra") {
             const std::string extra = env_or_empty("ULIE_GOLDEN_EXTRA");
             if (extra.empty()) {
                 GTEST_SKIP() << "ULIE_GOLDEN_EXTRA is not set";
@@ -185,10 +197,10 @@ protected:
         }
         auto host = LlamaCpuModel::load(snapshot, nullptr);
         ASSERT_TRUE(host.ok()) << host.status().to_string();
-        auto model = GpuLlamaModel::create(*host, *device_, kLimits, nullptr);
+        auto model = GpuLlamaModel::create(*host, *device_, kLimits, &log_, kernels);
         ASSERT_TRUE(model.ok()) << model.status().to_string();
         model_ = std::move(model).value();
-        std::cout << "[gpu golden] " << GetParam() << " on " << device_->id() << ", gemm "
+        std::cout << "[gpu golden] " << name_ << " on " << device_->id() << ", gemm "
                   << model_->gemm_name() << "\n";
 
         for (const json& j : manifest.at("prompts")) {
@@ -217,6 +229,31 @@ protected:
                                             .num_blocks = 256,
                                             .block_size = 16};
 
+    // The model alone: each prompt in one prefill step, then one decode step per token, greedy.
+    void check_alone();
+    // The engine with the GPU runner: every prompt at once, chunked prefill (a token budget of
+    // 64), greedy, each request's ids judged like the model alone.
+    void check_engine();
+
+    // The JSON log lines with this msg (and this op, when not empty).
+    std::vector<json> log_lines(std::string_view msg, std::string_view op = {}) const {
+        std::vector<json> out;
+        for (const std::string& line : lines_) {
+            json j = json::parse(line, nullptr, /*allow_exceptions=*/false);
+            if (j.is_object() && j.value("msg", "") == msg &&
+                (op.empty() || j.value("op", "") == op)) {
+                out.push_back(std::move(j));
+            }
+        }
+        return out;
+    }
+
+    std::vector<std::string> lines_;
+    ulie::Logger log_{
+        ulie::LogOptions{.level = ulie::LogLevel::kInfo,
+                         .format = ulie::LogFormat::kJson,
+                         .sink = [this](std::string_view line) { lines_.emplace_back(line); }}};
+    std::string name_;
     std::unique_ptr<ulie::ops::Device> device_;
     std::unique_ptr<GpuLlamaModel> model_;
     std::vector<Prompt> prompts_;
@@ -225,8 +262,7 @@ protected:
     double cpu_atol_ = 0.0;
 };
 
-// The model alone: each prompt in one prefill step, then one decode step per token, greedy.
-TEST_P(GpuGoldenForward, GreedyIdsMatchHuggingFaceAlone) {
+void GoldenRun::check_alone() {
     const auto vocab = static_cast<std::size_t>(model_->config().vocab_size);
     int near_ties = 0;
     double worst_ratio = 0.0;
@@ -283,14 +319,12 @@ TEST_P(GpuGoldenForward, GreedyIdsMatchHuggingFaceAlone) {
         }
         compare_ids(p, got, near_tie_, near_ties);
     }
-    std::cout << "[gpu golden] " << GetParam() << " alone: " << prompts_.size() << " prompts, "
+    std::cout << "[gpu golden] " << name_ << " alone: " << prompts_.size() << " prompts, "
               << near_ties << " near-tie(s); top-k logit error max " << worst_abs << " = "
               << worst_ratio << " x the CPU FP32 limit (information only)\n";
 }
 
-// The engine with the GPU runner: every prompt at once, chunked prefill (a token budget of 64),
-// greedy, each request's ids judged like the model alone.
-TEST_P(GpuGoldenForward, GreedyIdsMatchHuggingFaceThroughTheEngine) {
+void GoldenRun::check_engine() {
     ulie::engine::EngineConfig config;
     config.scheduler.max_num_batched_tokens = 64;
     config.scheduler.max_num_seqs = static_cast<int32_t>(kLimits.max_seqs);
@@ -342,18 +376,110 @@ TEST_P(GpuGoldenForward, GreedyIdsMatchHuggingFaceThroughTheEngine) {
         compare_ids(prompts_[i], got[static_cast<ulie::engine::RequestId>(i + 1)], near_tie_,
                     near_ties);
     }
-    std::cout << "[gpu golden] " << GetParam() << " engine: " << prompts_.size() << " prompts, "
+    std::cout << "[gpu golden] " << name_ << " engine: " << prompts_.size() << " prompts, "
               << near_ties << " near-tie(s)\n";
+}
+
+// T25: the fastest kernels the device has.
+class GpuGoldenForward : public GoldenRun, public ::testing::WithParamInterface<std::string> {
+protected:
+    void SetUp() override { load(GetParam(), {}); }
+};
+
+TEST_P(GpuGoldenForward, GreedyIdsMatchHuggingFaceAlone) {
+    check_alone();
+}
+
+TEST_P(GpuGoldenForward, GreedyIdsMatchHuggingFaceThroughTheEngine) {
+    check_engine();
+}
+
+std::string param_name(std::string name) {
+    std::replace(name.begin(), name.end(), '-', '_');
+    std::replace(name.begin(), name.end(), '.', '_');
+    return name;
 }
 
 INSTANTIATE_TEST_SUITE_P(Models, GpuGoldenForward,
                          ::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
                                            "tiny-llama3.2", "extra"),
                          [](const ::testing::TestParamInfo<std::string>& param) {
-                             std::string name = param.param;
-                             std::replace(name.begin(), name.end(), '-', '_');
-                             std::replace(name.begin(), name.end(), '.', '_');
-                             return name;
+                             return param_name(param.param);
+                         });
+
+// T27: each fast kernel switched off in turn. The output must still equal the golden ids (same
+// rule: near-ties only) and the choice must be in the log.
+struct Fallback {
+    const char* name;        // test name part
+    const char* force_impl;  // the force-impl value (ULIE_FORCE_IMPL)
+    bool decode_kernel;      // false: decode steps run the tiled prefill attention kernel
+};
+
+constexpr Fallback kFallbacks[] = {
+    // The vendor BLAS (rank 1) off: ULIE's generic GEMM (rank 3) does every product.
+    {.name = "generic_gemm", .force_impl = "gemm:generic", .decode_kernel = true},
+    // The decode attention kernel off: decode tokens go through the tiled prefill kernel.
+    {.name = "tiled_decode", .force_impl = "", .decode_kernel = false},
+    // Both off: only generic and tiled kernels run.
+    {.name = "all_generic", .force_impl = "gemm:generic", .decode_kernel = false},
+    // A forced GEMM this build does not have: the best GEMM runs, with a warning.
+    {.name = "unknown_gemm", .force_impl = "gemm:no_such_kernel", .decode_kernel = true},
+};
+
+using FallbackParam = std::tuple<std::string, Fallback>;
+
+class GpuFallbackGolden : public GoldenRun, public ::testing::WithParamInterface<FallbackParam> {
+protected:
+    void SetUp() override {
+        const Fallback& f = std::get<1>(GetParam());
+        auto forced = ulie::ops::parse_force_impl(f.force_impl);
+        ASSERT_TRUE(forced.ok()) << forced.status().to_string();
+        forced_ = std::move(forced).value();
+        load(std::get<0>(GetParam()),
+             GpuKernelOptions{.forced_impls = forced_, .decode_kernel = f.decode_kernel});
+    }
+
+    // The fallback chosen at load is the one asked for, and the log says so.
+    void check_logged() {
+        const Fallback& f = std::get<1>(GetParam());
+        const std::vector<json> gemm = log_lines("kernel selected", "gemm");
+        ASSERT_EQ(gemm.size(), 1U) << "one gemm selection line";
+        const std::string force = f.force_impl;
+        if (force == "gemm:generic") {
+            EXPECT_EQ(model_->gemm_name(), "generic");
+            EXPECT_EQ(gemm[0].value("variant", ""), "generic") << gemm[0].dump();
+            EXPECT_EQ(gemm[0].value("wanted", ""), "generic") << gemm[0].dump();
+        } else if (force == "gemm:no_such_kernel") {
+            EXPECT_NE(model_->gemm_name(), "no_such_kernel");
+            EXPECT_EQ(gemm[0].value("level", ""), "warn") << gemm[0].dump();
+            EXPECT_EQ(gemm[0].value("wanted", ""), "no_such_kernel") << gemm[0].dump();
+        }
+        const std::vector<json> attention = log_lines("attention selected");
+        ASSERT_EQ(attention.size(), 1U) << "one attention selection line";
+        EXPECT_EQ(attention[0].value("decode", ""), f.decode_kernel ? "decode" : "tiled")
+            << attention[0].dump();
+    }
+
+    std::vector<ulie::ops::ForcedImpl> forced_;
+};
+
+TEST_P(GpuFallbackGolden, GreedyIdsMatchHuggingFaceAlone) {
+    check_logged();
+    check_alone();
+}
+
+TEST_P(GpuFallbackGolden, GreedyIdsMatchHuggingFaceThroughTheEngine) {
+    check_logged();
+    check_engine();
+}
+
+INSTANTIATE_TEST_SUITE_P(Kernels, GpuFallbackGolden,
+                         ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3",
+                                                              "tiny-qwen2.5", "tiny-llama3.2"),
+                                            ::testing::ValuesIn(kFallbacks)),
+                         [](const ::testing::TestParamInfo<FallbackParam>& param) {
+                             return param_name(std::get<0>(param.param)) + "_" +
+                                    std::get<1>(param.param).name;
                          });
 
 }  // namespace

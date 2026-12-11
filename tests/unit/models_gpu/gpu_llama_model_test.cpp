@@ -19,6 +19,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -29,6 +30,7 @@
 #include "loader_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "ops/device.h"
+#include "ops/ops_registry.h"
 #include "tiny_model_util.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
@@ -129,13 +131,23 @@ Step with_table(const std::vector<int32_t>& indptr, const std::vector<int32_t>& 
     return s;
 }
 
-std::string family_name(const ::testing::TestParamInfo<const char*>& info) {
-    static const char* const kNames[] = {"qwen3_qk_norm", "qwen2_qkv_bias",
-                                         "llama_bias_rope_scaling_tied", "llama_plain"};
-    return kNames[info.index];
+// A family's config.json, and whether the fast kernels are switched off (T27: the generic GEMM
+// and the tiled attention kernel for decode, which must match the CPU just as well).
+using TwinParam = std::tuple<const char*, bool>;
+
+std::string family_name(const ::testing::TestParamInfo<TwinParam>& info) {
+    const char* config = std::get<0>(info.param);
+    std::string name = config == kQwen3   ? "qwen3_qk_norm"
+                       : config == kQwen2 ? "qwen2_qkv_bias"
+                       : config == kLlama ? "llama_bias_rope_scaling_tied"
+                                          : "llama_plain";
+    return name + (std::get<1>(info.param) ? "_generic_kernels" : "");
 }
 
-class GpuTwin : public ::testing::TestWithParam<const char*> {
+// force-impl for the generic run.
+const ulie::ops::ForcedImpl kGenericGemm[] = {{.op = ulie::ops::OpKind::kGemm, .impl = "generic"}};
+
+class GpuTwin : public ::testing::TestWithParam<TwinParam> {
 protected:
     void SetUp() override {
         auto probe = ulie::gpu::device_probe().probe();
@@ -143,8 +155,8 @@ protected:
             GTEST_SKIP() << "no GPU";
         }
         device_ = std::move(probe->devices.front());
-        write_text(dir_ / "config.json", GetParam());
-        auto config = ulie::models::parse_model_config(GetParam());
+        write_text(dir_ / "config.json", std::get<0>(GetParam()));
+        auto config = ulie::models::parse_model_config(std::get<0>(GetParam()));
         ASSERT_TRUE(config.ok()) << config.status().to_string();
         ulie::models::cpu::testing::write_model(*config, dir_ / "model.safetensors",
                                                 !config->tie_word_embeddings);
@@ -154,9 +166,19 @@ protected:
         auto cache = cpu_->new_paged_cache(kLimits.num_blocks, kLimits.block_size);
         ASSERT_TRUE(cache.ok());
         cache_ = std::make_unique<ulie::cpu::CpuPagedKvCache>(std::move(cache).value());
-        auto gpu = GpuLlamaModel::create(*cpu_, *device_, kLimits, nullptr);
+        const bool generic = std::get<1>(GetParam());
+        ulie::models::gpu::GpuKernelOptions kernels;
+        if (generic) {
+            kernels.forced_impls = kGenericGemm;
+            kernels.decode_kernel = false;
+        }
+        auto gpu = GpuLlamaModel::create(*cpu_, *device_, kLimits, nullptr, kernels);
         ASSERT_TRUE(gpu.ok()) << gpu.status().to_string();
         gpu_ = std::move(gpu).value();
+        if (generic) {
+            ASSERT_EQ(gpu_->gemm_name(), "generic");
+        }
+        ASSERT_EQ(gpu_->decode_kernel(), !generic);
         vocab_ = static_cast<std::size_t>(cpu_->config().vocab_size);
     }
 
@@ -266,7 +288,9 @@ TEST_P(GpuTwin, BadInputsGiveTypedErrors) {
     EXPECT_TRUE(gpu_->forward_paged(bad_logit.batch(), logits).ok());
 }
 
-INSTANTIATE_TEST_SUITE_P(Families, GpuTwin, ::testing::Values(kQwen3, kQwen2, kLlama, kLlamaPlain),
+INSTANTIATE_TEST_SUITE_P(Families, GpuTwin,
+                         ::testing::Combine(::testing::Values(kQwen3, kQwen2, kLlama, kLlamaPlain),
+                                            ::testing::Bool()),
                          family_name);
 
 TEST(GpuLlamaModel, ZeroLimitIsRefused) {
