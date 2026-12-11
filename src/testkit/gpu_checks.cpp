@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: Apache-2.0
+// testkit/gpu_checks.cpp: the GPU ops against their CPU twins on the user's GPU.
+
+#include "testkit/gpu_checks.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "backends/cpu/cpu_kernels.h"
+#include "gpu_ops.h"
+#include "models/gpu/gpu_llama_model.h"
+#include "ops/gemm_args.h"
+#include "ulie/status.h"
+
+namespace ulie::testkit {
+
+namespace {
+
+constexpr float kUlp = FLT_EPSILON;  // 2^-23, as tests/unit/backend_gpu/gpu_kernels_test.cpp
+
+// Device memory with host copies in and out on one stream.
+class Scratch {
+public:
+    Scratch(ops::Device& device, ops::Stream& stream) : device_(device), stream_(stream) {}
+
+    template <typename T>
+    Result<T*> put(const std::vector<T>& host) {
+        ULIE_ASSIGN_OR_RETURN(ops::Buffer b,
+                              device_.alloc(std::max<std::size_t>(host.size(), 1) * sizeof(T)));
+        ULIE_RETURN_IF_ERROR(
+            device_.copy_to_device(b, 0, host.data(), host.size() * sizeof(T), nullptr));
+        auto* p = static_cast<T*>(b.data());
+        buffers_.push_back(std::move(b));
+        return p;
+    }
+
+    Result<std::vector<float>> get(const float* p, std::size_t n) {
+        ULIE_RETURN_IF_ERROR(stream_.synchronize());
+        for (const ops::Buffer& b : buffers_) {
+            if (b.data() == p) {
+                std::vector<float> out(n);
+                ULIE_RETURN_IF_ERROR(
+                    device_.copy_to_host(out.data(), b, 0, n * sizeof(float), nullptr));
+                return out;
+            }
+        }
+        return Status::internal("selftest: unknown device pointer");
+    }
+
+private:
+    ops::Device& device_;
+    ops::Stream& stream_;
+    std::vector<ops::Buffer> buffers_;
+};
+
+std::string sizes_text(const std::vector<std::size_t>& sizes) {
+    std::string s = "n in {";
+    for (std::size_t i = 0; i < sizes.size(); ++i) {
+        s += (i > 0 ? ", " : "") + std::to_string(sizes[i]);
+    }
+    return s + "}";
+}
+
+Check error_check(const std::string& name, const std::string& device, const Status& s) {
+    return {.name = name,
+            .device = device,
+            .status = "fail",
+            .detail = s.to_string(),
+            .max_error = std::nullopt};
+}
+
+}  // namespace
+
+std::vector<Check> gpu_kernel_checks(ops::Device& device, bool full) {
+    std::vector<Check> checks;
+    const std::string id = device.id();
+    auto stream_or = device.create_stream();
+    if (!stream_or.ok()) {
+        checks.push_back(error_check("kernel.setup", id, stream_or.status()));
+        return checks;
+    }
+    ops::Stream& stream = **stream_or;
+    std::mt19937 rng(20261211);
+    const std::vector<std::size_t> sizes =
+        full ? std::vector<std::size_t>{1, 7, 32, 33, 255, 1031, 4099}
+             : std::vector<std::size_t>{1, 33, 1031};
+    const std::string sizes_s = sizes_text(sizes);
+
+    // Each block runs one op over the grid; a device error fails that op's check only.
+    auto run = [&](const std::string& name, const std::string& shapes, auto&& body) {
+        std::vector<Comparison> cases;
+        const Status s = body(cases);
+        if (!s.ok()) {
+            checks.push_back(error_check(name, id, s));
+        } else {
+            add_result(checks, name, id, cases, shapes);
+        }
+    };
+
+    run("kernel.embedding.generic", "vocab 50, " + sizes_s + " rows of 33",
+        [&](std::vector<Comparison>& cases) -> Status {
+            for (const std::size_t n : sizes) {
+                Scratch s(device, stream);
+                const std::size_t vocab = 50;
+                const std::size_t dim = 33;
+                const auto table = random_floats(rng, vocab * dim, -1.0F, 1.0F);
+                std::vector<int32_t> ids(n);
+                std::uniform_int_distribution<int32_t> pick(0, static_cast<int32_t>(vocab) - 1);
+                for (int32_t& v : ids) {
+                    v = pick(rng);
+                }
+                ids[n - 1] = static_cast<int32_t>(vocab) - 1;  // the last row
+                std::vector<float> want(n * dim);
+                ULIE_RETURN_IF_ERROR(
+                    cpu::embedding_ref(table.data(), vocab, dim, ids.data(), n, want.data()));
+                ULIE_ASSIGN_OR_RETURN(const float* t, s.put(table));
+                ULIE_ASSIGN_OR_RETURN(const int32_t* d_ids, s.put(ids));
+                ULIE_ASSIGN_OR_RETURN(float* out, s.put(std::vector<float>(n * dim)));
+                ULIE_RETURN_IF_ERROR(
+                    gpu::embedding(device, t, vocab, dim, d_ids, n, out, nullptr, stream));
+                ULIE_ASSIGN_OR_RETURN(auto got, s.get(out, n * dim));
+                cases.push_back(compare_exact(got, want));
+            }
+            return {};
+        });
+
+    run("kernel.add.generic", sizes_s, [&](std::vector<Comparison>& cases) -> Status {
+        for (const std::size_t n : sizes) {
+            Scratch s(device, stream);
+            const auto a = random_floats(rng, n, -4.0F, 4.0F);
+            const auto b = random_floats(rng, n, -4.0F, 4.0F);
+            std::vector<float> want(n);
+            cpu::add_ref(a.data(), b.data(), want.data(), n);
+            ULIE_ASSIGN_OR_RETURN(const float* da, s.put(a));
+            ULIE_ASSIGN_OR_RETURN(const float* db, s.put(b));
+            ULIE_ASSIGN_OR_RETURN(float* out, s.put(std::vector<float>(n)));
+            ULIE_RETURN_IF_ERROR(gpu::add(device, da, db, out, n, stream));
+            ULIE_ASSIGN_OR_RETURN(auto got, s.get(out, n));
+            cases.push_back(compare_exact(got, want));
+        }
+        return {};
+    });
+
+    run("kernel.silu_mul.generic", sizes_s, [&](std::vector<Comparison>& cases) -> Status {
+        for (const std::size_t n : sizes) {
+            Scratch s(device, stream);
+            const auto gate = random_floats(rng, n, -20.0F, 20.0F);
+            const auto up = random_floats(rng, n, -4.0F, 4.0F);
+            std::vector<float> want(n);
+            cpu::silu_mul_ref(gate.data(), up.data(), want.data(), n);
+            ULIE_ASSIGN_OR_RETURN(const float* dg, s.put(gate));
+            ULIE_ASSIGN_OR_RETURN(const float* du, s.put(up));
+            ULIE_ASSIGN_OR_RETURN(float* out, s.put(std::vector<float>(n)));
+            ULIE_RETURN_IF_ERROR(gpu::silu_mul(device, dg, du, out, n, stream));
+            ULIE_ASSIGN_OR_RETURN(auto got, s.get(out, n));
+            std::vector<float> bound(n);
+            for (std::size_t i = 0; i < n; ++i) {
+                bound[i] = 4.0F * kUlp * std::fabs(want[i]) + FLT_MIN;
+            }
+            cases.push_back(compare(got, want, bound));
+        }
+        return {};
+    });
+
+    run("kernel.rms_norm.generic", "3 rows, " + sizes_s,
+        [&](std::vector<Comparison>& cases) -> Status {
+            for (const std::size_t n : sizes) {
+                Scratch s(device, stream);
+                const std::size_t rows = 3;
+                const auto x = random_floats(rng, rows * n, -8.0F, 8.0F);
+                const auto w = random_floats(rng, n, 0.5F, 1.5F);
+                std::vector<float> want(rows * n);
+                cpu::rms_norm_ref(x.data(), w.data(), want.data(), rows, n, 1e-6F);
+                ULIE_ASSIGN_OR_RETURN(const float* dx, s.put(x));
+                ULIE_ASSIGN_OR_RETURN(const float* dw, s.put(w));
+                ULIE_ASSIGN_OR_RETURN(float* out, s.put(std::vector<float>(rows * n)));
+                ULIE_RETURN_IF_ERROR(gpu::rms_norm(device, dx, dw, out, rows, n, 1e-6F, stream));
+                ULIE_ASSIGN_OR_RETURN(auto got, s.get(out, rows * n));
+                std::vector<float> bound(rows * n);
+                for (std::size_t i = 0; i < bound.size(); ++i) {
+                    bound[i] =
+                        (static_cast<float>(n) * kUlp + 8.0F * kUlp) * std::fabs(want[i]) + FLT_MIN;
+                }
+                cases.push_back(compare(got, want, bound));
+            }
+            return {};
+        });
+
+    run("kernel.rope.generic", "4 heads of 64, tokens in {1, 9, 40}",
+        [&](std::vector<Comparison>& cases) -> Status {
+            for (const std::size_t tokens : {std::size_t{1}, std::size_t{9}, std::size_t{40}}) {
+                Scratch s(device, stream);
+                const std::size_t heads = 4;
+                const std::size_t head_dim = 64;
+                std::vector<float> inv_freq(head_dim / 2);
+                ULIE_RETURN_IF_ERROR(cpu::rope_inv_freq(head_dim, 1e6, nullptr, inv_freq.data()));
+                std::vector<int32_t> positions(tokens);
+                for (std::size_t t = 0; t < tokens; ++t) {
+                    positions[t] = static_cast<int32_t>(t * 37 % 4096);
+                }
+                const auto x = random_floats(rng, tokens * heads * head_dim, -2.0F, 2.0F);
+                auto want = x;
+                cpu::rope_ref(want.data(), tokens, heads, head_dim, positions.data(),
+                              inv_freq.data());
+                ULIE_ASSIGN_OR_RETURN(float* dx, s.put(x));
+                ULIE_ASSIGN_OR_RETURN(const int32_t* dp, s.put(positions));
+                ULIE_ASSIGN_OR_RETURN(const float* df, s.put(inv_freq));
+                ULIE_RETURN_IF_ERROR(
+                    gpu::rope(device, dx, tokens, heads, head_dim, dp, df, stream));
+                ULIE_ASSIGN_OR_RETURN(auto got, s.get(dx, x.size()));
+                cases.push_back(compare_exact(got, want));
+            }
+            return {};
+        });
+
+    struct Shape {
+        std::size_t m, n, k;
+    };
+
+    const std::vector<Shape> shapes =
+        full ? std::vector<Shape>{{1, 64, 64},
+                                  {3, 17, 100},
+                                  {17, 33, 65},
+                                  {64, 64, 256},
+                                  {128, 96, 512}}
+             : std::vector<Shape>{{1, 64, 64}, {17, 33, 65}, {64, 64, 256}};
+    std::string shapes_s;
+    for (const Shape& sh : shapes) {
+        shapes_s += (shapes_s.empty() ? "" : ", ") + std::to_string(sh.m) + "x" +
+                    std::to_string(sh.n) + "x" + std::to_string(sh.k);
+    }
+    using GemmOp = Status (*)(ops::Device&, const ops::GemmArgs&, ops::Stream&);
+    for (const auto& [gemm_name, gemm] :
+         {std::pair<std::string, GemmOp>{"vendor", gpu::gemm_vendor},
+          std::pair<std::string, GemmOp>{"generic", gpu::gemm_generic}}) {
+        std::vector<Comparison> cases;
+        Status failed;
+        bool unsupported = false;
+        for (const Shape& sh : shapes) {
+            Scratch s(device, stream);
+            const auto a = random_floats(rng, sh.m * sh.k, -1.0F, 1.0F);
+            const auto b = random_floats(rng, sh.k * sh.n, -1.0F, 1.0F);
+            std::vector<float> want(sh.m * sh.n);
+            ops::GemmArgs g{.m = sh.m,
+                            .n = sh.n,
+                            .k = sh.k,
+                            .a = a.data(),
+                            .lda = sh.k,
+                            .b = b.data(),
+                            .ldb = sh.n,
+                            .c = want.data(),
+                            .ldc = sh.n};
+            cpu::gemm_ref(g);
+            auto da = s.put(a);
+            auto db = s.put(b);
+            auto dc = s.put(std::vector<float>(sh.m * sh.n));
+            if (!da.ok() || !db.ok() || !dc.ok()) {
+                failed = !da.ok() ? da.status() : !db.ok() ? db.status() : dc.status();
+                break;
+            }
+            g.a = *da;
+            g.b = *db;
+            g.c = *dc;
+            if (const Status st = gemm(device, g, stream); !st.ok()) {
+                unsupported = st.code() == ErrorCode::kUnsupported;
+                failed = st;
+                break;
+            }
+            auto got = s.get(*dc, sh.m * sh.n);
+            if (!got.ok()) {
+                failed = got.status();
+                break;
+            }
+            cases.push_back(compare(*got, want, gemm_bound(a, b, sh.m, sh.n, sh.k)));
+        }
+        const std::string name = "kernel.gemm." + gemm_name;
+        if (unsupported) {
+            checks.push_back({.name = name,
+                              .device = id,
+                              .status = "skipped",
+                              .detail = std::string(failed.message()),
+                              .max_error = std::nullopt});
+        } else if (!failed.ok()) {
+            checks.push_back(error_check(name, id, failed));
+        } else {
+            add_result(checks, name, id, cases, "m x n x k: " + shapes_s);
+        }
+    }
+    return checks;
+}
+
+void gpu_golden_checks(const GoldenSet& set, const models::cpu::LlamaCpuModel& host,
+                       ops::Device& device, std::size_t max_prompts, std::vector<Check>& checks) {
+    // One sequence at a time: room for the longest golden prompt plus its generation.
+    std::size_t longest = 0;
+    for (const GoldenPrompt& p : set.prompts) {
+        longest = std::max(longest, p.input.size() + p.want.size());
+    }
+    constexpr std::size_t kBlock = 16;
+    const std::size_t blocks = (longest + kBlock - 1) / kBlock;
+    const models::gpu::GpuModelLimits limits{.max_tokens = longest,
+                                             .max_seqs = 1,
+                                             .max_blocks_per_seq = blocks,
+                                             .num_blocks = blocks,
+                                             .block_size = kBlock};
+    auto model = models::gpu::GpuLlamaModel::create(host, device, limits, nullptr);
+    if (!model.ok()) {
+        checks.push_back(error_check("golden." + set.model, device.id(), model.status()));
+        return;
+    }
+    models::gpu::GpuLlamaModel& m = **model;
+    // The model's KV pool is overwritten by each prompt's own blocks, so nothing to reset.
+    run_golden(
+        set, max_prompts, static_cast<std::size_t>(m.config().vocab_size), kBlock,
+        [] { return Status{}; },
+        [&m](const models::cpu::PagedBatch& batch, std::span<float> logits) {
+            return m.forward_paged(batch, logits);
+        },
+        device.id(), /*allow_near_ties=*/true, checks);
+}
+
+}  // namespace ulie::testkit
