@@ -34,9 +34,13 @@ ModelManifest load_manifest() {
 // The test is single-threaded, so getenv is safe here.
 const char* env(const char* name) {
 #if defined(_MSC_VER)
-#pragma warning(suppress : 4996)  // getenv: deprecated by MSVC, fine in single-threaded tests
+#pragma warning(push)
+#pragma warning(disable : 4996)  // getenv: deprecated by MSVC, fine in single-threaded tests
 #endif
     const char* v = std::getenv(name);  // NOLINT(concurrency-mt-unsafe)
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
     return v != nullptr && *v != '\0' ? v : nullptr;
 }
 
