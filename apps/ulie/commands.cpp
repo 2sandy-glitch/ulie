@@ -28,7 +28,10 @@ constexpr std::array<Command, 5> kCommands{{
      .help = "Check every kernel and golden model on every device of this machine",
      .task = "T28",
      .built = true},
-    {.name = "bench", .help = "Run the standard benchmarks", .task = "T29"},
+    {.name = "bench",
+     .help = "Measure speed on one device as % of its measured roofline, behind correctness gates",
+     .task = "T29",
+     .built = true},
 }};
 
 }  // namespace

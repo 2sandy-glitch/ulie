@@ -1,12 +1,12 @@
-# The portable test kit (T28-T29): results file, selftest checks. GPU checks only in GPU builds.
+# The portable test kit (T28-T29): results file, selftest checks, bench. GPU checks only in GPU builds.
 set(ulie_testkit_sources machine_info.cpp results.cpp checks.cpp cpu_checks.cpp golden_check.cpp
     schema_check.cpp
-    selftest.cpp)
-set(ulie_testkit_deps ulie::models_cpu ulie::backend_cpu ulie::ops ulie::loader
+    selftest.cpp roofline.cpp bench.cpp bench_cpu.cpp bench_engine.cpp)
+set(ulie_testkit_deps ulie::models_cpu ulie::backend_cpu ulie::ops ulie::loader ulie::engine
     nlohmann_json::nlohmann_json)
 if(TARGET ulie_models_gpu)
-  list(APPEND ulie_testkit_sources gpu_checks.cpp)
-  list(APPEND ulie_testkit_deps ulie::models_gpu)
+  list(APPEND ulie_testkit_sources gpu_checks.cpp bench_gpu.cpp)
+  list(APPEND ulie_testkit_deps ulie::models_gpu ulie::engine_gpu)
 endif()
 ulie_add_module(testkit SOURCES ${ulie_testkit_sources} DEPENDS ${ulie_testkit_deps})
 target_include_directories(ulie_testkit PUBLIC "${PROJECT_SOURCE_DIR}/src")
