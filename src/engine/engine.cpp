@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -381,7 +382,16 @@ Result<bool> Engine::step() {
                 "engine: no request can make progress (KV pool too small for the running "
                 "requests)"));
         } else {
-            Result<scheduler::StepResult> result = runner_->execute(*plan, *scheduler_, *kv_);
+            // Out of memory in the step fails this step's requests with a typed error; the
+            // engine keeps serving. Prefix-cache keys are added only after a step succeeds, so no
+            // half-written block is ever reused.
+            Result<scheduler::StepResult> result = [&]() -> Result<scheduler::StepResult> {
+                try {
+                    return runner_->execute(*plan, *scheduler_, *kv_);
+                } catch (const std::bad_alloc&) {
+                    return Status::resource_exhausted("engine: out of memory in a model step");
+                }
+            }();
             if (!result.ok()) {
                 fail_all(result.status());
             } else {

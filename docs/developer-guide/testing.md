@@ -132,3 +132,40 @@ environment error).
 passes with it or with no golden change. Each case works in its own temporary folder, never in the
 repo. Without bash (Windows) the cases are reported as skipped, not passed.
 
+
+## 7. Mutation self-test and failure paths (T33)
+
+A test suite is only useful if it fails on real bugs. `ulie_mutation_self_tests`
+(`tests/integration/models/mutation_self_test.cpp`) plants one bug in each of five ops and runs the
+golden check (exact greedy ids, golden top-20 logits, every prefill layer, within
+`tests/golden/tolerances.json`). The correct kernels must pass; every mutant must fail. The model
+reads its kernel table through a pointer, so one loaded model runs all six tables.
+
+| Op | Planted bug | First tensor that fails (laptop, all four golden models) |
+|---|---|---|
+| `rms_norm` | Mean of squares over n - 1 instead of n | `hidden.layers.00` |
+| `rope` | Neighbour pairs rotated (GPT-J layout) instead of the half split | `hidden.layers.00` |
+| `silu_mul` | Gate and up swapped | `hidden.layers.00` |
+| `softmax` | Last visible key dropped (causal row one too short) | `hidden.layers.00` |
+| `gemm` | Last term of the inner dimension dropped | `hidden.layers.00` |
+
+A first rope mutant, "every position + 1", was not caught, and that is correct: attention sees
+only the distance between query and key positions, so shifting all of them changes nothing. Such
+an equivalent mutant is not a bug, so it was replaced. Like the golden tests, this test needs the
+golden files and the pinned weights (label `golden`); a model without weights is skipped.
+
+Out of memory gives a typed `kResourceExhausted` error, never a crash:
+
+| Where | What the caller gets | Test |
+|---|---|---|
+| Model load (FP32 weights) | `model load: out of memory: the FP32 weights of DIR need about N bytes` | `OutOfMemory.ModelLoadIsResourceExhausted` |
+| Paged KV cache | `paged KV: out of memory for N bytes; use fewer KV blocks` | `OutOfMemory.PagedKvCacheIsResourceExhausted` |
+| Engine step | That step's requests finish with `kError` / `kResourceExhausted`; the engine keeps serving | `TinyEngine.OutOfMemoryInAStepFailsItsRequestsAndTheEngineGoesOn` |
+| Serial engine (`ulie serve` T17 path) | The request fails with `kResourceExhausted` instead of `kInternal` | - |
+
+The first two tests lower `RLIMIT_AS` in a forked child just above what it already uses, and
+check that the same call with enough room succeeds. They run on Linux without ASan or TSan (both
+reserve terabytes of address space) and skip elsewhere. The engine test makes `gemm` throw
+`std::bad_alloc`, so it runs on every build. Client disconnect cancels the request; T17 tests
+that (`http_api_test.cpp`, `StreamClientDisconnectCancelsTheRequest` and
+`PlainClientDisconnectCancelsTheRequest`).

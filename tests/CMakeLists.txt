@@ -82,6 +82,7 @@ ulie_add_gtest(ulie_models_cpu_tests
     unit/models_cpu/greedy_generate_test.cpp
     unit/models_cpu/paged_forward_test.cpp
     unit/models_cpu/sample_generate_test.cpp
+    unit/models_cpu/out_of_memory_test.cpp
   LINK ulie::models_cpu ulie::engine
   LABELS unit)
 target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
@@ -104,6 +105,15 @@ ulie_add_gtest(ulie_forward_golden_tests
   LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
   LABELS golden integration)
 target_compile_definitions(ulie_forward_golden_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
+# Mutation self-test (T33): a planted bug in each of five ops (rms_norm, rope, silu_mul, softmax,
+# gemm) must fail the golden check that the correct kernels pass. Same weights and skip rule.
+ulie_add_gtest(ulie_mutation_self_tests
+  SOURCES integration/models/mutation_self_test.cpp
+  LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_compile_definitions(ulie_mutation_self_tests PRIVATE
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 
 # Batch invariance of the paged CPU forward (T14, D27): the 8 golden prompts of each model run
