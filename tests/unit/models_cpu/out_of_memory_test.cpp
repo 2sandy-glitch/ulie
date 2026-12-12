@@ -9,12 +9,14 @@
 // address space, so those builds skip. The engine-step path is covered on every build by
 // engine_test.cpp (a kernel that throws std::bad_alloc).
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -71,10 +73,28 @@ std::size_t address_space_bytes() {
     return got == 1 ? static_cast<std::size_t>(pages) * static_cast<std::size_t>(getpagesize()) : 0;
 }
 
+// Address space in use once it has stopped growing. Just after the death-test child starts, worker
+// threads made at load time (a threaded BLAS library starts one per core) may still be mapping
+// their buffers; if they do it after the limit is set, they use up the headroom and the test fails
+// for a reason that is not the one it checks. Waits until VmSize has not changed for 200 ms
+// (at most 5 s).
+std::size_t settled_address_space_bytes() {
+    using namespace std::chrono_literals;
+    std::size_t last = address_space_bytes();
+    int same = 0;
+    for (int i = 0; i < 500 && same < 20; ++i) {
+        std::this_thread::sleep_for(10ms);
+        const std::size_t now = address_space_bytes();
+        same = now == last ? same + 1 : 0;
+        last = now;
+    }
+    return last;
+}
+
 // Lets this process map only `headroom` more bytes from now on.
 void limit_address_space(std::size_t headroom) {
-    const rlimit lim{.rlim_cur = address_space_bytes() + headroom,
-                     .rlim_max = address_space_bytes() + headroom};
+    const std::size_t in_use = settled_address_space_bytes();
+    const rlimit lim{.rlim_cur = in_use + headroom, .rlim_max = in_use + headroom};
     if (setrlimit(RLIMIT_AS, &lim) != 0) {
         std::fputs("setrlimit failed\n", stderr);
         std::_Exit(3);
@@ -129,11 +149,11 @@ TEST_F(OutOfMemory, ModelLoadIsResourceExhausted) {
 }
 
 TEST_F(OutOfMemory, PagedKvCacheIsResourceExhausted) {
-    // 2 layers x 2 (K and V) x 4096 blocks x 16 tokens x 8 heads x 128 = 512 MiB.
+    // 2 layers x 2 (K and V) x 4096 blocks x 16 tokens x 8 heads x 128 floats = 1 GiB.
     const ulie::cpu::CpuKvLayout big{
         .num_layers = 2, .num_blocks = 4096, .block_size = 16, .kv_heads = 8, .head_dim = 128};
     ulie::cpu::CpuKvLayout small = big;
-    small.num_blocks = 64;  // 8 MiB
+    small.num_blocks = 64;  // 16 MiB
     EXPECT_EXIT(
         {
             limit_address_space(64 * kMiB);
