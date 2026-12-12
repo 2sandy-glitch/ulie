@@ -4,7 +4,6 @@
 #include "ulie/config.h"
 
 #include <array>
-#include <atomic>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -18,6 +17,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include "loader_test_util.h"
 #include "ulie/config_keys.h"
 #include "ulie/dtype.h"
 #include "ulie/log.h"
@@ -30,33 +30,19 @@ using ulie::ConfigInputs;
 using ulie::ConfigSource;
 using ulie::ErrorCode;
 
-// A TOML file under the test temp dir, removed when the object goes away.
+// A TOML file in its own temp folder, removed when the object goes away. The folder name holds
+// the test name and the process id, so two ctest runs on one machine do not share files.
 class TempToml {
 public:
-    explicit TempToml(std::string_view content) {
-        // ctest runs every TEST in its own process, in parallel: the test name keeps paths apart.
-        static std::atomic<int> counter{0};
-        const ::testing::TestInfo* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        path_ = std::filesystem::path(::testing::TempDir()) /
-                ("ulie_config_test_" + std::string(info->test_suite_name()) + "_" + info->name() +
-                 "_" + std::to_string(counter.fetch_add(1)) + ".toml");
+    explicit TempToml(std::string_view content) : path_(dir_ / "config.toml") {
         std::ofstream out(path_, std::ios::binary | std::ios::trunc);
         out << content;
-    }
-
-    TempToml(const TempToml&) = delete;
-    TempToml& operator=(const TempToml&) = delete;
-    TempToml(TempToml&&) = delete;
-    TempToml& operator=(TempToml&&) = delete;
-
-    ~TempToml() {
-        std::error_code ec;
-        std::filesystem::remove(path_, ec);
     }
 
     [[nodiscard]] std::string path() const { return path_.string(); }
 
 private:
+    ulie::loader::testing::TempDir dir_;
     std::filesystem::path path_;
 };
 
@@ -362,7 +348,8 @@ TEST(LoadConfig, BadValueIsAnErrorEvenWhenAHigherLayerOverridesIt) {
 // ---- Config file ------------------------------------------------------------------------------
 
 TEST(LoadConfig, MissingConfigFileIsNotFound) {
-    const std::string path = ::testing::TempDir() + "/ulie_no_such_config.toml";
+    const ulie::loader::testing::TempDir dir;
+    const std::string path = (dir / "no_such_config.toml").string();
     const ulie::Status s = load_error({.config_file = path, .env = {}, .flags = {}});
     EXPECT_EQ(s.code(), ErrorCode::kNotFound);
     EXPECT_NE(s.message().find(path), std::string_view::npos) << s.message();

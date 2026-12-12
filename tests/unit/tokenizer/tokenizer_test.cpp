@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include "loader_test_util.h"
 #include "tokenizer_test_util.h"
 #include "ulie_tok.h"
 
@@ -135,13 +136,13 @@ TEST(Tokenizer, OpenErrors) {
 }
 
 TEST(Tokenizer, OpenFromFile) {
-    const auto path = std::filesystem::temp_directory_path() / "ulie_tokenizer_test.json";
+    const ulie::loader::testing::TempDir dir;  // per test and per process
+    const auto path = dir / "tokenizer.json";
     {
         std::ofstream out(path, std::ios::binary);
         out << byte_level_tokenizer_json();
     }
     auto tok = Tokenizer::open(path);
-    std::filesystem::remove(path);
     ASSERT_TRUE(tok.ok()) << tok.status().to_string();
     EXPECT_EQ(tok->vocab_size(), 258);
 }

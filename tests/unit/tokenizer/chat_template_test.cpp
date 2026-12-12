@@ -15,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include "loader_test_util.h"
 #include "ulie_tok.h"
 
 namespace {
@@ -260,22 +261,14 @@ TEST(ChatTemplateLimits, ZeroLimitsAreRejected) {
 
 class ChatTemplateModelDir : public ::testing::Test {
 protected:
-    void SetUp() override {
-        dir_ = std::filesystem::temp_directory_path() /
-               ("ulie_chat_template_" +
-                std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-        std::filesystem::remove_all(dir_);
-        std::filesystem::create_directories(dir_);
-    }
-
-    void TearDown() override { std::filesystem::remove_all(dir_); }
-
     void write(const std::string& name, std::string_view content) const {
         std::ofstream out(dir_ / name, std::ios::binary);
         out << content;
     }
 
-    std::filesystem::path dir_;
+    // Per test and per process, so two ctest runs on one machine do not share the folder.
+    ulie::loader::testing::TempDir temp_;
+    std::filesystem::path dir_ = temp_.path();
 };
 
 TEST_F(ChatTemplateModelDir, ReadsTokenizerConfigString) {
