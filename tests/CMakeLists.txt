@@ -194,6 +194,25 @@ if(TARGET ulie_backend_gpu_tests)
   target_include_directories(ulie_backend_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
 endif()
 
+# The T25 done-check: the FP32 GPU forward gives the Hugging Face greedy ids of every golden
+# prompt except at recorded near-ties, alone and through the engine with the GPU runner. Skips
+# without a GPU or the weights.
+if(TARGET ulie_engine_gpu)
+  # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
+  ulie_add_gtest(ulie_models_gpu_tests
+    SOURCES unit/models_gpu/gpu_llama_model_test.cpp
+    LINK ulie::models_gpu
+    LABELS unit)
+  target_include_directories(ulie_models_gpu_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
+  ulie_add_gtest(ulie_gpu_golden_tests
+    SOURCES integration/models/gpu_golden_forward_test.cpp
+    LINK ulie::engine_gpu ulie::models_gpu nlohmann_json::nlohmann_json
+    LABELS golden integration)
+  target_compile_definitions(ulie_gpu_golden_tests PRIVATE
+    ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+endif()
+
 # Paged KV bookkeeping (T12): block pool, block tables with copy-on-write, versioned block hash
 # with locked vectors, staged diffs, CSR export, and a seeded random-operation property test with
 # the full invariant check after every step.
@@ -322,7 +341,12 @@ ulie_smoke_test(serve_missing_model EXIT 4 OUTPUT "config.json" ARGS
   serve --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model")
 # serve runs the same T19 checks as generate before any file is read.
 ulie_smoke_test(serve_unsupported_dtype EXIT 3 OUTPUT "dtype bf16 is not supported on cpu" ARGS
-  serve --model "${CMAKE_CURRENT_BINARY_DIR}" --dtype bf16)
+  --device cpu serve --model "${CMAKE_CURRENT_BINARY_DIR}" --dtype bf16)
+# T25: a device that is not there, or of a backend this build lacks, fails before any file is read.
+ulie_smoke_test(serve_missing_device EXIT 3 OUTPUT "--device cuda:9" ARGS
+  --device cuda:9 serve --model "${CMAKE_CURRENT_BINARY_DIR}")
+ulie_smoke_test(serve_bad_device_spelling EXIT 2 OUTPUT "must be auto, cpu, cuda:N or hip:N" ARGS
+  --device gpu0 serve --model "${CMAKE_CURRENT_BINARY_DIR}")
 ulie_smoke_test(serve_bad_force_impl EXIT 2 OUTPUT "unknown op \"matmul\"" ARGS
   --force-impl matmul:x serve --model "${CMAKE_CURRENT_BINARY_DIR}")
 ulie_smoke_test(print_config_redacts_api_key EXIT 0 JSON OUTPUT "\"api-key\": {[^}]*<redacted>"
@@ -414,6 +438,21 @@ add_test(NAME sdk.openai_tiny_qwen3
           -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
 set_tests_properties(sdk.openai_tiny_qwen3 PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
   TIMEOUT 600)
+# T25: the same with the model on the first GPU (`--device cuda:0` / `hip:0`), GPU builds only.
+if(TARGET ulie_engine_gpu)
+  if(ULIE_BACKEND_HIP)
+    set(ulie_sdk_device hip:0)
+  else()
+    set(ulie_sdk_device cuda:0)
+  endif()
+  add_test(NAME sdk.openai_tiny_qwen3_gpu
+    COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> "-DSDK_DIR=${PROJECT_SOURCE_DIR}/tools/sdk-test"
+            "-DMODEL_GLOB=${ulie_hf_hub}/models--trl-internal-testing--tiny-Qwen3ForCausalLM/snapshots/*"
+            "-DDEVICE=${ulie_sdk_device}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
+  set_tests_properties(sdk.openai_tiny_qwen3_gpu PROPERTIES LABELS sdk
+    SKIP_REGULAR_EXPRESSION "SKIPPED:" TIMEOUT 600)
+endif()
 
 # Guard scripts (T05, D27 and D31): scripts/check_vendor_isolation.sh and check_golden_lock.sh
 # against planted files in a temporary folder (tests/guards/guard_case.sh). They need bash, so on

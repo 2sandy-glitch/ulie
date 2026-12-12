@@ -36,12 +36,8 @@ Status CpuModelRunner::apply_diffs(std::span<const kv::BlockTableDiff> diffs) {
     return kv::apply_diffs(diffs, mirror_);
 }
 
-Result<scheduler::StepResult> CpuModelRunner::execute(const scheduler::StepPlan& plan,
-                                                      const scheduler::Scheduler& scheduler,
-                                                      const kv::KvManager& /*kv*/) {
-    if (!plan.copies.empty()) {
-        return Status::unsupported("engine: copy-on-write block copies need forked requests");
-    }
+Status StepBatch::build(const scheduler::StepPlan& plan, const scheduler::Scheduler& scheduler,
+                        const RowTable& rows, const kv::PageTableMirror& mirror) {
     ids_.clear();
     positions_.clear();
     token_seq_.clear();
@@ -54,9 +50,9 @@ Result<scheduler::StepResult> CpuModelRunner::execute(const scheduler::StepPlan&
     for (std::size_t slot = 0; slot < plan.items.size(); ++slot) {
         const scheduler::ScheduledItem& item = plan.items[slot];
         const scheduler::Request* req = scheduler.find(item.id);
-        const int32_t row = rows_->find(item.id);
-        const auto table = mirror_.find(item.id);
-        if (req == nullptr || row < 0 || table == mirror_.end()) {
+        const int32_t row = rows.find(item.id);
+        const auto table = mirror.find(item.id);
+        if (req == nullptr || row < 0 || table == mirror.end()) {
             return Status::internal("engine: request " + std::to_string(item.id) +
                                     " in the plan has no scheduler entry, state row or page table");
         }
@@ -74,34 +70,53 @@ Result<scheduler::StepResult> CpuModelRunner::execute(const scheduler::StepPlan&
             logit_slots_.push_back(static_cast<int32_t>(slot));
         }
     }
+    return {};
+}
 
+models::cpu::PagedBatch StepBatch::batch() const noexcept {
+    return models::cpu::PagedBatch{.token_ids = ids_,
+                                   .positions = positions_,
+                                   .token_seq = token_seq_,
+                                   .indptr = indptr_,
+                                   .indices = indices_,
+                                   .logit_tokens = logit_tokens_};
+}
+
+Result<scheduler::StepResult> StepBatch::sample(const scheduler::StepPlan& plan,
+                                                const scheduler::Scheduler& scheduler,
+                                                const RowTable& rows, std::span<const float> logits,
+                                                std::size_t vocab,
+                                                sampler::Sampler& sampler) const {
     scheduler::StepResult result;
-    if (ids_.empty()) {
-        return result;
-    }
-    const auto vocab = static_cast<std::size_t>(model_->config().vocab_size);
-    logits_.resize(logit_tokens_.size() * vocab);
-    const models::cpu::PagedBatch batch{.token_ids = ids_,
-                                        .positions = positions_,
-                                        .token_seq = token_seq_,
-                                        .indptr = indptr_,
-                                        .indices = indices_,
-                                        .logit_tokens = logit_tokens_};
-    ULIE_RETURN_IF_ERROR(model_->forward_paged(batch, cache_, logits_));
-
     result.sampled.reserve(logit_slots_.size());
     for (std::size_t r = 0; r < logit_slots_.size(); ++r) {
         const auto slot = static_cast<std::size_t>(logit_slots_[r]);
         const scheduler::ScheduledItem& item = plan.items[slot];
-        const RowState& state = rows_->at(slot_rows_[slot]);
+        const RowState& state = rows.at(slot_rows_[slot]);
         const scheduler::Request* req = scheduler.find(item.id);
         const sampler::DrawKey key{
             .seed = state.seed, .stream = 0, .position = static_cast<uint64_t>(req->num_tokens())};
-        const std::span<const float> row(logits_.data() + (r * vocab), vocab);
-        ULIE_ASSIGN_OR_RETURN(const int32_t token, sampler_.sample(row, state.params, key));
+        const std::span<const float> row = logits.subspan(r * vocab, vocab);
+        ULIE_ASSIGN_OR_RETURN(const int32_t token, sampler.sample(row, state.params, key));
         result.sampled.emplace_back(item.id, token);
     }
     return result;
+}
+
+Result<scheduler::StepResult> CpuModelRunner::execute(const scheduler::StepPlan& plan,
+                                                      const scheduler::Scheduler& scheduler,
+                                                      const kv::KvManager& /*kv*/) {
+    if (!plan.copies.empty()) {
+        return Status::unsupported("engine: copy-on-write block copies need forked requests");
+    }
+    ULIE_RETURN_IF_ERROR(step_.build(plan, scheduler, *rows_, mirror_));
+    if (step_.tokens() == 0) {
+        return scheduler::StepResult{};
+    }
+    const auto vocab = static_cast<std::size_t>(model_->config().vocab_size);
+    logits_.resize(step_.logit_rows() * vocab);
+    ULIE_RETURN_IF_ERROR(model_->forward_paged(step_.batch(), cache_, logits_));
+    return step_.sample(plan, scheduler, *rows_, logits_, vocab, sampler_);
 }
 
 }  // namespace ulie::engine

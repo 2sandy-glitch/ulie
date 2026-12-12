@@ -49,6 +49,19 @@ Result<std::unique_ptr<BatchEngine>> BatchEngine::create(const engine::EngineCon
     return b;
 }
 
+Result<std::unique_ptr<BatchEngine>> BatchEngine::create(
+    const engine::EngineConfig& config, const models::ModelConfig& model_config,
+    const engine::Engine::RunnerFactory& make_runner, Logger* log) {
+    std::unique_ptr<BatchEngine> b(new BatchEngine());
+    BatchEngine* self = b.get();
+    ULIE_ASSIGN_OR_RETURN(
+        b->engine_,
+        engine::Engine::create(
+            config, model_config, make_runner,
+            [self](engine::EngineOutput out) { self->on_output(std::move(out)); }, log));
+    return b;
+}
+
 BatchEngine::~BatchEngine() {
     shutdown(std::chrono::milliseconds(0));
 }
