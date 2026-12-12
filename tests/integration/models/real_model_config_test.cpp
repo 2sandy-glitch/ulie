@@ -22,6 +22,9 @@ namespace fs = std::filesystem;
 
 // The test is single-threaded, so getenv is safe here.
 const char* env(const char* name) {
+#if defined(_MSC_VER)
+#pragma warning(suppress : 4996)  // getenv: deprecated by MSVC, fine in single-threaded tests
+#endif
     const char* v = std::getenv(name);  // NOLINT(concurrency-mt-unsafe)
     return v != nullptr && *v != '\0' ? v : nullptr;
 }

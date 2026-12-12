@@ -40,6 +40,9 @@ inline nlohmann::json read_json(const fs::path& path) {
 }
 
 inline std::string env_or_empty(const char* name) {
+#if defined(_MSC_VER)
+#pragma warning(suppress : 4996)  // getenv: deprecated by MSVC, fine in single-threaded tests
+#endif
     const char* v = std::getenv(name);  // NOLINT(concurrency-mt-unsafe): tests are single-threaded
     return v != nullptr ? std::string(v) : std::string();
 }
