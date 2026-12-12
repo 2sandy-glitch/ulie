@@ -95,6 +95,7 @@ SDK_VENV ?= tools/sdk-test/.venv
 sdk-venv:
 	uv venv --python 3.12 $(SDK_VENV)
 	VIRTUAL_ENV=$(SDK_VENV) uv pip install -r tools/sdk-test/requirements.txt
+	touch $(SDK_VENV)/.ulie-ready
 
 # Copies the hook; never sets core.hooksPath. Refuses to overwrite a different existing hook.
 hooks:

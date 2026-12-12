@@ -32,7 +32,7 @@ Comparison compare(const std::vector<float>& got, const std::vector<float>& want
         }
         const double err = std::fabs(static_cast<double>(got[i]) - static_cast<double>(want[i]));
         c.max_error = std::max(c.max_error, err);
-        const double b = bound[i];
+        const auto b = static_cast<double>(bound[i]);
         if (err > 0.0) {
             c.worst =
                 std::max(c.worst, b > 0.0 ? err / b : std::numeric_limits<double>::infinity());

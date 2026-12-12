@@ -28,8 +28,10 @@ ulie_add_gtest(ulie_core_tests
     unit/core/log_test.cpp
   LINK ulie::core nlohmann_json::nlohmann_json
   LABELS unit)
-# checked_math.h is private to src/core; its unit test reaches it directly.
-target_include_directories(ulie_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/core")
+# checked_math.h is private to src/core; its unit test reaches it directly. The temp folders
+# (TempDir) come from the loader test helpers.
+target_include_directories(ulie_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/core"
+                                                   "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
 
 ulie_add_gtest(ulie_loader_tests
   SOURCES
@@ -133,6 +135,7 @@ ulie_add_gtest(ulie_tokenizer_tests
     unit/tokenizer/chat_template_test.cpp
   LINK ulie::tokenizer ulie::tok_shim nlohmann_json::nlohmann_json
   LABELS unit)
+target_include_directories(ulie_tokenizer_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
 
 # Golden tests against tests/golden/<model>/manifest.json (D27). Tokenizer files come from the
 # Hugging Face cache at the pinned revision; without them the tests are skipped, not passed.
