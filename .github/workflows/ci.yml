@@ -344,10 +344,19 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
+      # Git Bash puts Git's coreutils `link` ahead of MSVC link.exe on PATH (#41). CMake finds the
+      # MSVC linker next to cl.exe and hands it to cargo (cmake/UlieTokShim.cmake); the configure
+      # step fails if that linker is not the MSVC one, before a long build.
       - name: Configure
         run: |
           cmake --version
+          echo "link on PATH: $(command -v link || true)"
           cmake --preset cpu -DULIE_WERROR=ON
+          linker=$(sed -n 's/^CMAKE_LINKER:[A-Z]*=//p' build/cpu/CMakeCache.txt)
+          echo "CMAKE_LINKER: $linker"
+          case "$linker" in
+            */[Gg]it/*|/usr/*|"") echo "::error::CMAKE_LINKER is not the MSVC link.exe"; exit 1 ;;
+          esac
 
       - name: Build
         run: cmake --build --preset cpu
