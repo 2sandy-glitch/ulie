@@ -257,6 +257,7 @@ TEST(GpuSampler, BadRowsGiveCodes) {
     std::mt19937 rng(2401);
     SamplingParams plain;
     std::vector<float> good = make_logits(vocab, Shape::kNormal, rng);
+    ASSERT_EQ(good.size(), vocab);
     std::vector<float> nan_row = good;
     nan_row[123] = std::numeric_limits<float>::quiet_NaN();
     std::vector<float> inf_row = good;
