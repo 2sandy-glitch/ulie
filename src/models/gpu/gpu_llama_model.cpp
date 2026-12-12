@@ -37,11 +37,6 @@ std::size_t align_up(std::size_t n) {
 
 constexpr std::size_t kCounters = 3;  // bad ids, bad slots, bad tokens
 
-// The ops the forward runs through the registry (attention is not a registry op yet).
-constexpr ops::OpKind kGpuOps[] = {ops::OpKind::kEmbedding, ops::OpKind::kRmsNorm,
-                                   ops::OpKind::kRope,      ops::OpKind::kSiluMul,
-                                   ops::OpKind::kAdd,       ops::OpKind::kGemm};
-
 }  // namespace
 
 GpuLlamaModel::GpuLlamaModel(ModelConfig config, cpu::LayerShape shape, ops::Device& device,
@@ -82,7 +77,7 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
     ulie::gpu::register_gpu_ops(registry);
     const ops::SelectOptions select{.forced_impls = kernels.forced_impls, .logger = logger};
     std::string_view gemm = "generic";
-    for (const ops::OpKind op : kGpuOps) {
+    for (const ops::OpKind op : ulie::gpu::kForwardOps) {
         ULIE_ASSIGN_OR_RETURN(const ops::Selection chosen,
                               registry.select(op, DType::kF32, device, select));
         if (op == ops::OpKind::kGemm) {

@@ -4,11 +4,13 @@
 // work is queued on `stream` and is done when the stream is synchronized.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
 #include "ops/device.h"
 #include "ops/gemm_args.h"
+#include "ops/op_kind.h"
 #include "ops/ops_registry.h"
 #include "ulie/status.h"
 
@@ -153,5 +155,12 @@ Status sample(ops::Device& device, const float* logits, size_t n_rows, size_t vo
 // Adds this backend's entries to `registry`: gemm "cublas" / "hipblas" at rank 1 when the vendor
 // BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope.
 void register_gpu_ops(ops::OpsRegistry& registry);
+
+// The ops the GPU forward (models/gpu) selects from the registry. Attention and its softmax run in
+// the paged-attention kernel and sampling in the GPU sampler, so softmax, dot, axpy and argmax have
+// no GPU entry and are not needed; `ulie doctor` checks a GPU against this list.
+inline constexpr std::array<ops::OpKind, 6> kForwardOps = {
+    ops::OpKind::kEmbedding, ops::OpKind::kRmsNorm, ops::OpKind::kRope,
+    ops::OpKind::kSiluMul,   ops::OpKind::kAdd,     ops::OpKind::kGemm};
 
 }  // namespace ulie::gpu
