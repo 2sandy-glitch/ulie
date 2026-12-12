@@ -155,7 +155,7 @@ appears outside `src/backends/` (D31).
 | Limits | `GpuModelLimits` | max tokens per step, sequences, blocks per sequence, pool blocks and block size. A batch over a limit is refused with `kInvalidArgument`; zero limits are refused at `create` |
 | Linear + bias | `linear()` | The bias is copied into every output row with the embedding op (a 1-row table, ids all zero), then GEMM with beta = 1. Same order of operations as `cpu::linear` |
 | Attention | `layer_forward()` | Tiles are runs of up to 8 tokens of one sequence. The decode kernel runs when every tile has one token, otherwise the prefill kernel. Qwen3 q/k-norm, Qwen2 qkv bias, Llama 3 rope scaling and sliding windows come from the CPU config |
-| GEMM choice | `create` | The vendor GEMM (cuBLAS/hipBLAS, default math mode, no TF32) if a 1x1x1 probe works; else the generic GEMM, with a log line. `gemm_name()` says which |
+| GEMM choice | `create` | The vendor GEMM (cuBLAS/hipBLAS, default math mode, no TF32) if a 1x1x1 probe works; else the generic GEMM, with a log line. `gemm_name()` says which. Since T27 the choice goes through the ops registry and `force-impl` ([ops-registry](ops-registry.md)) |
 | Errors | device counters | Kernel input checks count into device memory. A non-zero counter after a step gives `kInternal` |
 | `device` key | `core/config_keys.cpp`, `apps/ulie/serve_command.cpp` | `auto` (first GPU, else CPU), `cpu`, `cuda:N`, `hip:N`. A wrong backend, a missing device or a non-FP32 checkpoint on the GPU gives a clear error. The model card and `/metrics` show the device |
 

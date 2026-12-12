@@ -112,6 +112,40 @@ Deviations from the sketch above:
   `tests/unit/backend_cpu/cpu_device_test.cpp`, `tests/unit/app/doctor_test.cpp`, smoke tests
   `doctor_*`, and `tests/unit/backend_gpu/gpu_probe_test.cpp` in CUDA/HIP builds.
 
+## As built (T27, branch feat/T27-gpu-fallback)
+
+The GPU model now picks its kernels through the registry, like the CPU, and the fallbacks are
+tested on a real GPU.
+
+| Part | Where | Notes |
+|---|---|---|
+| GPU selection | `GpuLlamaModel::create` | `register_gpu_ops`, then `select` for embedding, RMSNorm, RoPE, SiLU-mul, add and GEMM with `force-impl`. One "kernel selected" line per op; `warn` when a forced kernel does not exist. `gemm_name()` is the chosen entry ("cublas", "hipblas", "generic") |
+| Vendor GEMM check | same | The vendor entry exists only when the library loaded. A 1x1x1 product then checks it runs; if not (`kUnsupported`), the generic GEMM runs with a `warn` line |
+| Attention switch | `GpuKernelOptions::decode_kernel` | `false` runs the tiled prefill kernel for decode steps too. Logged as "attention selected". A model option, not `force-impl`: attention is not an `OpKind` yet (that needs an RFC, D35) |
+| Serve | `apps/ulie/serve_command.cpp` | `--force-impl` reaches the GPU model, so `--device cuda:0 --force-impl gemm:generic` runs without cuBLAS |
+
+Checked on the RTX A4000 (`tests/integration/models/gpu_golden_forward_test.cpp`,
+`GpuFallbackGolden`): with the vendor GEMM off, the decode kernel off, both off, and an unknown
+forced GEMM, the greedy ids equal the Hugging Face goldens for qwen3-0.6b, tiny-qwen3,
+tiny-qwen2.5 and tiny-llama3.2, alone and through the engine, with 0 near-ties (32/32), and the
+choice is in the log. The GPU twin test runs each family with the generic kernels too (17/17).
+Top-k logit error on qwen3-0.6b, against the CPU FP32 limit (information only):
+
+| Kernels | Error |
+|---|---|
+| cuBLAS + decode kernel | 0.12x |
+| decode kernel off | 0.14x |
+| generic GEMM | 0.25x |
+| generic GEMM + decode kernel off | 0.37x |
+
+Planted bug: ignoring `force-impl` in the GPU model fails all 8 generic twin cases and the 6
+forced-GEMM golden cases checked (tiny-qwen3). Not caught: ignoring the attention switch, because
+both kernels are correct and the log reports the setting, not the kernel that ran.
+
+Not done: the RTX 3050 half of the done-check (Santhosh's PC-2, testing days 2026-12-20..24).
+On a GPU serve the CPU kernels are still chosen once while the host model loads, so a forced
+name the CPU lacks (the CPU's GEMMs are `blas` and `blocked`) also logs a CPU `warn`.
+
 ## Depends on
 
 [core](core.md), the `DeviceCaps` type from the device layer. No vendor headers.

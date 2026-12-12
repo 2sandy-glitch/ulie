@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -20,11 +21,25 @@
 #include "models/cpu/llama_cpu_model.h"
 #include "models/cpu/weight_store.h"
 #include "ops/device.h"
+#include "ops/ops_registry.h"
 #include "ulie/log.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
 
 namespace ulie::models::gpu {
+
+// NOLINTBEGIN(readability-redundant-member-init): {} for GCC's -Wmissing-field-initializers
+// Kernel choices at create() (T27). The defaults pick the best kernel the device can run.
+struct GpuKernelOptions {
+    // force-impl entries (ops::parse_force_impl): "gemm:generic" switches the vendor BLAS off.
+    // An entry the GPU cannot run, or does not have, falls back to the best kernel with a warning.
+    std::span<const ops::ForcedImpl> forced_impls{};
+    // false: decode-only steps also run the tiled prefill attention kernel (a test switch for the
+    // attention fallback until attention is an ops-registry op).
+    bool decode_kernel = true;
+};
+
+// NOLINTEND(readability-redundant-member-init)
 
 // The sizes every step must fit in; they fix the device memory taken at create().
 struct GpuModelLimits {
@@ -39,13 +54,18 @@ class GpuLlamaModel {
 public:
     // Copies the weights of `host` (already validated and widened to FP32) to `device` and takes
     // the KV pool and step buffers. `host` may be destroyed afterwards; `device` must outlive the
-    // model. GEMM goes through the vendor BLAS when it loaded, else ULIE's generic kernel (logged).
-    // Errors: kInvalidArgument (a zero limit, head_dim over ulie::gpu::kMaxPagedHeadDim), the
-    // device's allocation and copy errors (kResourceExhausted when the GPU memory is too small).
+    // model. Each op's kernel is chosen once, here, by the ops registry's fallback chain with
+    // `kernels.forced_impls` (one "kernel selected" line per op); the attention choice is logged
+    // as "attention selected". A vendor GEMM that is registered but fails a 1x1x1 probe falls
+    // back to the generic GEMM with a warning.
+    // Errors: kInvalidArgument (a zero limit, head_dim over ulie::gpu::kMaxPagedHeadDim),
+    // kUnsupported (an op with no GPU kernel), the device's allocation and copy errors
+    // (kResourceExhausted when the GPU memory is too small).
     static Result<std::unique_ptr<GpuLlamaModel>> create(const cpu::LlamaCpuModel& host,
                                                          ops::Device& device,
                                                          const GpuModelLimits& limits,
-                                                         Logger* logger);
+                                                         Logger* logger,
+                                                         const GpuKernelOptions& kernels = {});
 
     GpuLlamaModel(const GpuLlamaModel&) = delete;
     GpuLlamaModel& operator=(const GpuLlamaModel&) = delete;
@@ -57,10 +77,14 @@ public:
 
     [[nodiscard]] const GpuModelLimits& limits() const noexcept { return limits_; }
 
-    // "vendor" (cuBLAS / hipBLAS) or "generic".
+    // The GEMM in use: the vendor library's registry name ("cublas", "hipblas") or "generic".
     [[nodiscard]] std::string_view gemm_name() const noexcept {
-        return vendor_gemm_ ? "vendor" : "generic";
+        return vendor_gemm_ ? vendor_gemm_name_ : std::string_view("generic");
     }
+
+    // True when decode-only steps run the decode attention kernel; false when every step runs
+    // the tiled prefill kernel.
+    [[nodiscard]] bool decode_kernel() const noexcept { return decode_kernel_; }
 
     [[nodiscard]] std::size_t weight_bytes() const noexcept { return weight_bytes_; }
 
@@ -121,6 +145,8 @@ private:
     GpuModelLimits limits_;
     std::unique_ptr<ops::Stream> stream_;
     bool vendor_gemm_ = false;
+    std::string vendor_gemm_name_;
+    bool decode_kernel_ = true;
 
     // Device copies of the weights; the pointers below point into them. Layer pointers reuse the
     // host struct (cpu::LayerWeights) with device addresses.
