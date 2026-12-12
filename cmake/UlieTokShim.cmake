@@ -91,7 +91,8 @@ add_dependencies(ulie_tok_shim ulie_tok_shim_build)
 
 # System libraries the Rust standard library needs (`rustc --print native-static-libs`).
 if(WIN32)
-  target_link_libraries(ulie_tok_shim INTERFACE ws2_32 userenv bcrypt ntdll advapi32)
+  # synchronization: WaitOnAddress / WakeByAddress*, used by the Rust std mutex and condvar.
+  target_link_libraries(ulie_tok_shim INTERFACE ws2_32 userenv bcrypt ntdll advapi32 synchronization)
 elseif(APPLE)
   target_link_libraries(ulie_tok_shim INTERFACE m)
 else()
