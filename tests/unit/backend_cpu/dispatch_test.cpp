@@ -179,7 +179,8 @@ TEST_P(ForcedByEnv, ForcedLevelRunsOrFallsBack) {
     const auto selected = log.with_msg("kernel selected");
     ASSERT_EQ(selected.size(), ulie::ops::kAllOpKinds.size());
     for (const nlohmann::json& line : selected) {
-        EXPECT_EQ(line["wanted"], ulie::ops::simd_level_name(level));
+        // std::string vs std::string_view: json vs string_view is ambiguous on MSVC (C2666).
+        EXPECT_EQ(line["wanted"].get<std::string>(), ulie::ops::simd_level_name(level));
     }
     if (runs) {
         EXPECT_EQ(table.variant(OpKind::kRmsNorm), ulie::ops::simd_level_name(level));
