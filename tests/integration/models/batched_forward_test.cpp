@@ -32,6 +32,7 @@
 #include "backends/cpu/cpu_kernels.h"
 #include "engine/batch_generate.h"
 #include "engine/greedy_generate.h"
+#include "golden_files.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "ulie/status.h"
 
@@ -45,38 +46,8 @@ using ulie::models::cpu::LlamaCpuModel;
 
 const fs::path kGoldenDir = ULIE_GOLDEN_DIR;  // NOLINT(cert-err58-cpp): test constant
 
-json read_json(const fs::path& path) {
-    const std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        return {};
-    }
-    std::stringstream buf;
-    buf << in.rdbuf();
-    return json::parse(buf.str(), nullptr, /*allow_exceptions=*/false);
-}
-
-std::string env_or_empty(const char* name) {
-    const char* v = std::getenv(name);  // NOLINT(concurrency-mt-unsafe): tests are single-threaded
-    return v != nullptr ? std::string(v) : std::string();
-}
-
-// Hugging Face hub cache, resolved like huggingface_hub does.
-fs::path hf_hub_cache() {
-    if (auto v = env_or_empty("HF_HUB_CACHE"); !v.empty()) {
-        return v;
-    }
-    if (auto v = env_or_empty("HF_HOME"); !v.empty()) {
-        return fs::path(v) / "hub";
-    }
-    if (auto v = env_or_empty("XDG_CACHE_HOME"); !v.empty()) {
-        return fs::path(v) / "huggingface" / "hub";
-    }
-    auto home = env_or_empty("HOME");
-    if (home.empty()) {
-        home = env_or_empty("USERPROFILE");
-    }
-    return fs::path(home) / ".cache" / "huggingface" / "hub";
-}
+using ulie_golden::hf_hub_cache;
+using ulie_golden::read_json;
 
 bool same_bits(const std::vector<float>& a, const std::vector<float>& b) {
     return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
