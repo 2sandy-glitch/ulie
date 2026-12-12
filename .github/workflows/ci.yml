@@ -412,8 +412,9 @@ jobs:
             */[Gg]it/*|/usr/*|"") echo "::error::CMAKE_LINKER is not the MSVC link.exe"; exit 1 ;;
           esac
 
+      # -k 0: keep building after an error, so one run shows every MSVC error (the job still fails).
       - name: Build
-        run: cmake --build --preset cpu
+        run: cmake --build --preset cpu -- -k 0
 
       - name: Test
         run: ctest --preset cpu
