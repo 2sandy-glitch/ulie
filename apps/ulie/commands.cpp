@@ -24,7 +24,10 @@ constexpr std::array<Command, 5> kCommands{{
      .help = "Report OS, CPU, GPUs, their capabilities and the kernel each op would use",
      .task = "T19",
      .built = true},
-    {.name = "selftest", .help = "Run built-in correctness checks", .task = "T28"},
+    {.name = "selftest",
+     .help = "Check every kernel and golden model on every device of this machine",
+     .task = "T28",
+     .built = true},
     {.name = "bench", .help = "Run the standard benchmarks", .task = "T29"},
 }};
 

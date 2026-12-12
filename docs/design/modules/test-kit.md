@@ -1,6 +1,6 @@
 # Module: test kit
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T28 built) · **Last updated:** 2026-12-11 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/testkit/`. Part of [architecture v2](../README.md). Full spec and results JSON
 schema: [developer-guide/test-kit.md](../../developer-guide/test-kit.md).
@@ -72,6 +72,27 @@ int run_bench(const BenchOptions&, ResultsWriter&);
 
 From 2026-12-20 to 2026-12-24 Santhosh runs the kit on each of his machines; each results file
 fills one row of the matrix ([test plan](../../testing/test-plan-dec-20-24.md)).
+
+## As built: T28 (2026-12-11)
+
+`src/testkit/` (library `ulie::testkit`) and the `ulie doctor --output` and `ulie selftest`
+commands.
+
+| Part | File | What it does |
+|---|---|---|
+| Results file | `results.{h,cpp}`, `results.schema.json` | New file or merge into an existing one (other sections are kept; a file that is not a results file is refused); atomic write (temp file, then rename) |
+| Schema check | `schema_check.{h,cpp}` | A small JSON Schema subset checker, so tests validate the written file without Python |
+| Machine facts | `machine_info.{h,cpp}` | ULIE version, git commit, build type, GPU targets, OS, CPU and RAM |
+| Kernel checks | `checks.{h,cpp}`, `cpu_checks.{h,cpp}`, `gpu_checks.{h,cpp}` | Every kernel the device would pick against its reference on a shape grid (small for `quick`, full for `full`); GPU checks only in GPU builds |
+| Golden checks | `golden_check.{h,cpp}` | Greedy ids of the golden prompts on each device, judged by `tests/golden/tolerances.json` (exact on the CPU, exact except at near-ties on a GPU); `max_error` is the logit error at the golden top-k ids, for information |
+| Runner | `selftest.{h,cpp}` | Runs all checks on every device and builds the `selftest` section |
+
+Not built yet: `--mutants` (the file writes `"mutants": null`), attention in the kernel checks
+(attention is covered through the golden prompts; issue #47), and `bench` (T29). A CPU op whose
+only kernel is the scalar reference reports `skipped`.
+
+Checked on the RTX A4000 (sm_86, CUDA 13.5): see the T28 commit messages and
+`docs/plan/status.md`. HIP builds of the test kit have not been compiled yet.
 
 ## Decisions
 

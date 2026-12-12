@@ -1,6 +1,6 @@
 # Portable test kit: `ulie doctor`, `selftest`, `bench`
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-11 · **Applies to:** v0.1.0 (December 2026)
 
 Decision: D33 and [ADR-0024](../adr/0024-portable-test-kit-and-compatibility-matrix.md) ([decisions](../decisions.md)). Module
 design: [design/modules/test-kit.md](../design/modules/test-kit.md).
@@ -10,7 +10,7 @@ results file fills one row of the [compatibility matrix](../testing/compatibilit
 
 ```sh
 ulie doctor   --output results.json
-ulie selftest --output results.json --suite full
+ulie selftest --output results.json --suite full --golden tests/golden/qwen3-0.6b
 ulie bench    --model ./models/qwen3-0.6b --output results.json
 ```
 
@@ -38,14 +38,30 @@ Runs correctness checks against locked golden data shipped with the test kit.
 
 | Suite | What runs | Needs |
 |---|---|---|
-| `quick` (default) | Kernel twin checks on small shapes, tiny random-weight model golden | Nothing to download |
-| `full` | Full kernel shape grid, fallback implementations, invariance checks, Qwen3-0.6B goldens | Qwen3-0.6B model folder (`--model`) |
-| `--mutants` | Runs the suite against deliberately broken kernels; every mutant must be caught | Same as chosen suite |
+| `quick` (default) | Every kernel the device picks against its reference on small shapes; the first 2 prompts of each `--golden` | Nothing to download |
+| `full` | Full kernel shape grid; every prompt of each `--golden` | The golden models in the Hugging Face cache |
+| `--mutants` | Planned: runs the suite against deliberately broken kernels; every mutant must be caught. Not built yet (the results file writes `"mutants": null`) | Same as chosen suite |
+
+Options: `--golden DIR` (a golden folder with `manifest.json`; repeatable), `--output FILE`,
+`--label TEXT` (machine label; no host name by default), `--json` (print the results section).
+The global `--cpu-simd` and `--force-impl` settings apply.
+
+Kernel checks run on the CPU and on every GPU found. A CPU op whose only kernel is the scalar
+reference reports `skipped` (nothing to compare it with). Attention is checked only through the
+golden prompts for now.
+
+Golden checks run greedy decoding on each device with the model weights at the golden's pinned
+revision, found in the Hugging Face cache (`HF_HUB_CACHE`, `HF_HOME/hub`, or `~/.cache`). The
+ids decide the result by the locked rules of `tests/golden/tolerances.json`: exact on the CPU,
+exact except at near-ties on a GPU. The check's `max_error` is the largest difference between
+ULIE's and Hugging Face's logits at the golden top-k ids over the compared steps; it is
+information only.
 
 Each check reports `pass`, `fail` or `skipped` (with reason, for example "device has no BF16").
 
 Exit codes: 0 all checks pass or are validly skipped; 7 one or more checks failed; 3 no usable
-device; 4 model files missing or invalid.
+device; 4 a golden's manifest or model files are missing or invalid; 2 usage error (for example
+an unknown `--suite`, or an `--output` file that is not a results file).
 
 ## 3. `ulie bench`
 
