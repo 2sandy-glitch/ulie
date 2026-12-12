@@ -95,6 +95,56 @@ struct PagedAttentionArgs {
 Status paged_attention(ops::Device& device, const PagedAttentionArgs& args, const PagedKvView& kv,
                        unsigned* bad_tokens, ops::Stream& stream);
 
+// ---- Simple paged prefill attention of T24 (kernels/paged_attention.cu) -------------------------
+
+// Query tokens per prefill tile.
+inline constexpr int32_t kPrefillTile = 8;
+
+// Tokens [first_token, first_token + n_tokens) of the flattened batch, all of one sequence;
+// n_tokens in [1, kPrefillTile] (more are ignored).
+struct PrefillTile {
+    int32_t first_token = 0;
+    int32_t n_tokens = 0;
+};
+
+// The same attention as paged_attention, for prefill: the tiles (built on the host from the
+// scheduled chunks) let up to kPrefillTile tokens of one sequence share every key read. Tokens no
+// tile covers are not written. A token that is invalid, or not of its tile's first token's
+// sequence, gets a zero output and adds 1 to *bad_tokens. Correct first, not fast (no tensor
+// cores, no split-KV); the FlashAttention-style kernel is T54.
+Status paged_prefill_attention(ops::Device& device, const PagedAttentionArgs& args,
+                               const PagedKvView& kv, const PrefillTile* tiles, size_t n_tiles,
+                               unsigned* bad_tokens, ops::Stream& stream);
+
+// ---- The GPU sampler of T24 (kernels/sampler.cu) ------------------------------------------------
+
+// One row's sampling settings, from a validated sampler::SamplingParams and its DrawKey.
+struct SampleRow {
+    float temperature = 1.0F;  // used when greedy == 0
+    int32_t top_k = 0;         // <= 0: off
+    float top_p = 1.0F;        // >= 1: off
+    float min_p = 0.0F;        // <= 0: off
+    uint8_t greedy = 0;        // non-zero: arg-max, ties to the lowest id
+    double u = 0.0;            // sampler::uniform_double(key), in [0, 1)
+    int32_t bias_begin = 0;    // this row's logit-bias entries: [bias_begin, bias_end)
+    int32_t bias_end = 0;
+};
+
+// Sampler results that are not token ids (the request ends, as with the CPU sampler's errors).
+inline constexpr int32_t kSampleNonFinite = -1;    // a NaN or infinite logit
+inline constexpr int32_t kSampleNoneAllowed = -2;  // the mask allows no token
+
+// Picks one token per row of logits ([n_rows, vocab], FP32) with the CPU sampler's chain
+// (sampler/sampler.h): mask and logit bias, then greedy arg-max, or temperature -> top-k ->
+// top-p -> min-p -> inverse-CDF draw with rows[r].u. allowed is [n_rows, vocab] bytes or null
+// (every token allowed); bias_ids / bias_values hold every row's bias entries (null when none).
+// work is [n_rows, vocab] floats of scratch; out[r] gets the token id or a kSample* code. Ties
+// and cuts follow the CPU rules exactly; probability sums are in double but in another order, so
+// a draw can differ only when u * total lands within rounding of a boundary.
+Status sample(ops::Device& device, const float* logits, size_t n_rows, size_t vocab,
+              const SampleRow* rows, const int32_t* bias_ids, const float* bias_values,
+              const uint8_t* allowed, float* work, int32_t* out, ops::Stream& stream);
+
 // Adds this backend's entries to `registry`: gemm "cublas" / "hipblas" at rank 1 when the vendor
 // BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope.
 void register_gpu_ops(ops::OpsRegistry& registry);
