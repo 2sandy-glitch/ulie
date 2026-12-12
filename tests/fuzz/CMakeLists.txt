@@ -15,3 +15,25 @@ target_link_libraries(kv_ops_fuzz PRIVATE ulie::kv_cache)
 target_include_directories(kv_ops_fuzz PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/kv_cache")
 target_link_options(kv_ops_fuzz PRIVATE -fsanitize=fuzzer)
 ulie_set_warnings(kv_ops_fuzz)
+
+# Model config readers (config.json, generation_config.json; T32).
+# Run: build/<dir>/tests/fuzz/model_config_fuzz tests/fuzz/corpus/model_config -max_total_time=60
+add_executable(model_config_fuzz model_config_fuzz.cpp)
+target_link_libraries(model_config_fuzz PRIVATE ulie::models)
+target_link_options(model_config_fuzz PRIVATE -fsanitize=fuzzer)
+ulie_set_warnings(model_config_fuzz)
+
+# Request bodies of /v1/chat/completions and /v1/completions (T32).
+# Run: build/<dir>/tests/fuzz/request_json_fuzz tests/fuzz/corpus/request_json -max_total_time=60
+add_executable(request_json_fuzz request_json_fuzz.cpp)
+target_link_libraries(request_json_fuzz PRIVATE ulie::server nlohmann_json::nlohmann_json)
+target_include_directories(request_json_fuzz PRIVATE "${PROJECT_SOURCE_DIR}/src/server")
+target_link_options(request_json_fuzz PRIVATE -fsanitize=fuzzer)
+ulie_set_warnings(request_json_fuzz)
+
+# Chat templates: request messages against a fixed template, and template sources (T32).
+# Run: build/<dir>/tests/fuzz/chat_template_fuzz tests/fuzz/corpus/chat_template -max_total_time=60
+add_executable(chat_template_fuzz chat_template_fuzz.cpp)
+target_link_libraries(chat_template_fuzz PRIVATE ulie::tokenizer)
+target_link_options(chat_template_fuzz PRIVATE -fsanitize=fuzzer)
+ulie_set_warnings(chat_template_fuzz)

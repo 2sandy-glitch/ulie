@@ -26,7 +26,7 @@ test strategy parts of [ADR-0021](../adr/0021-testing-and-benchmarking-approach.
 | Kernel | `tests/kernels/` | RMSNorm GPU vs CPU twin over a shape grid, with NaN poison and canary bytes around buffers | Seconds to minutes |
 | Golden | `tests/golden/` | Qwen3-0.6B greedy tokens and per-layer diffs vs HF | Minutes |
 | Integration | `tests/integration/` | Scheduler with a fake model replays the S3 spike traces step by step; HTTP + SSE round trips | Minutes |
-| Fuzz | `tests/fuzz/` | safetensors header, JSON requests, chat template input | Short in CI, long on demand |
+| Fuzz | `tests/fuzz/` | safetensors header, KV operations, model config, JSON requests, chat templates (T32) | 60 s per target in CI (`fuzz` job), longer on demand: `make fuzz FUZZ_SECONDS=600` |
 
 ### Kernel test rules
 
@@ -68,7 +68,9 @@ Agents leave generated golden files uncommitted for step 3. They never commit th
 
 | Runs | CI (every push and PR) | Santhosh's machines |
 |---|---|---|
-| Unit, integration, fuzz (short) | Linux, Windows, macOS; x64 and arm64 | On demand |
+| Unit, integration | Linux, Windows, macOS; x64 and arm64 | On demand |
+| Fuzz (60 s per target, `scripts/run_fuzzers.sh`) | Linux x64, Clang | `make fuzz` |
+| Invariance suite (`make invariance`) | Linux, with the unit tests | `make invariance` |
 | CPU golden tests | Linux x64 at least; others when time allows | Yes |
 | Sanitizer builds (ASan/UBSan, TSan) | Linux | On demand |
 | CUDA and HIP compile + register/spill report | Yes, compile only (no GPU) | n/a |
@@ -86,6 +88,13 @@ ctest --preset cpu -L golden          # one label
 ulie selftest --suite full            # on a GPU machine
 ulie selftest --mutants               # mutation self-test
 ```
+
+Fuzz targets are libFuzzer executables, not ctest entries: `scripts/run_fuzzers.sh` runs each one
+from a copy of its seed corpus with its dictionary (`tests/fuzz/<name>.dict`) and value profiling.
+Without the dictionary and value profiling, a planted off-by-one in the token-id check was not
+found in 120 s; with them it was found in under a minute (T32). The invariance suite is a named
+set of tests (`INVARIANCE_LIST` in the Makefile), not a label, because the tests live inside the
+engine and forward test binaries.
 
 Labels: `unit`, `kernel`, `golden`, `integration`, `fuzz`, `slow`; also `smoke` (runs the `ulie`
 program), `third_party` (pinned libraries build with ULIE's flags) and `guards` (the guard scripts,

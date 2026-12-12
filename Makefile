@@ -24,8 +24,8 @@ BUILD_DIR = $(BUILD_PREFIX)$(PRESET)
 FORMAT_FILES = git ls-files --cached --others --exclude-standard -- '*.h' '*.hpp' '*.cpp' '*.cu' '*.cuh'
 
 .DEFAULT_GOAL := help
-.PHONY: help configure build test format format-check asan tsan clean build-image guards hooks \
-        goldens-venv goldens goldens-check sdk-venv gpu-report
+.PHONY: help configure build test invariance fuzz format format-check asan tsan clean build-image \
+        guards hooks goldens-venv goldens goldens-check sdk-venv gpu-report
 
 # Sanitizer run-time options for `make asan` / `make tsan` (CI sets the same): stop at the first
 # report and print a stack, so any finding fails the test. A value already in the environment wins.
@@ -40,6 +40,9 @@ help:
 	@echo "  test          configure, build, then ctest"
 	@echo "  asan          test with PRESET=cpu-asan (AddressSanitizer + UBSan)"
 	@echo "  tsan          test with PRESET=cpu-tsan (ThreadSanitizer)"
+	@echo "  invariance    build, then only the invariance tests (batch, chunking, prefix cache,"
+	@echo "                preemption: output must not change, bit for bit; T32)"
+	@echo "  fuzz          Clang fuzz build in build/fuzz, then FUZZ_SECONDS per target (T32)"
 	@echo "  format        clang-format every tracked C++/CUDA file in place"
 	@echo "  format-check  fail if any tracked C++/CUDA file is not clang-format clean"
 	@echo "  guards        vendor isolation (D31) and golden lock (D27) checks"
@@ -137,6 +140,29 @@ build: configure
 
 test: build
 	ctest --test-dir $(BUILD_DIR) --output-on-failure --no-tests=error -j $(JOBS)
+
+# The invariance suite (T32): output must not change with batch size, chunked prefill, the
+# prefix cache or preemption. Tiny-model engine tests always run; the real-model batch test skips
+# when the goldens are absent.
+INVARIANCE_LIST = BatchedEqualsAloneBitwise ChunkedPrefillOnEqualsOffBitwise \
+                  PrefixCacheOnEqualsOffBitwise RecomputePreemptionStillEqualsAlone \
+                  EveryPromptInABatchEqualsItAloneBitwise
+EMPTY :=
+SPACE := $(EMPTY) $(EMPTY)
+INVARIANCE_TESTS = $(subst $(SPACE),|,$(strip $(INVARIANCE_LIST)))
+
+invariance: build
+	ctest --test-dir $(BUILD_DIR) --output-on-failure --no-tests=error -j $(JOBS) \
+	  -R '$(INVARIANCE_TESTS)'
+
+FUZZ_SECONDS ?= 60
+FUZZ_TARGETS = safetensors_fuzz kv_ops_fuzz model_config_fuzz request_json_fuzz chat_template_fuzz
+
+fuzz:
+	CC=clang CXX=clang++ cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+	  -DULIE_BUILD_FUZZERS=ON $(CMAKE_ARGS)
+	cmake --build build/fuzz -j $(JOBS) --target $(FUZZ_TARGETS)
+	scripts/run_fuzzers.sh build/fuzz $(FUZZ_SECONDS)
 
 asan:
 	$(MAKE) test PRESET=cpu-asan
