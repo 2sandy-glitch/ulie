@@ -1,0 +1,28 @@
+[3/9] Building CUDA object src/backends/cuda/CMakeFiles/ulie_backend_cuda.dir/kernels/basic_ops.cu.o
+ptxas info    : 272 bytes gmem, 16 bytes cmem[4]
+ptxas info    : Compiling entry function '_ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd211rope_kernelEPfmmPKiPKf' for 'sm_86'
+ptxas info    : Function properties for _ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd211rope_kernelEPfmmPKiPKf
+    40 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers, 40 bytes cumulative stack size, 392 bytes cmem[0], 32 bytes cmem[2]
+ptxas info    : Compile time = 11.600 ms
+ptxas info    : Function properties for __internal_trig_reduction_slowpathd
+    0 bytes stack frame, 8 bytes spill stores, 8 bytes spill loads
+ptxas info    : Compiling entry function '_ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd215rms_norm_kernelEPKfS3_Pfmf' for 'sm_86'
+ptxas info    : Function properties for _ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd215rms_norm_kernelEPKfS3_Pfmf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 18 registers, used 1 barriers, 256 bytes smem, 388 bytes cmem[0]
+ptxas info    : Compiling entry function '_ZN4ulie3gpu12probe_kernelEv' for 'sm_86'
+ptxas info    : Function properties for _ZN4ulie3gpu12probe_kernelEv
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z10big_kernelPf' for 'sm_86'
+ptxas info    : Function properties for _Z10big_kernelPf
+    16 bytes stack frame, 12 bytes spill stores, 4 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 16 bytes cumulative stack size, 40960 bytes smem
+ptxas info    : Compiling entry function '_ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd211rope_kernelEPfmmPKiPKf' for 'sm_75'
+ptxas info    : Function properties for _ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd211rope_kernelEPfmmPKiPKf
+    40 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 36 registers, used 0 barriers, 40 bytes cumulative stack size, 392 bytes cmem[0], 32 bytes cmem[2]
+ptxas info    : Compiling entry function '_ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd215rms_norm_kernelEPKfS3_Pfmf' for 'sm_75'
+ptxas info    : Function properties for _ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd215rms_norm_kernelEPKfS3_Pfmf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 18 registers, used 1 barriers, 256 bytes smem, 388 bytes cmem[0]
