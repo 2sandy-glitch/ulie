@@ -36,6 +36,7 @@
 #include "scheduler/scheduler.h"
 #include "scheduler/scheduler_config.h"
 #include "ulie/log.h"
+#include "ulie/model_config.h"
 #include "ulie/status.h"
 
 namespace ulie::engine {
@@ -103,10 +104,21 @@ struct EngineStats {
 
 class Engine {
 public:
-    // `model` and `log` (may be null) must outlive the engine.
+    // Makes the engine's model runner once its state rows exist (the GPU runner of T25 comes
+    // this way); the runner's KV pool must hold config.num_blocks blocks of config.block_size.
+    using RunnerFactory = std::function<Result<std::unique_ptr<ModelRunner>>(const RowTable& rows)>;
+
+    // `model` and `log` (may be null) must outlive the engine. Runs on the CPU (CpuModelRunner).
     static Result<std::unique_ptr<Engine>> create(const EngineConfig& config,
                                                   const models::cpu::LlamaCpuModel& model,
                                                   OutputSink sink, Logger* log);
+
+    // The same with any runner. `model_config` (vocabulary, positions, stop ids) and `log` must
+    // outlive the engine. Errors as above, and the factory's.
+    static Result<std::unique_ptr<Engine>> create(const EngineConfig& config,
+                                                  const models::ModelConfig& model_config,
+                                                  const RunnerFactory& make_runner, OutputSink sink,
+                                                  Logger* log);
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
     Engine(Engine&&) = delete;
@@ -149,7 +161,7 @@ public:
     [[nodiscard]] Status check_invariants() const;
 
 private:
-    Engine(const EngineConfig& config, const models::cpu::LlamaCpuModel& model, OutputSink sink,
+    Engine(const EngineConfig& config, const models::ModelConfig& model_config, OutputSink sink,
            Logger* log);
 
     struct Inbox {
@@ -170,7 +182,7 @@ private:
     [[nodiscard]] bool idle_locked() const;
 
     const EngineConfig config_;
-    const models::cpu::LlamaCpuModel* model_;
+    const models::ModelConfig* model_config_;
     OutputSink sink_;
     Logger* log_;
     std::vector<int32_t> model_eos_;
@@ -179,7 +191,7 @@ private:
     std::unique_ptr<kv::KvManager> kv_;
     std::unique_ptr<scheduler::Scheduler> scheduler_;
     RowTable rows_;
-    std::unique_ptr<CpuModelRunner> runner_;
+    std::unique_ptr<ModelRunner> runner_;
     std::thread::id owner_;
 
     // Shared with other threads.
