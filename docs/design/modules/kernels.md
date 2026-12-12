@@ -147,6 +147,24 @@ gfx1100.
 Fused `add_rmsnorm` and `qknorm_rope_kvwrite` (after a profile), int8 KV (v0.2), INT4 GEMM,
 own FlashAttention-style prefill, tensor-core variants.
 
+## As built: T26 resource report (2026-12-11)
+
+`make gpu-report` and the CI GPU jobs report every kernel on every target (see
+[building.md](../../developer-guide/building.md#kernel-resource-report-t26)). First run, CUDA 13.5
+and ROCm 7.2.4, all 12 kernels: no spills on any of the 7 CUDA targets (sm_75 to sm_120, plus
+sm_120 PTX) or the 5 AMD targets. On sm_86 (RTX A4000):
+
+| Kernel | Registers | Shared memory (bytes) | Theoretical occupancy |
+|---|---|---|---|
+| embedding, add, silu_mul, rms_norm, rope | 14-36 | 0-256 | 100% (warp-limited) |
+| gemm_generic | 38 | 2,176 | 100% |
+| paged_kv_write | 20 | 0 | 100% |
+| paged_attention (decode) | 48 | 5,156 | 83% (register-limited) |
+| paged_prefill | 56 | 40,996 | 67% (register-limited, 2 blocks of 512) |
+| sample | 40 | 11,312 | 100% |
+
+The two attention kernels are the first candidates if a profile asks for more occupancy.
+
 ## Decisions
 
 D7, D10, D31, [ADR-0004](../../adr/0004-kernel-strategy-split-hybrid.md) (amended).

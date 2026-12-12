@@ -488,3 +488,17 @@ if(ULIE_BASH)
             "${PROJECT_SOURCE_DIR}")
   set_tests_properties(guards.gpu_kernel_rules PROPERTIES LABELS guards)
 endif()
+
+# GPU resource report parser (T26): scripts/gpu_resource_report.py on saved compiler output in
+# tests/tools/fixtures/. Needs python3, else it is reported as skipped, not passed.
+find_program(ULIE_PYTHON3 NAMES python3 python)
+if(ULIE_PYTHON3)
+  add_test(NAME tools.gpu_resource_report
+    COMMAND "${ULIE_PYTHON3}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gpu_resource_report_test.py")
+  set_tests_properties(tools.gpu_resource_report PROPERTIES LABELS guards)
+else()
+  add_test(NAME tools.gpu_resource_report
+    COMMAND "${CMAKE_COMMAND}" -E echo "SKIPPED: the GPU resource report test needs python3")
+  set_tests_properties(tools.gpu_resource_report PROPERTIES LABELS guards
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+endif()
