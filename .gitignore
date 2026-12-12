@@ -155,6 +155,7 @@ activemq-data/
 .env
 .envrc
 .venv
+.venv.lock
 env/
 venv/
 ENV/
