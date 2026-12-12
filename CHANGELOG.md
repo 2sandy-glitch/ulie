@@ -125,6 +125,9 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   New `prefix-caching` config key (`on`/`off`, default `on`) and `/metrics` counters
   `ulie_prefix_cache_queries_total` and `ulie_prefix_cache_hits_total`. Output with the cache on
   equals output with it off, bit for bit, on CPU.
+- GPU targets and resource report, task T26 (2026-12-11): CI builds every default CUDA and HIP
+  target and reports registers, spills, shared memory and occupancy per kernel; a spill over
+  `cmake/gpu_resource_limits.json` fails the job. `make gpu-report` runs the same locally.
 
 ### Fixed
 

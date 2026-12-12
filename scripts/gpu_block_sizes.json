@@ -1,0 +1,17 @@
+{
+  "comment": "Threads per block of each CUDA kernel launch, read from the launch code in src/backends/cuda (T26). Keys are fnmatch patterns on the kernel name. Update when a launch changes. Kernels not listed get occupancy null.",
+  "kernels": {
+    "probe_kernel": {"threads": null, "source": "gpu_device.cu: never launched, only read by cudaFuncGetAttributes"},
+    "stub_kernel": {"threads": 32, "source": "gpu_stub.cu: <<<1, ULIE_WARP>>> (32 on CUDA)"},
+    "gemm_generic_kernel": {"threads": 256, "source": "gpu_gemm.cu: dim3 block(kTile, kTile), kTile = 16"},
+    "embedding_kernel": {"threads": 256, "source": "kernels/basic_ops.cu: kBlock = 256"},
+    "rms_norm_kernel": {"threads": 256, "source": "kernels/basic_ops.cu: kBlock = 256"},
+    "add_kernel": {"threads": 256, "source": "kernels/basic_ops.cu: kBlock = 256"},
+    "silu_mul_kernel": {"threads": 256, "source": "kernels/basic_ops.cu: kBlock = 256"},
+    "rope_kernel": {"threads": 256, "source": "kernels/basic_ops.cu: kBlock = 256"},
+    "paged_kv_write_kernel": {"threads": 128, "source": "kernels/paged_attention.cu: kBlock = 128"},
+    "paged_attention_kernel": {"threads": 128, "source": "kernels/paged_attention.cu: kBlock = 128"},
+    "paged_prefill_kernel": {"threads": 512, "source": "kernels/paged_attention.cu: kPrefillBlock = 512"},
+    "sample_kernel": {"threads": 512, "source": "kernels/sampler_select.cuh: kBlock = 512"}
+  }
+}

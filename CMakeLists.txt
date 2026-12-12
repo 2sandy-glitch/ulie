@@ -8,6 +8,8 @@ option(ULIE_BACKEND_CUDA "Build the CUDA backend (needs nvcc)" OFF)
 option(ULIE_BACKEND_HIP "Build the HIP backend (needs ROCm clang)" OFF)
 option(ULIE_BUILD_TESTS "Build the tests" ON)
 option(ULIE_WERROR "Treat compiler warnings as errors (CI turns this on)" OFF)
+option(ULIE_GPU_RESOURCE_REMARKS
+  "Print per-kernel register, spill and shared-memory use while compiling the GPU backend (T26)" OFF)
 option(ULIE_BUILD_FUZZERS "Build libFuzzer targets (Clang only; adds ASan + UBSan)" OFF)
 option(ULIE_USE_BLAS "Use a BLAS library (OpenBLAS, Accelerate) for CPU GEMM when one is found" ON)
 set(ULIE_SANITIZE "" CACHE STRING "Sanitizers: empty, \"address;undefined\" or \"thread\"")

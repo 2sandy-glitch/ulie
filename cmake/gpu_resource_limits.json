@@ -1,0 +1,5 @@
+{
+  "comment": "Allowed register spill bytes per GPU kernel (T26), checked by scripts/gpu_resource_report.py in CI. CUDA: ptxas spill stores + spill loads. HIP: spilled SGPRs + VGPRs x 4 bytes. Per-kernel overrides: fnmatch pattern on the kernel name -> bytes; a raise needs a reason in the commit.",
+  "default_spill_bytes": 0,
+  "kernels": {}
+}
