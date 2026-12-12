@@ -26,6 +26,7 @@
 #include "engine/engine.h"
 #include "kv_cache/block_pool.h"
 #include "models/cpu/llama_cpu_model.h"
+#include "ops/device.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
 #include "scheduler/scheduler_config.h"
@@ -42,6 +43,14 @@
 #include "ulie/log.h"
 #include "ulie/status.h"
 #include "ulie/version.h"
+
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+#include "engine/gpu/gpu_model_runner.h"
+#include "gpu_device.h"
+#include "gpu_stub.h"
+#include "models/gpu/gpu_llama_model.h"
+#define ULIE_SERVE_GPU 1
+#endif
 
 namespace ulie::app {
 
@@ -71,9 +80,69 @@ struct Backend {
     std::unique_ptr<server::TextCodec> codec;
     std::unique_ptr<server::SequenceRunner> runner;     // fake engine only
     std::unique_ptr<models::cpu::LlamaCpuModel> model;  // real model: the T15 engine loop
+#ifdef ULIE_SERVE_GPU
+    // --device picked a GPU (T25): the host model is only the loader; its weights go to the
+    // device once and the host copy is dropped. gpu_model is destroyed before device.
+    std::unique_ptr<ops::Device> device;
+    std::unique_ptr<models::gpu::GpuLlamaModel> gpu_model;
+#endif
     server::ModelCard card;
     int64_t model_max_len = 0;
 };
+
+// Resolves `device` (T25): "cpu", or a GPU of this build's backend ("auto" takes the first GPU when
+// there is one). Sets backend.card.backend/device and, for a GPU, backend.device.
+int resolve_device(const Config& config, [[maybe_unused]] Backend& backend, std::ostream& err) {
+    const std::string& want = config.device.empty() ? std::string("auto") : config.device;
+    if (want == "cpu") {
+        return kExitOk;
+    }
+#ifdef ULIE_SERVE_GPU
+    Logger& log = global_logger();
+    const std::string kind = gpu::backend_name() == std::string_view("HIP") ? "hip" : "cuda";
+    if (want != "auto" && !want.starts_with(kind + ":")) {
+        return fail(err, kExitUnsupported,
+                    "--device " + want + ": this build's GPU backend is " + kind);
+    }
+    auto probe = gpu::device_probe().probe();
+    if (!probe.ok()) {
+        return fail(err, kExitUnsupported, "--device " + want + ": " + probe.status().to_string());
+    }
+    std::string found;
+    for (std::unique_ptr<ops::Device>& d : probe->devices) {
+        found += (found.empty() ? "" : ", ") + d->id();
+        if (!backend.device && (want == "auto" || d->id() == want)) {
+            backend.device = std::move(d);
+        }
+    }
+    if (!backend.device) {
+        if (want == "auto") {
+            log.info("serve", "device auto: no GPU found, running on the CPU");
+            return kExitOk;
+        }
+        return fail(err, kExitUnsupported,
+                    "--device " + want +
+                        " not found (GPUs: " + (found.empty() ? std::string("none") : found) + ")");
+    }
+    if (config.dtype && *config.dtype != DType::kF32) {
+        return fail(err, kExitUnsupported,
+                    "--dtype " + std::string(dtype_name(*config.dtype)) +
+                        ": the GPU path runs f32 weights for now");
+    }
+    backend.card.backend = kind;
+    backend.card.device = backend.device->id();
+    log.info("serve", "device",
+             {{"device", backend.card.device},
+              {"name", backend.device->caps().name},
+              {"arch", backend.device->caps().arch}});
+    return kExitOk;
+#else
+    if (want != "auto") {
+        return fail(err, kExitUnsupported, "--device " + want + ": this build has no GPU backend");
+    }
+    return kExitOk;
+#endif
+}
 
 int load_backend(const Config& config, const ServeArgs& args, Backend& backend, std::ostream& err) {
     Logger& log = global_logger();
@@ -93,6 +162,9 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
     }
     if (config.model.empty()) {
         return fail(err, kExitUsage, "--model DIR is required (or ULIE_MODEL / the model key)");
+    }
+    if (const int code = resolve_device(config, backend, err); code != kExitOk) {
+        return code;
     }
     // The same T19 checks as `ulie generate`: force-impl must parse, and an explicit dtype the CPU
     // kernels cannot run fails here, before any file is read (ADR-0005).
@@ -131,10 +203,10 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
     return kExitOk;
 }
 
-// The engine loop's settings: scheduler limits from the config, the CPU no-evict admission
-// (ADR-0017), and as many 16-token KV blocks as kv-cache-mib holds for this model.
-Result<engine::EngineConfig> make_engine_config(const Config& config,
-                                                const models::cpu::LlamaCpuModel& model,
+// The engine loop's settings: scheduler limits from the config, the no-evict admission
+// (ADR-0017), and as many 16-token KV blocks as kv-cache-mib holds for this model (the same block
+// layout on the CPU and the GPU, D30).
+Result<engine::EngineConfig> make_engine_config(const Config& config, const models::ModelConfig& mc,
                                                 std::size_t max_queue) {
     engine::EngineConfig ec;
     ec.scheduler.max_num_seqs = static_cast<int32_t>(config.max_num_seqs);
@@ -144,7 +216,6 @@ Result<engine::EngineConfig> make_engine_config(const Config& config,
     ec.scheduler.enable_prefix_caching = config.prefix_caching;
     ec.max_waiting = std::max<std::size_t>(max_queue, 1);
     ec.block_size = 16;
-    const models::ModelConfig& mc = model.config();
     const ulie::cpu::CpuKvLayout layout{
         .num_layers = static_cast<std::size_t>(mc.num_hidden_layers),
         .num_blocks = 1,
@@ -217,7 +288,8 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
     options.model.created = static_cast<int64_t>(std::time(nullptr));
     options.limits = make_limits(config, backend);
     options.keys = std::move(keys).value();
-    options.system_fingerprint = "ulie-" + std::string(ulie::version()) + "-cpu";
+    options.system_fingerprint =
+        "ulie-" + std::string(ulie::version()) + "-" + backend.card.backend;
     const auto max_queue =
         static_cast<size_t>(config.max_queue > 0 ? config.max_queue : config.max_num_seqs);
 
@@ -229,16 +301,59 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
         engine_owner = std::move(serial);
     } else {  // the T15 engine loop: continuous batching on the CPU
         const Result<engine::EngineConfig> engine_config =
-            make_engine_config(config, *backend.model, max_queue);
+            make_engine_config(config, backend.model->config(), max_queue);
         if (!engine_config.ok()) {
             return fail(err, kExitUsage, std::string(engine_config.status().message()));
         }
-        auto batch = server::BatchEngine::create(*engine_config, *backend.model, &log);
+        Result<std::unique_ptr<server::BatchEngine>> batch = Status::internal("no engine");
+#ifdef ULIE_SERVE_GPU
+        if (backend.device) {  // T25: the weights go to the GPU once; the host copy is dropped
+            const auto bs = static_cast<std::size_t>(engine_config->block_size);
+            const models::gpu::GpuModelLimits limits{
+                .max_tokens =
+                    static_cast<std::size_t>(engine_config->scheduler.max_num_batched_tokens),
+                .max_seqs = static_cast<std::size_t>(engine_config->scheduler.max_num_seqs),
+                .max_blocks_per_seq =
+                    (static_cast<std::size_t>(options.limits.max_model_len) + bs - 1) / bs + 1,
+                .num_blocks = static_cast<std::size_t>(engine_config->num_blocks),
+                .block_size = bs};
+            // force-impl was checked when the backend loaded; the GPU walks its own chains (T27).
+            const Result<std::vector<ops::ForcedImpl>> forced =
+                ops::parse_force_impl(config.force_impl);
+            if (!forced.ok()) {
+                return fail(err, kExitUsage, std::string(forced.status().message()));
+            }
+            auto gpu_model = models::gpu::GpuLlamaModel::create(
+                *backend.model, *backend.device, limits, &log,
+                models::gpu::GpuKernelOptions{.forced_impls = *forced});
+            if (!gpu_model.ok()) {
+                return fail(err, kExitModelLoad, gpu_model.status().to_string());
+            }
+            backend.gpu_model = std::move(gpu_model).value();
+            backend.model.reset();
+            models::gpu::GpuLlamaModel& model = *backend.gpu_model;
+            const int32_t num_blocks = engine_config->num_blocks;
+            const int32_t block_size = engine_config->block_size;
+            const engine::Engine::RunnerFactory make_runner =
+                [&model, num_blocks, block_size](
+                    const engine::RowTable& rows) -> Result<std::unique_ptr<engine::ModelRunner>> {
+                ULIE_ASSIGN_OR_RETURN(
+                    std::unique_ptr<engine::GpuModelRunner> r,
+                    engine::GpuModelRunner::create(model, rows, num_blocks, block_size));
+                return std::unique_ptr<engine::ModelRunner>(std::move(r));
+            };
+            batch = server::BatchEngine::create(*engine_config, model.config(), make_runner, &log);
+        }
+#endif
+        if (backend.model) {
+            batch = server::BatchEngine::create(*engine_config, *backend.model, &log);
+        }
         if (!batch.ok()) {
             return fail(err, kExitRuntimeError, batch.status().to_string());
         }
         log.info("serve", "engine loop ready",
-                 {{"max_num_seqs", engine_config->scheduler.max_num_seqs},
+                 {{"device", backend.card.device},
+                  {"max_num_seqs", engine_config->scheduler.max_num_seqs},
                   {"max_num_batched_tokens", engine_config->scheduler.max_num_batched_tokens},
                   {"chunked_prefill", engine_config->scheduler.enable_chunked_prefill},
                   {"prefix_caching", engine_config->scheduler.enable_prefix_caching},

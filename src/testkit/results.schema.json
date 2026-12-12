@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/2sandy-glitch/ulie/src/testkit/results.schema.json",
+  "title": "ULIE test-kit results file, schema version 1 (docs/developer-guide/test-kit.md section 4)",
+  "type": "object",
+  "required": ["schema_version", "run_id", "created_at", "machine_label", "ulie", "os", "cpu", "memory", "devices", "selftest", "bench"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "run_id": {"type": "string"},
+    "created_at": {"type": "string"},
+    "machine_label": {"type": "string"},
+    "ulie": {
+      "type": "object",
+      "required": ["version", "git_commit", "build"],
+      "properties": {
+        "version": {"type": "string"},
+        "git_commit": {"type": "string"},
+        "build": {
+          "type": "object",
+          "required": ["type", "compiler", "backends", "gpu_targets"],
+          "properties": {
+            "type": {"type": "string"},
+            "compiler": {"type": "string"},
+            "backends": {"type": "array", "items": {"type": "string"}},
+            "gpu_targets": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "os": {
+      "type": "object",
+      "required": ["name", "version", "kernel", "wsl2"],
+      "properties": {
+        "name": {"type": "string"}, "version": {"type": "string"}, "kernel": {"type": "string"},
+        "wsl2": {"type": "boolean"}
+      }
+    },
+    "cpu": {
+      "type": "object",
+      "required": ["model", "cores", "threads", "simd_detected", "simd_chosen"],
+      "properties": {
+        "model": {"type": "string"}, "cores": {"type": "integer"}, "threads": {"type": "integer"},
+        "simd_detected": {"type": "array", "items": {"type": "string"}},
+        "simd_chosen": {"type": "string"}
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": ["ram_total_bytes", "ram_free_bytes"],
+      "properties": {"ram_total_bytes": {"type": "integer"}, "ram_free_bytes": {"type": "integer"}}
+    },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "vendor", "name", "arch", "memory_total_bytes", "memory_free_bytes", "warp_size", "compute_units", "shared_mem_per_block_bytes", "features", "driver_version", "runtime_version", "verdict", "verdict_reason", "kernels"],
+        "properties": {
+          "id": {"type": "string"}, "vendor": {"type": "string"}, "name": {"type": "string"},
+          "arch": {"type": "string"},
+          "memory_total_bytes": {"type": "integer"}, "memory_free_bytes": {"type": "integer"},
+          "warp_size": {"type": "integer"}, "compute_units": {"type": "integer"},
+          "shared_mem_per_block_bytes": {"type": "integer"},
+          "features": {
+            "type": "object",
+            "required": ["fp16", "bf16", "fp8", "int8", "tensor_cores"],
+            "properties": {
+              "fp16": {"type": "boolean"}, "bf16": {"type": "boolean"}, "fp8": {"type": "boolean"},
+              "int8": {"type": "boolean"}, "tensor_cores": {"type": "boolean"}
+            }
+          },
+          "driver_version": {"type": "string"}, "runtime_version": {"type": "string"},
+          "verdict": {"enum": ["usable", "usable-with-fallbacks", "unusable"]},
+          "verdict_reason": {"type": "string"},
+          "kernels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["op", "chosen", "fallbacks"],
+              "properties": {
+                "op": {"type": "string"}, "chosen": {"type": "string"},
+                "fallbacks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["wanted", "reason"],
+                    "properties": {"wanted": {"type": "string"}, "reason": {"type": "string"}}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "selftest": {
+      "type": ["object", "null"],
+      "required": ["suite", "model", "passed", "failed", "skipped", "checks", "mutants"],
+      "properties": {
+        "suite": {"type": "string"},
+        "model": {"type": ["string", "null"]},
+        "passed": {"type": "integer"}, "failed": {"type": "integer"}, "skipped": {"type": "integer"},
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "device", "status", "detail", "max_error"],
+            "properties": {
+              "name": {"type": "string"}, "device": {"type": "string"},
+              "status": {"enum": ["pass", "fail", "skipped"]},
+              "detail": {"type": "string"},
+              "max_error": {"type": ["number", "null"]}
+            }
+          }
+        },
+        "mutants": {
+          "type": ["object", "null"],
+          "required": ["total", "caught"],
+          "properties": {"total": {"type": "integer"}, "caught": {"type": "integer"}}
+        }
+      }
+    },
+    "bench": {
+      "type": ["object", "null"],
+      "required": ["model", "dtype", "environment", "device_limits", "scenarios"],
+      "properties": {
+        "model": {"type": "string"},
+        "dtype": {"type": "string"},
+        "environment": {
+          "type": "object",
+          "required": ["gpu_clocks_mhz", "temperature_c", "throttle_reasons", "power_limit_w", "other_load"],
+          "properties": {
+            "gpu_clocks_mhz": {"type": ["integer", "null"]},
+            "temperature_c": {"type": ["number", "null"]},
+            "throttle_reasons": {"type": "array", "items": {"type": "string"}},
+            "power_limit_w": {"type": ["number", "null"]},
+            "other_load": {"type": "boolean"}
+          }
+        },
+        "device_limits": {
+          "type": "object",
+          "required": ["measured_bandwidth_gbps", "measured_tflops", "method"],
+          "properties": {
+            "measured_bandwidth_gbps": {"type": ["number", "null"]},
+            "measured_tflops": {"type": ["number", "null"]},
+            "method": {"type": "string"}
+          }
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "device", "repetitions", "metrics", "roofline_pct", "correctness_gate"],
+            "properties": {
+              "id": {"type": "string"}, "device": {"type": "string"},
+              "repetitions": {"type": "integer"},
+              "metrics": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "required": ["median", "min", "max", "unit"],
+                  "properties": {
+                    "median": {"type": "number"}, "min": {"type": "number"},
+                    "max": {"type": "number"}, "unit": {"type": "string"}
+                  }
+                }
+              },
+              "roofline_pct": {"type": ["number", "null"]},
+              "correctness_gate": {"enum": ["pass", "fail"]}
+            }
+          }
+        }
+      }
+    }
+  }
+}

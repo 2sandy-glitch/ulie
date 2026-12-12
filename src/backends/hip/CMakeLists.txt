@@ -4,7 +4,9 @@
 set(ulie_gpu_dir "${PROJECT_SOURCE_DIR}/src/backends/cuda")
 set(ulie_hip_sources "${ulie_gpu_dir}/gpu_stub.cu" "${ulie_gpu_dir}/gpu_device.cu"
   "${ulie_gpu_dir}/blas_loader.cu" "${ulie_gpu_dir}/gpu_gemm.cu"
-  "${ulie_gpu_dir}/kernels/basic_ops.cu")
+  "${ulie_gpu_dir}/kernels/basic_ops.cu"
+  "${ulie_gpu_dir}/kernels/paged_attention.cu"
+  "${ulie_gpu_dir}/kernels/sampler.cu")
 set_source_files_properties(${ulie_hip_sources} PROPERTIES LANGUAGE HIP)
 
 ulie_add_module(backend_hip SOURCES ${ulie_hip_sources} DEPENDS ulie::core ulie::ops)
@@ -14,3 +16,9 @@ target_compile_definitions(ulie_backend_hip
   PRIVATE ULIE_USE_HIP=1)
 target_link_libraries(ulie_backend_hip PUBLIC hip::host)
 target_link_libraries(ulie_backend_hip PRIVATE ${CMAKE_DL_LIBS})  # dlopen for hipBLAS (RFC-0003)
+# T26: ROCm clang prints VGPRs, SGPRs, spills, scratch, LDS and occupancy per kernel as remarks;
+# scripts/gpu_resource_report.py reads them from the build log.
+if(ULIE_GPU_RESOURCE_REMARKS)
+  target_compile_options(ulie_backend_hip PRIVATE
+    "$<$<COMPILE_LANGUAGE:HIP>:-Rpass-analysis=kernel-resource-usage>")
+endif()

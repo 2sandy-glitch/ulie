@@ -25,8 +25,7 @@ FORMAT_FILES = git ls-files --cached --others --exclude-standard -- '*.h' '*.hpp
 
 .DEFAULT_GOAL := help
 .PHONY: help configure build test invariance fuzz format format-check asan tsan clean build-image \
-        guards hooks \
-        goldens-venv goldens goldens-check sdk-venv
+        guards hooks goldens-venv goldens goldens-check sdk-venv gpu-report
 
 # Sanitizer run-time options for `make asan` / `make tsan` (CI sets the same): stop at the first
 # report and print a stack, so any finding fails the test. A value already in the environment wins.
@@ -52,6 +51,7 @@ help:
 	@echo "  goldens       write HF golden files into tests/golden/ (T06; Santhosh reviews and locks)"
 	@echo "  goldens-check re-verify golden file hashes against the manifests"
 	@echo "  sdk-venv      create tools/sdk-test/.venv with uv (pinned openai SDK, T17)"
+	@echo "  gpu-report    GPU kernel registers/spills/occupancy (GPU_PRESET=cuda or hip, T26)"
 	@echo "  clean         remove build/"
 	@echo "  build-image   build the ulie-build:local developer image"
 	@echo "Variables: PRESET=$(PRESET) JOBS=$(JOBS) IN_DOCKER=$(IN_DOCKER) BUILD_DIR=$(BUILD_DIR)"
@@ -104,6 +104,24 @@ hooks:
 	fi; \
 	mkdir -p "$$(dirname "$$dest")" && cp scripts/hooks/pre-commit "$$dest" && \
 	chmod +x "$$dest" && echo "Installed $$dest"
+
+# GPU kernel resource report (T26): rebuilds the GPU backend in its own folder with
+# ULIE_GPU_RESOURCE_REMARKS=ON so the build log has every kernel, then writes
+# build/gpu-report-<preset>/gpu-resources.{json,md}. Fails when a kernel spills over
+# cmake/gpu_resource_limits.json. Host only (needs nvcc + cuobjdump, or ROCm).
+GPU_PRESET ?= cuda
+GPU_REPORT_DIR = build/gpu-report-$(GPU_PRESET)
+
+gpu-report:
+	cmake --preset $(GPU_PRESET) -B $(GPU_REPORT_DIR) -DULIE_GPU_RESOURCE_REMARKS=ON $(CMAKE_ARGS)
+	cmake --build $(GPU_REPORT_DIR) --target ulie_backend_$(GPU_PRESET) --clean-first -j $(JOBS) \
+		> $(GPU_REPORT_DIR)/gpu-build.log 2>&1; rc=$$?; tail -n 3 $(GPU_REPORT_DIR)/gpu-build.log; \
+		exit $$rc
+	python3 scripts/gpu_resource_report.py $(GPU_PRESET) --build-dir $(GPU_REPORT_DIR) \
+		--log $(GPU_REPORT_DIR)/gpu-build.log \
+		--hip-archs "$$(sed -n 's/^CMAKE_HIP_ARCHITECTURES:[A-Z]*=//p' $(GPU_REPORT_DIR)/CMakeCache.txt)" \
+		--json $(GPU_REPORT_DIR)/gpu-resources.json --markdown $(GPU_REPORT_DIR)/gpu-resources.md
+	@cat $(GPU_REPORT_DIR)/gpu-resources.md
 
 ifeq ($(IN_DOCKER),1)
 

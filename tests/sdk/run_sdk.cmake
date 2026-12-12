@@ -40,6 +40,9 @@ if(DEFINED MODEL_GLOB AND NOT MODEL_GLOB STREQUAL "")
   list(GET model_dirs 0 model_dir)
   set(serve_args --model "${model_dir}")
 endif()
+if(DEFINED DEVICE AND NOT DEVICE STREQUAL "")  # T25: the same test against the GPU path
+  list(APPEND serve_args --device "${DEVICE}")
+endif()
 
 execute_process(
   COMMAND "${venv_python}" "${SDK_DIR}/run_sdk_test.py" --launch "${ULIE}" -- ${serve_args}

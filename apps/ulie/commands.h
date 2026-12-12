@@ -14,6 +14,7 @@ constexpr int kExitUsage = 2;           // bad flag, bad setting, bad config fil
 constexpr int kExitNotImplemented = 3;  // sub-command not built yet (shares the "unsupported" code)
 constexpr int kExitUnsupported = 3;     // platform, device or dtype this build cannot run
 constexpr int kExitModelLoad = 4;       // model, weights or tokenizer cannot be loaded
+constexpr int kExitCheckFailed = 7;     // selftest or bench: a correctness check failed
 
 struct Command {
     std::string_view name;
@@ -22,8 +23,8 @@ struct Command {
     bool built = false;     // false: prints the placeholder message and exits kExitNotImplemented
 };
 
-// serve, generate, doctor, selftest, bench. generate (T11), serve (T17) and doctor (T19) are built;
-// the others are placeholders until their tasks land.
+// serve, generate, doctor, selftest, bench: all built (generate T11, serve T17, doctor T19,
+// selftest T28, bench T29). A command with built = false prints the placeholder message.
 std::span<const Command> commands() noexcept;
 
 }  // namespace ulie::app

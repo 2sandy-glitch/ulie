@@ -14,9 +14,11 @@
 
 #include <CLI/CLI.hpp>
 
+#include "bench_command.h"
 #include "commands.h"
 #include "doctor_command.h"
 #include "generate_command.h"
+#include "selftest_command.h"
 #include "serve_command.h"
 #include "ulie/config.h"
 #include "ulie/config_keys.h"
@@ -81,6 +83,8 @@ struct Parsed {
     GenerateArgs generate;
     ServeArgs serve;
     DoctorArgs doctor;
+    SelftestArgs selftest;
+    BenchArgs bench;
 };
 
 // The flags of `ulie generate`.
@@ -170,6 +174,47 @@ std::unique_ptr<CLI::App> make_app(Parsed& parsed) {
         }
         if (command.name == "doctor") {
             sub->add_flag("--json", parsed.doctor.json, "Print one JSON object instead of text");
+            sub->add_option("--output", parsed.doctor.output,
+                            "Write the devices to this results file (created if missing)")
+                ->type_name("FILE");
+            sub->add_option("--label", parsed.doctor.label,
+                            "Machine label in the results file (no host name by default)")
+                ->type_name("TEXT");
+        }
+        if (command.name == "selftest") {
+            sub->add_option("--suite", parsed.selftest.suite, "quick (default) or full")
+                ->type_name("NAME");
+            sub->add_option("--golden", parsed.selftest.goldens,
+                            "A golden folder (manifest.json) to check on every device; repeatable")
+                ->type_name("DIR");
+            sub->add_option("--output", parsed.selftest.output,
+                            "Add the results to this results file (created if missing)")
+                ->type_name("FILE");
+            sub->add_option("--label", parsed.selftest.label,
+                            "Machine label in the results file (no host name by default)")
+                ->type_name("TEXT");
+            sub->add_flag("--json", parsed.selftest.json, "Print the results section as JSON");
+        }
+        if (command.name == "bench") {
+            sub->add_option("--golden", parsed.bench.golden,
+                            "The model's golden folder (manifest.json): the correctness gate")
+                ->type_name("DIR");
+            sub->add_option("--model", parsed.bench.model,
+                            "Model folder (default: the golden's pinned snapshot in the HF cache)")
+                ->type_name("DIR");
+            sub->add_option("--repetitions", parsed.bench.repetitions,
+                            "Measured runs per scenario, after one warm-up (default 5)")
+                ->type_name("N");
+            sub->add_option("--decode-tokens", parsed.bench.decode_tokens,
+                            "New tokens per request in decode-b1 and serve-8 (default 128)")
+                ->type_name("N");
+            sub->add_option("--output", parsed.bench.output,
+                            "Add the results to this results file (created if missing)")
+                ->type_name("FILE");
+            sub->add_option("--label", parsed.bench.label,
+                            "Machine label in the results file (no host name by default)")
+                ->type_name("TEXT");
+            sub->add_flag("--json", parsed.bench.json, "Print the results section as JSON");
         }
     }
     return app;
@@ -254,6 +299,12 @@ int run(std::span<const std::string> args, const EnvVars& env, std::ostream& out
     }
     if (chosen.front()->get_name() == "doctor") {
         return run_doctor(*config, parsed.doctor, out, err);
+    }
+    if (chosen.front()->get_name() == "selftest") {
+        return run_selftest(*config, parsed.selftest, out, err);
+    }
+    if (chosen.front()->get_name() == "bench") {
+        return run_bench(*config, parsed.bench, out, err);
     }
     for (const Command& command : commands()) {
         if (chosen.front()->get_name() == command.name && !command.built) {
