@@ -242,10 +242,25 @@ std::vector<float> attention_bounds(const Shape& s, const Pages& p, const Layer&
     return bound;
 }
 
-// Runs GPU and oracle attention for the tokens (seq[t], pos[t]) and compares them.
+// Prefill tiles over a flattened batch: runs of consecutive tokens of one sequence, cut at
+// kPrefillTile tokens.
+std::vector<ulie::gpu::PrefillTile> make_tiles(const std::vector<int32_t>& seq) {
+    std::vector<ulie::gpu::PrefillTile> tiles;
+    for (size_t t = 0; t < seq.size(); ++t) {
+        if (tiles.empty() || seq[t] != seq[static_cast<size_t>(tiles.back().first_token)] ||
+            tiles.back().n_tokens == ulie::gpu::kPrefillTile) {
+            tiles.push_back({.first_token = static_cast<int32_t>(t), .n_tokens = 0});
+        }
+        ++tiles.back().n_tokens;
+    }
+    return tiles;
+}
+
+// Runs GPU and oracle attention for the tokens (seq[t], pos[t]) and compares them; with
+// `prefill`, through paged_prefill_attention over make_tiles(seq).
 void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
                      const std::vector<int32_t>& seq, const std::vector<int32_t>& pos,
-                     std::mt19937& rng) {
+                     std::mt19937& rng, bool prefill = false) {
     const size_t n = seq.size();
     const size_t q_floats = n * s.n_heads * s.head_dim;
     const std::vector<float> q = random_floats(q_floats, rng);
@@ -286,10 +301,21 @@ void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
                                      .n_seqs = p.indptr.size() - 1,
                                      .indptr = static_cast<const int32_t*>(indptr_d.data()),
                                      .indices = static_cast<const int32_t*>(indices_d.data())};
-    ASSERT_TRUE(
-        ulie::gpu::paged_attention(*g.dev, ga, L.gpu, static_cast<unsigned*>(bad.data()), *g.stream)
-            .ok());
-    ASSERT_TRUE(g.stream->synchronize().ok());
+    if (prefill) {
+        const std::vector<ulie::gpu::PrefillTile> tiles = make_tiles(seq);
+        const Buffer tiles_d = raw_to_device(*g.dev, tiles);
+        ASSERT_TRUE(ulie::gpu::paged_prefill_attention(
+                        *g.dev, ga, L.gpu,
+                        static_cast<const ulie::gpu::PrefillTile*>(tiles_d.data()), tiles.size(),
+                        static_cast<unsigned*>(bad.data()), *g.stream)
+                        .ok());
+        ASSERT_TRUE(g.stream->synchronize().ok());
+    } else {
+        ASSERT_TRUE(ulie::gpu::paged_attention(*g.dev, ga, L.gpu,
+                                               static_cast<unsigned*>(bad.data()), *g.stream)
+                        .ok());
+        ASSERT_TRUE(g.stream->synchronize().ok());
+    }
     EXPECT_EQ(read_counter(*g.dev, bad), 0U) << name(s);
     auto got = ulie_test::download_checked(*g.dev, *out_d);
     ASSERT_TRUE(got.ok()) << name(s) << ": " << got.status().message();
@@ -489,4 +515,93 @@ TEST(GpuPagedAttention, RefusesBadShapes) {
     kv.head_dim = 32;
     EXPECT_EQ(ulie::gpu::paged_attention(*g.dev, a, kv, nullptr, *g.stream).code(),
               ulie::ErrorCode::kInvalidArgument);  // layer shape differs
+}
+
+// Prefill in its natural layout: every position of every sequence, sequence by sequence, so the
+// tiles are full runs of kPrefillTile tokens sharing their key reads.
+TEST(GpuPagedPrefill, PrefillMatchesOracleOverShuffledPages) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(2400);
+    for (const Shape& s : kShapes) {
+        const Pages p = make_pages({1, 9, 40, 129}, s.block_size, rng);
+        Layer L = fill_layer(g, s, p, rng);
+        check_attention(g, s, p, L, p.tok_seq, p.tok_pos, rng, /*prefill=*/true);
+    }
+}
+
+// Chunked prefill and mixed batches: a shuffled batch gives short and single-token tiles, and the
+// output still depends only on each token's own query and sequence.
+TEST(GpuPagedPrefill, ShuffledBatchMatchesOracle) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(2401);
+    for (const Shape& s : kShapes) {
+        const Pages p = make_pages({5, 33, 70}, s.block_size, rng);
+        Layer L = fill_layer(g, s, p, rng);
+        std::vector<size_t> order(p.tok_seq.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::shuffle(order.begin(), order.end(), rng);
+        std::vector<int32_t> seq;
+        std::vector<int32_t> pos;
+        for (const size_t i : order) {
+            seq.push_back(p.tok_seq[i]);
+            pos.push_back(p.tok_pos[i]);
+        }
+        check_attention(g, s, p, L, seq, pos, rng, /*prefill=*/true);
+    }
+}
+
+// A tile that runs into another sequence: the stray token gets zeros and is counted; a malformed
+// tile (past the batch) writes nothing.
+TEST(GpuPagedPrefill, StrayAndMalformedTiles) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(2402);
+    const Shape s{.n_heads = 2, .kv_heads = 1, .head_dim = 32, .block_size = 4};
+    const Pages p = make_pages({6, 6}, s.block_size, rng);
+    Layer L = fill_layer(g, s, p, rng);
+    const std::vector<int32_t> seq = {0, 0, 1, 1};
+    const std::vector<int32_t> pos = {4, 5, 0, 1};
+    const size_t per_token = s.n_heads * s.head_dim;
+    const size_t q_floats = seq.size() * per_token;
+    const PoisonedArray q_d = to_device(*g.dev, random_floats(q_floats, rng));
+    auto out_d = ulie_test::alloc_poisoned(*g.dev, q_floats);
+    ASSERT_TRUE(out_d.ok());
+    const Buffer pos_d = raw_to_device(*g.dev, pos);
+    const Buffer seq_d = raw_to_device(*g.dev, seq);
+    const Buffer indptr_d = raw_to_device(*g.dev, p.indptr);
+    const Buffer indices_d = raw_to_device(*g.dev, p.indices);
+    const Buffer bad = raw_to_device(*g.dev, std::vector<unsigned>{0});
+    // Tile 0 spans tokens 0-2 (token 2 is of sequence 1); tile 1 runs past the batch.
+    const std::vector<ulie::gpu::PrefillTile> tiles = {{.first_token = 0, .n_tokens = 3},
+                                                       {.first_token = 3, .n_tokens = 2}};
+    const Buffer tiles_d = raw_to_device(*g.dev, tiles);
+    const ulie::gpu::PagedAttentionArgs ga{
+        .n_tokens = seq.size(),
+        .n_heads = s.n_heads,
+        .n_kv_heads = s.kv_heads,
+        .head_dim = s.head_dim,
+        .scale = 0.25F,
+        .q = q_d.data(),
+        .out = out_d->data(),
+        .positions = static_cast<const int32_t*>(pos_d.data()),
+        .token_seq = static_cast<const int32_t*>(seq_d.data()),
+        .n_seqs = 2,
+        .indptr = static_cast<const int32_t*>(indptr_d.data()),
+        .indices = static_cast<const int32_t*>(indices_d.data())};
+    ASSERT_TRUE(ulie::gpu::paged_prefill_attention(
+                    *g.dev, ga, L.gpu, static_cast<const ulie::gpu::PrefillTile*>(tiles_d.data()),
+                    tiles.size(), static_cast<unsigned*>(bad.data()), *g.stream)
+                    .ok());
+    ASSERT_TRUE(g.stream->synchronize().ok());
+    EXPECT_EQ(read_counter(*g.dev, bad), 1U);
+    auto got = ulie_test::download_checked(*g.dev, *out_d);
+    ASSERT_TRUE(got.ok()) << got.status().message();
+    for (size_t i = 0; i < 2 * per_token; ++i) {
+        ASSERT_FALSE(std::isnan((*got)[i])) << "good token element " << i;
+    }
+    for (size_t i = 2 * per_token; i < 3 * per_token; ++i) {
+        ASSERT_EQ((*got)[i], 0.0F) << "stray token element " << i;
+    }
+    for (size_t i = 3 * per_token; i < 4 * per_token; ++i) {
+        ASSERT_TRUE(ulie_test::is_poison((*got)[i])) << "malformed tile element " << i;
+    }
 }

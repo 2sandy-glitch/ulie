@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// paged_attention.cu: the paged KV write and paged decode attention on the GPU (T23), FP32, one
-// source for CUDA and HIP (D31). The KV layout is the CPU one (D30, backends/cpu/paged_kv.h):
-// per layer [num_blocks][block_size][kv_heads][head_dim], token slot s = block * block_size +
-// offset. Checked against the CPU oracle with shuffled page tables by
-// tests/unit/backend_gpu/gpu_paged_attention_test.cpp. Warp-level work goes through gpu_compat.h.
+// paged_attention.cu: the paged KV write, paged decode attention (T23) and simple paged prefill
+// attention (T24) on the GPU, FP32, one source for CUDA and HIP (D31). The KV layout is the CPU
+// one (D30, backends/cpu/paged_kv.h): per layer [num_blocks][block_size][kv_heads][head_dim],
+// token slot s = block * block_size + offset. Checked against the CPU oracle with shuffled page
+// tables by tests/unit/backend_gpu/gpu_paged_attention_test.cpp. Warp-level work goes through
+// gpu_compat.h.
 
 #include <cstddef>
 #include <cstdint>
@@ -191,6 +192,116 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     }
 }
 
+constexpr int kPrefillBlock = 512;  // 16 warps of 32 or 8 of 64: at least kPrefillTile warps
+constexpr int kKeyChunk = 16;       // keys staged in shared memory at a time
+
+// Prefill: one block per (tile, query head). The tile's tokens (at most kPrefillTile, one
+// sequence) share every key read: the block stages kKeyChunk keys and values of the KV head in
+// shared memory, and warp w runs the online softmax of token w over them, skipping keys past its
+// position. One warp per token walks the keys in order, so each token's sums run in key order.
+// A token that is invalid, or not of the tile's sequence, gets zeros and is counted (head 0).
+__global__ void paged_prefill_kernel(PagedAttentionArgs a, PagedKvView kv, const PrefillTile* tiles,
+                                     unsigned* bad_tokens) {
+    __shared__ float q_s[kPrefillTile][kMaxPagedHeadDim];
+    __shared__ float k_s[kKeyChunk][kMaxPagedHeadDim];
+    __shared__ float v_s[kKeyChunk][kMaxPagedHeadDim];
+    __shared__ int ok_s[kPrefillTile];
+    __shared__ int visible_s;
+
+    const PrefillTile tile = tiles[blockIdx.x / a.n_heads];
+    const size_t h = blockIdx.x % a.n_heads;
+    const size_t d = a.head_dim;
+    const int lane = lane_id();
+    const int warp = static_cast<int>(threadIdx.x / ULIE_WARP);
+    const int n = tile.n_tokens < kPrefillTile ? tile.n_tokens : kPrefillTile;
+    if (tile.first_token < 0 || n <= 0 ||
+        static_cast<size_t>(tile.first_token) + static_cast<size_t>(n) > a.n_tokens) {
+        return;  // a malformed tile writes nothing (the same for every thread of the block)
+    }
+    const auto first = static_cast<size_t>(tile.first_token);
+
+    if (threadIdx.x == 0) {
+        int visible = 0;
+        const int32_t seq = a.token_seq[first];
+        for (int w = 0; w < n; ++w) {
+            const size_t t = first + static_cast<size_t>(w);
+            const bool ok = a.token_seq[t] == seq && token_ok(a, kv, t);
+            ok_s[w] = ok ? 1 : 0;
+            if (ok && a.positions[t] + 1 > visible) {
+                visible = a.positions[t] + 1;
+            }
+            if (!ok && h == 0 && bad_tokens != nullptr) {
+                atomicAdd(bad_tokens, 1U);
+            }
+        }
+        visible_s = visible;
+    }
+    for (size_t x = threadIdx.x; x < static_cast<size_t>(n) * d; x += blockDim.x) {
+        const size_t w = x / d;
+        q_s[w][x % d] = a.q[((first + w) * a.n_heads + h) * d + x % d];
+    }
+    __syncthreads();
+
+    const size_t row = kv.kv_heads * d;
+    const size_t kv_off = (h / (a.n_heads / a.n_kv_heads)) * d;
+    const bool mine = warp < n && ok_s[warp] != 0;
+    const int32_t pos = mine ? a.positions[first + static_cast<size_t>(warp)] : -1;
+    const int32_t* blocks = visible_s > 0 ? a.indices + a.indptr[a.token_seq[first]] : nullptr;
+
+    float m = -INFINITY;
+    float l = 0.0F;
+    float acc[kPerLane];
+#pragma unroll
+    for (int c = 0; c < kPerLane; ++c) {
+        acc[c] = 0.0F;
+    }
+    for (int c0 = 0; c0 < visible_s; c0 += kKeyChunk) {
+        const int chunk_n = visible_s - c0 < kKeyChunk ? visible_s - c0 : kKeyChunk;
+        for (size_t x = threadIdx.x; x < static_cast<size_t>(chunk_n) * d; x += blockDim.x) {
+            const size_t jj = x / d;
+            const size_t j = static_cast<size_t>(c0) + jj;
+            const auto b = static_cast<size_t>(blocks[j / kv.block_size]);
+            const size_t base = (b * kv.block_size + j % kv.block_size) * row + kv_off;
+            k_s[jj][x % d] = kv.k[base + x % d];
+            v_s[jj][x % d] = kv.v[base + x % d];
+        }
+        __syncthreads();
+        if (mine) {
+            for (int jj = 0; jj < chunk_n && c0 + jj <= pos; ++jj) {
+                float part = 0.0F;
+                for (size_t i = static_cast<size_t>(lane); i < d; i += ULIE_WARP) {
+                    part += q_s[warp][i] * k_s[jj][i];
+                }
+                const float sc = a.scale * warp_sum(part);
+                const float m_new = fmaxf(m, sc);
+                const float corr = expf(m - m_new);
+                const float p = expf(sc - m_new);
+                l = l * corr + p;
+#pragma unroll
+                for (int c = 0; c < kPerLane; ++c) {
+                    const size_t i = static_cast<size_t>(lane) + static_cast<size_t>(c) * ULIE_WARP;
+                    if (i < d) {
+                        acc[c] = acc[c] * corr + p * v_s[jj][i];
+                    }
+                }
+                m = m_new;
+            }
+        }
+        __syncthreads();
+    }
+    if (warp < n) {
+        float* out = a.out + ((first + static_cast<size_t>(warp)) * a.n_heads + h) * d;
+        const float inv = mine ? 1.0F / l : 0.0F;
+#pragma unroll
+        for (int c = 0; c < kPerLane; ++c) {
+            const size_t i = static_cast<size_t>(lane) + static_cast<size_t>(c) * ULIE_WARP;
+            if (i < d) {
+                out[i] = mine ? acc[c] * inv : 0.0F;
+            }
+        }
+    }
+}
+
 }  // namespace
 
 Status paged_kv_write(ops::Device& device, const PagedKvView& kv, const int64_t* slots, size_t n,
@@ -240,6 +351,41 @@ Status paged_attention(ops::Device& device, const PagedAttentionArgs& a, const P
     paged_attention_kernel<<<static_cast<unsigned>(blocks), kBlock, 0, native(stream)>>>(
         a, kv, bad_tokens);
     return to_status(cudaGetLastError(), device.id() + ": paged_attention launch");
+}
+
+Status paged_prefill_attention(ops::Device& device, const PagedAttentionArgs& a,
+                               const PagedKvView& kv, const PrefillTile* tiles, size_t n_tiles,
+                               unsigned* bad_tokens, ops::Stream& stream) {
+    if (n_tiles == 0 || a.n_tokens == 0) {
+        return {};
+    }
+    if (a.n_heads == 0 || a.n_kv_heads == 0 || a.head_dim == 0 || a.n_heads % a.n_kv_heads != 0) {
+        return Status::invalid_argument(
+            device.id() +
+            ": paged_prefill_attention: heads must be > 0 and a multiple of kv heads");
+    }
+    if (a.head_dim > kMaxPagedHeadDim) {
+        return Status::invalid_argument(device.id() + ": paged_prefill_attention: head_dim " +
+                                        std::to_string(a.head_dim) + " over " +
+                                        std::to_string(kMaxPagedHeadDim));
+    }
+    if (kv.kv_heads != a.n_kv_heads || kv.head_dim != a.head_dim || kv.block_size == 0) {
+        return Status::invalid_argument(device.id() +
+                                        ": paged_prefill_attention: KV layer shape does not match");
+    }
+    if (a.q == nullptr || a.out == nullptr || a.positions == nullptr || a.token_seq == nullptr ||
+        a.indptr == nullptr || a.indices == nullptr || kv.k == nullptr || kv.v == nullptr ||
+        tiles == nullptr) {
+        return Status::invalid_argument(device.id() + ": paged_prefill_attention: null buffer");
+    }
+    const size_t blocks = n_tiles * a.n_heads;
+    if (blocks > 0x7FFFFFFFU) {
+        return Status::invalid_argument(device.id() + ": paged_prefill_attention: too many tiles");
+    }
+    ULIE_RETURN_IF_ERROR(begin(device, "paged_prefill_attention"));
+    paged_prefill_kernel<<<static_cast<unsigned>(blocks), kPrefillBlock, 0, native(stream)>>>(
+        a, kv, tiles, bad_tokens);
+    return to_status(cudaGetLastError(), device.id() + ": paged_prefill_attention launch");
 }
 
 }  // namespace ulie::gpu

@@ -138,6 +138,31 @@ One pass to check finiteness, one copy of the logits for the bias, a candidate l
 size, and a full sort only when `top_p` < 1. Correctness first; the GPU sampler (T24) and a
 sort-free top-p are later work. Not measured yet.
 
+## GPU sampler (T24)
+
+`gpu::sample` in `src/backends/cuda/kernels/sampler.cu`, one block of 512 threads per row, CUDA and
+HIP from one source. It runs the chain of `Sampler::sample` step for step: finite check, mask and
+logit bias, then greedy arg-max (ties to the lowest id) or temperature, top-k, top-p, min-p and the
+inverse-CDF draw. The uniform number comes from the host (`uniform_double(key)` in `SampleRow.u`),
+so the random stream is the CPU's own Philox stream (D29).
+
+| Step | How the GPU does it | Same as the CPU because |
+|---|---|---|
+| top-k | radix select over order-preserving 32-bit keys of the logits (4 passes of 8 bits); ties at the k-th key kept from the lowest id | the rank order is the CPU's (higher logit, then lower id) |
+| top-p | binary search over the keys for the cut with mass(>= key) >= target, sums in a fixed order; ties at the cut kept from the lowest id while the mass before them is under the target | the kept set is the CPU's rank-order prefix |
+| min-p | logit >= max + log(min_p) in double | the same comparison |
+| draw | per-thread id chunks in ascending order, chunk totals scanned in thread order, the crossing found inside its chunk | the CPU walks the survivors from the lowest id |
+
+Sums of exp() are in double, but in another order than the CPU's, so a draw could differ only when
+u * total lands within rounding of a boundary; no row in the test grid does. Errors end the row
+with a code: `kSampleNonFinite` (NaN or infinite logit), `kSampleNoneAllowed` (empty mask).
+Penalties are not on the GPU yet (they are v0.2 on the CPU too).
+
+Tests (`tests/unit/backend_gpu/gpu_sampler_test.cpp`, RTX A4000): the GPU picks the CPU's token
+for every row of 10 settings mixes x 3 logit shapes (normal, heavily tied, one peak) x up to 16
+seeds, over vocab 1, 7, 1000, 32000 and 151936; masks and logit bias; bad rows. Two planted bugs
+(one extra tie kept in top-k, ties not trimmed in top-p) fail the grid.
+
 ## Decisions
 
 D29, [ADR-0004](../../adr/0004-kernel-strategy-split-hybrid.md).
