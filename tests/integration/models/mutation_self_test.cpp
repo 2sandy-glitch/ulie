@@ -81,8 +81,8 @@ void rope_interleaved(float* x, size_t n_tokens, size_t n_heads, size_t head_dim
             for (size_t i = 0; i < head_dim / 2; ++i) {
                 const double angle =
                     static_cast<double>(positions[t]) * static_cast<double>(inv_freq[i]);
-                const double a = v[2 * i];
-                const double b = v[(2 * i) + 1];
+                const auto a = static_cast<double>(v[2 * i]);
+                const auto b = static_cast<double>(v[(2 * i) + 1]);
                 v[2 * i] = static_cast<float>((a * std::cos(angle)) - (b * std::sin(angle)));
                 v[(2 * i) + 1] = static_cast<float>((a * std::sin(angle)) + (b * std::cos(angle)));
             }
