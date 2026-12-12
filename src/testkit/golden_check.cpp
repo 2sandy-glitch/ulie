@@ -83,7 +83,13 @@ Result<GoldenSet> load_golden(const fs::path& dir) {
         set.near_tie = m.at("settings").value("near_tie_gap", 1e-3);
         const json tol = read_json(dir.parent_path() / "tolerances.json");
         if (tol.is_object() && tol.contains("gpu")) {
-            set.near_tie = tol.at("gpu").at("near_tie_gap_abs").get<double>();
+            const json& gpu = tol.at("gpu");
+            set.near_tie = gpu.at("near_tie_gap_abs").get<double>();
+            if (gpu.contains("fp32") && gpu.at("fp32").contains("logits")) {
+                const json& logits = gpu.at("fp32").at("logits");
+                set.gpu_logits = LogitLimit{.rtol = logits.at("rtol").get<double>(),
+                                            .atol = logits.at("atol").get<double>()};
+            }
         }
         for (const json& p : m.at("prompts")) {
             GoldenPrompt g;
@@ -160,6 +166,8 @@ void run_golden(const GoldenSet& set, std::size_t max_prompts, std::size_t vocab
         std::size_t near_ties = 0;
         std::size_t compared = 0;
         double logit_error = 0.0;
+        double golden_max = 0.0;     // largest |golden| top-k logit of the compared steps
+        std::size_t worst_step = 0;  // the step of logit_error
         for (std::size_t s = 0; s < p.want.size(); ++s) {
             const std::vector<int32_t> step(ids.begin() + static_cast<std::ptrdiff_t>(done),
                                             ids.end());
@@ -184,8 +192,12 @@ void run_golden(const GoldenSet& set, std::size_t max_prompts, std::size_t vocab
                 const auto tok = static_cast<std::size_t>(p.topk_ids[(s * p.k) + j]);
                 if (tok < logits.size()) {
                     const float want = p.topk_values[(s * p.k) + j];
-                    logit_error =
-                        std::max(logit_error, static_cast<double>(std::fabs(logits[tok] - want)));
+                    const auto err = static_cast<double>(std::fabs(logits[tok] - want));
+                    if (err > logit_error) {
+                        logit_error = err;
+                        worst_step = s;
+                    }
+                    golden_max = std::max(golden_max, static_cast<double>(std::fabs(want)));
                 }
             }
             const auto top = static_cast<int32_t>(std::max_element(logits.begin(), logits.end()) -
@@ -205,12 +217,27 @@ void run_golden(const GoldenSet& set, std::size_t max_prompts, std::size_t vocab
             }
             ids.push_back(top);
         }
+        std::string logit_note;
         if (p.k > 0 && compared > 0) {
             check.max_error = logit_error;
+            if (allow_near_ties && set.gpu_logits.has_value()) {
+                const double limit = set.gpu_logits->atol + (set.gpu_logits->rtol * golden_max);
+                const double ratio = logit_error / limit;
+                std::ostringstream note;
+                note << "top-k logit error " << logit_error << " at step " << worst_step << " = "
+                     << ratio << " x the GPU FP32 limit " << limit;
+                logit_note = note.str();
+                if (ratio > 1.0 && check.status == "pass") {
+                    fail(logit_note + " (tolerances.json gpu.fp32.logits)");
+                }
+            }
         }
         if (check.status == "pass") {
             check.detail = std::to_string(compared) + "/" + std::to_string(p.want.size()) +
                            " ids compared, " + std::to_string(near_ties) + " near-tie(s)";
+            if (!logit_note.empty()) {
+                check.detail += "; " + logit_note;
+            }
         }
         checks.push_back(std::move(check));
     }

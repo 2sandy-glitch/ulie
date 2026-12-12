@@ -257,10 +257,17 @@ TEST(GpuSampler, BadRowsGiveCodes) {
     std::mt19937 rng(2401);
     SamplingParams plain;
     std::vector<float> good = make_logits(vocab, Shape::kNormal, rng);
+    ASSERT_EQ(good.size(), vocab);
+    // Written through checked data pointers: GCC 13 at -O3 cannot see that the copies are
+    // non-empty and warns -Wnull-dereference on operator[] (#46).
     std::vector<float> nan_row = good;
-    nan_row[123] = std::numeric_limits<float>::quiet_NaN();
+    float* nan_data = nan_row.data();
+    ASSERT_NE(nan_data, nullptr);
+    nan_data[123] = std::numeric_limits<float>::quiet_NaN();
     std::vector<float> inf_row = good;
-    inf_row[5] = std::numeric_limits<float>::infinity();
+    float* inf_data = inf_row.data();
+    ASSERT_NE(inf_data, nullptr);
+    inf_data[5] = std::numeric_limits<float>::infinity();
     const std::vector<std::vector<float>> all = {good, nan_row, inf_row, good};
     std::vector<float> logits;
     for (const auto& r : all) {

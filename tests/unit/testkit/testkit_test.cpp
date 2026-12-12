@@ -303,6 +303,58 @@ TEST(GoldenCheck, ReportsTheLogitErrorAtTheGoldenTopKIds) {
     EXPECT_FLOAT_EQ(static_cast<float>(*checks[0].max_error), 0.25F);
 }
 
+// The prompt of ReportsTheLogitErrorAtTheGoldenTopKIds (step 1 off by 0.25 at a golden top-k
+// id, max |golden| 1.0) with a GPU logit limit of atol + rtol * 1.0 in tolerances.json.
+std::vector<Check> run_with_gpu_limit(double rtol, double atol, bool gpu_rules) {
+    TempDir dir;
+    fs::create_directories(dir.path() / "m");
+    std::ofstream(dir.path() / "tolerances.json")
+        << R"({"gpu": {"near_tie_gap_abs": 0.001, "fp32": {"logits": {"rtol": )" << rtol
+        << R"(, "atol": )" << atol << "}}}}";
+    write_topk(dir.path() / "m" / "p.safetensors", {4, 1, 5, 2}, {1.0F, 0.5F, 1.0F, 0.25F}, 2, 2);
+    std::ofstream(dir.path() / "m" / "manifest.json") << R"({"model": "m", "repo": "org/name",
+        "revision": "abc", "settings": {"near_tie_gap": 0.001},
+        "prompts": [{"id": "p", "file": "p.safetensors", "input_ids": [1, 2],
+                     "generated_ids": [4, 5], "top2_gaps": [0.5, 0.75]}]})";
+    auto set = ulie::testkit::load_golden(dir.path() / "m");
+    EXPECT_TRUE(set.ok()) << set.status().to_string();
+    if (!set.ok()) {
+        return {};
+    }
+    EXPECT_TRUE(set->gpu_logits.has_value());
+    std::size_t step = 0;
+    std::vector<Check> checks;
+    ulie::testkit::run_golden(
+        *set, 8, 10, 4, [&] { return ulie::Status{}; },
+        [&](const ulie::models::cpu::PagedBatch& /*batch*/, std::span<float> logits) {
+            std::fill(logits.begin(), logits.end(), 0.0F);
+            logits[step == 0 ? 4 : 5] = 1.0F;
+            logits[step == 0 ? 1 : 2] = step == 0 ? 0.5F : 0.0F;
+            ++step;
+            return ulie::Status{};
+        },
+        "test", gpu_rules, checks);
+    return checks;
+}
+
+TEST(GoldenCheck, GpuLogitsOverTheLimitFailOnlyUnderTheGpuRule) {
+    // Limit 0.01 + 0.1 * 1.0 = 0.11 < 0.25: the GPU check fails, naming the step and ratio.
+    const auto gpu = run_with_gpu_limit(0.1, 0.01, true);
+    ASSERT_EQ(gpu.size(), 1U);
+    EXPECT_EQ(gpu[0].status, "fail");
+    EXPECT_NE(gpu[0].detail.find("at step 1"), std::string::npos) << gpu[0].detail;
+    EXPECT_NE(gpu[0].detail.find("x the GPU FP32 limit"), std::string::npos) << gpu[0].detail;
+    // The CPU rule stays ids-only.
+    const auto cpu = run_with_gpu_limit(0.1, 0.01, false);
+    ASSERT_EQ(cpu.size(), 1U);
+    EXPECT_EQ(cpu[0].status, "pass") << cpu[0].detail;
+    // Limit 0.01 + 0.3 * 1.0 = 0.31 >= 0.25: passes, and the ratio is in the detail.
+    const auto within = run_with_gpu_limit(0.3, 0.01, true);
+    ASSERT_EQ(within.size(), 1U);
+    EXPECT_EQ(within[0].status, "pass") << within[0].detail;
+    EXPECT_NE(within[0].detail.find("x the GPU FP32 limit"), std::string::npos) << within[0].detail;
+}
+
 TEST(GoldenCheck, AMissingOrMalformedTopKFileIsAnError) {
     TempDir dir;
     fs::create_directories(dir.path() / "m");

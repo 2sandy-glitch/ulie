@@ -8,10 +8,11 @@
 // engine with the GPU runner (all prompts at once, chunked prefill, continuous batching), which is
 // what `ulie serve --device cuda:N` runs. ULIE_GOLDEN_EXTRA=<folder> adds one more model: a
 // folder that tools/golden/make_goldens.py wrote (manifest.json and the prompt files), for one-time
-// checks of models that are not locked goldens; unset, that case skips. Logit errors against the
-// golden top-k values are printed next to the CPU FP32 limit for information; the GPU activation
-// tolerance is Santhosh's to set (D27), so it is not a gate here. Skips without a GPU or without
-// the weights.
+// checks of models that are not locked goldens; unset, that case skips. On the model-alone path
+// the logits at the golden top-k ids must also be within tolerances.json "gpu" "fp32" "logits"
+// (decision #44): per prompt, max |GPU - golden| <= atol + rtol * max |golden| over the compared
+// steps; the worst ratio to that limit is printed per model. Skips without a GPU or without the
+// weights.
 //
 // T27 (GpuFallbackGolden): the same two checks with each fast kernel switched off in turn (the
 // vendor GEMM by force-impl, the decode attention kernel by GpuKernelOptions), and the choice
@@ -178,9 +179,9 @@ protected:
         const json tolerances = read_json(kGoldenDir / "tolerances.json");
         ASSERT_TRUE(tolerances.is_object()) << "missing " << kGoldenDir / "tolerances.json";
         near_tie_ = tolerances.at("gpu").at("near_tie_gap_abs").get<double>();
-        const json& cpu = tolerances.at("cpu_fp32").at("logits");
-        cpu_rtol_ = cpu.at("rtol").get<double>();
-        cpu_atol_ = cpu.at("atol").get<double>();
+        const json& gpu_logits = tolerances.at("gpu").at("fp32").at("logits");
+        logits_rtol_ = gpu_logits.at("rtol").get<double>();
+        logits_atol_ = gpu_logits.at("atol").get<double>();
 
         const std::string repo = manifest.at("repo").get<std::string>();
         const std::string revision = manifest.at("revision").get<std::string>();
@@ -258,8 +259,8 @@ protected:
     std::unique_ptr<GpuLlamaModel> model_;
     std::vector<Prompt> prompts_;
     double near_tie_ = 0.0;
-    double cpu_rtol_ = 0.0;
-    double cpu_atol_ = 0.0;
+    double logits_rtol_ = 0.0;  // tolerances.json "gpu" "fp32" "logits"
+    double logits_atol_ = 0.0;
 };
 
 void GoldenRun::check_alone() {
@@ -269,6 +270,9 @@ void GoldenRun::check_alone() {
     double worst_abs = 0.0;
     for (const Prompt& p : prompts_) {
         SCOPED_TRACE(p.id);
+        double err_max = 0.0;     // max |GPU - golden| at the golden top-k ids, compared steps
+        double golden_max = 0.0;  // max |golden| top-k logit, compared steps
+        std::size_t err_step = 0;
         const std::size_t total = p.input.size() + p.want.size();
         std::vector<int32_t> blocks((total + kLimits.block_size - 1) / kLimits.block_size);
         for (std::size_t b = 0; b < blocks.size(); ++b) {
@@ -296,19 +300,17 @@ void GoldenRun::check_alone() {
             ASSERT_TRUE(model_->forward_paged(batch, logits).ok());
             done = ids.size();
             const std::size_t s = got.size();
-            // Error at the golden top-k ids, against the CPU FP32 limit (information only).
-            float golden_max = 0.0F;
-            float err = 0.0F;
+            // Error at the golden top-k ids (judged against the GPU FP32 limit below).
             for (std::size_t j = 0; j < p.k; ++j) {
                 const float want = p.topk_values[(s * p.k) + j];
                 const auto tok = static_cast<std::size_t>(p.topk_ids[(s * p.k) + j]);
-                golden_max = std::max(golden_max, std::fabs(want));
-                err = std::max(err, std::fabs(logits[tok] - want));
+                golden_max = std::max(golden_max, static_cast<double>(std::fabs(want)));
+                const auto err = static_cast<double>(std::fabs(logits[tok] - want));
+                if (err > err_max) {
+                    err_max = err;
+                    err_step = s;
+                }
             }
-            worst_abs = std::max(worst_abs, static_cast<double>(err));
-            worst_ratio = std::max(worst_ratio,
-                                   static_cast<double>(err) /
-                                       (cpu_atol_ + (cpu_rtol_ * static_cast<double>(golden_max))));
             const auto top = static_cast<int32_t>(std::max_element(logits.begin(), logits.end()) -
                                                   logits.begin());
             got.push_back(top);
@@ -318,10 +320,18 @@ void GoldenRun::check_alone() {
             }
         }
         compare_ids(p, got, near_tie_, near_ties);
+        const double limit = logits_atol_ + (logits_rtol_ * golden_max);
+        const double ratio = err_max / limit;
+        EXPECT_LE(ratio, 1.0) << "model " << name_ << ", prompt " << p.id << ", step " << err_step
+                              << ": top-k logit error " << err_max << " is " << ratio
+                              << " x the GPU FP32 limit " << limit
+                              << " (tolerances.json gpu.fp32.logits)";
+        worst_abs = std::max(worst_abs, err_max);
+        worst_ratio = std::max(worst_ratio, ratio);
     }
     std::cout << "[gpu golden] " << name_ << " alone: " << prompts_.size() << " prompts, "
-              << near_ties << " near-tie(s); top-k logit error max " << worst_abs << " = "
-              << worst_ratio << " x the CPU FP32 limit (information only)\n";
+              << near_ties << " near-tie(s); top-k logit error max " << worst_abs
+              << ", worst prompt " << worst_ratio << " x the GPU FP32 limit\n";
 }
 
 void GoldenRun::check_engine() {
