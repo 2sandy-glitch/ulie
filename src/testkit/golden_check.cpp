@@ -33,9 +33,22 @@ json read_json(const fs::path& path) {
     return json::parse(text.str(), nullptr, /*allow_exceptions=*/false);
 }
 
+// The value of environment variable `name`, or "" when unset. MSVC deprecates getenv (C4996,
+// an error under /WX), so it reads a copy with _dupenv_s there.
 std::string env(const char* name) {
+#if defined(_MSC_VER)
+    char* v = nullptr;
+    size_t len = 0;
+    if (_dupenv_s(&v, &len, name) != 0 || v == nullptr) {
+        return {};
+    }
+    std::string out(v);
+    std::free(v);  // NOLINT(cppcoreguidelines-no-malloc): _dupenv_s allocates with malloc
+    return out;
+#else
     const char* v = std::getenv(name);  // NOLINT(concurrency-mt-unsafe): read at start-up
     return v != nullptr ? std::string(v) : std::string();
+#endif
 }
 
 // Fills p.topk_ids, p.topk_values and p.k from the prompt's golden file.
