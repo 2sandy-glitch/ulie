@@ -1,6 +1,6 @@
 # tests/golden/
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** locked (#4, #44) · **Last updated:** 2026-12-12 · **Applies to:** v0.1.0 (December 2026)
 
 Model output compared with locked Hugging Face reference files.
 
@@ -17,3 +17,14 @@ and a CI check (T05) fail any edit here without the owner's approval.
 
 Gates: CPU FP32 greedy output exactly equals HF, per-layer diffs within the tolerance table;
 GPU greedy matches 100% except recorded near-ties. Strategy: [testing.md](../../docs/developer-guide/testing.md) · Layout: [repository-layout.md](../../docs/developer-guide/repository-layout.md)
+
+## Locked sets (2026-12-12)
+
+| Folder | Model (pinned revision in its manifest.json) |
+|---|---|
+| `qwen3-0.6b/` | Qwen/Qwen3-0.6B |
+| `tiny-qwen3/`, `tiny-qwen2.5/`, `tiny-llama3.2/` | tiny random-weight test models |
+
+`tolerances.json` holds the rules: CPU FP32 ids exact, logits and layer outputs within
+`1e-6 + 1e-5 x max|golden|`; GPU FP32 ids exact except recorded near-ties, logits within the same
+limit. Every file's SHA-256 is in its folder's `manifest.json` (`make goldens-check`).

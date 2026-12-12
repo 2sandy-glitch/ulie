@@ -164,7 +164,8 @@ constexpr std::array<float, 8> kFitLogits = {1.0F, 0.5F, 0.0F, -0.5F, 2.0F, -1.0
 TEST(SamplerChiSquare, PlainTemperature) {
     const std::vector<bool> all(kFitLogits.size(), true);
     for (const float t : {0.5F, 1.0F, 1.7F}) {
-        const double p = fit_p(kFitLogits, sampled(t), softmax(kFitLogits, t, all));
+        const double p =
+            fit_p(kFitLogits, sampled(t), softmax(kFitLogits, static_cast<double>(t), all));
         EXPECT_GT(p, 0.01) << "temperature " << t;
     }
 }
