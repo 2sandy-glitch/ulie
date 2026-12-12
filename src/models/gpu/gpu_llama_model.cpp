@@ -21,6 +21,8 @@
 #include "models/cpu/llama_cpu_model.h"
 #include "ops/device.h"
 #include "ops/gemm_args.h"
+#include "ops/ops_registry.h"
+#include "ulie/dtype.h"
 #include "ulie/status.h"
 
 namespace ulie::models::gpu {
@@ -34,6 +36,11 @@ std::size_t align_up(std::size_t n) {
 }
 
 constexpr std::size_t kCounters = 3;  // bad ids, bad slots, bad tokens
+
+// The ops the forward runs through the registry (attention is not a registry op yet).
+constexpr ops::OpKind kGpuOps[] = {ops::OpKind::kEmbedding, ops::OpKind::kRmsNorm,
+                                   ops::OpKind::kRope,      ops::OpKind::kSiluMul,
+                                   ops::OpKind::kAdd,       ops::OpKind::kGemm};
 
 }  // namespace
 
@@ -51,7 +58,8 @@ GpuLlamaModel::~GpuLlamaModel() {
 Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpuModel& host,
                                                              ops::Device& device,
                                                              const GpuModelLimits& limits,
-                                                             Logger* logger) {
+                                                             Logger* logger,
+                                                             const GpuKernelOptions& kernels) {
     if (limits.max_tokens == 0 || limits.max_seqs == 0 || limits.max_blocks_per_seq == 0 ||
         limits.num_blocks == 0 || limits.block_size == 0) {
         return Status::invalid_argument("gpu model: every limit must be at least 1");
@@ -68,22 +76,45 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
     ULIE_RETURN_IF_ERROR(m->upload_weights(host));
     ULIE_RETURN_IF_ERROR(m->allocate_step_buffers());
 
-    // The vendor BLAS when it loaded (a 1x1x1 product tells), else the generic kernel.
-    ops::GemmArgs probe{.m = 1,
-                        .n = 1,
-                        .k = 1,
-                        .a = m->hidden_,
-                        .lda = 1,
-                        .b = m->hidden_,
-                        .ldb = 1,
-                        .c = m->proj_,
-                        .ldc = 1};
-    const Status vendor = ulie::gpu::gemm_vendor(device, probe, *m->stream_);
-    if (vendor.ok()) {
-        m->vendor_gemm_ = true;
-    } else if (vendor.code() != ErrorCode::kUnsupported) {
-        return vendor;
+    // One kernel per op from the registry's fallback chain (vendor BLAS, then generic), with
+    // force-impl applied; each choice is logged by the walk.
+    ops::OpsRegistry registry;
+    ulie::gpu::register_gpu_ops(registry);
+    const ops::SelectOptions select{.forced_impls = kernels.forced_impls, .logger = logger};
+    std::string_view gemm = "generic";
+    for (const ops::OpKind op : kGpuOps) {
+        ULIE_ASSIGN_OR_RETURN(const ops::Selection chosen,
+                              registry.select(op, DType::kF32, device, select));
+        if (op == ops::OpKind::kGemm) {
+            gemm = chosen.impl;
+        }
     }
+    if (gemm != "generic") {
+        // The vendor entry exists only when the library loaded; a 1x1x1 product checks that it
+        // also runs on this device.
+        ops::GemmArgs probe{.m = 1,
+                            .n = 1,
+                            .k = 1,
+                            .a = m->hidden_,
+                            .lda = 1,
+                            .b = m->hidden_,
+                            .ldb = 1,
+                            .c = m->proj_,
+                            .ldc = 1};
+        const Status vendor = ulie::gpu::gemm_vendor(device, probe, *m->stream_);
+        if (vendor.ok()) {
+            m->vendor_gemm_ = true;
+            m->vendor_gemm_name_ = std::string(gemm);
+        } else if (vendor.code() != ErrorCode::kUnsupported) {
+            return vendor;
+        } else if (logger != nullptr) {
+            logger->warn("models", "vendor GEMM failed its probe; using the generic GPU GEMM",
+                         {{"device", device.id()},
+                          {"variant", std::string(gemm)},
+                          {"reason", std::string(vendor.message())}});
+        }
+    }
+    m->decode_kernel_ = kernels.decode_kernel;
     ULIE_RETURN_IF_ERROR(m->stream_->synchronize());
     if (logger != nullptr) {
         const std::chrono::duration<double, std::milli> ms =
@@ -95,9 +126,11 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
                       {"kv_bytes", static_cast<int64_t>(m->kv_bytes_)},
                       {"max_tokens", static_cast<int64_t>(limits.max_tokens)},
                       {"upload_ms", ms.count()}});
-        if (!m->vendor_gemm_) {
-            logger->warn("models", "vendor BLAS not loaded; using the generic GPU GEMM (slow)");
-        }
+        logger->info("models", "attention selected",
+                     {{"device", device.id()},
+                      {"decode", m->decode_kernel_ ? "decode" : "tiled"},
+                      {"prefill", "tiled"},
+                      {"wanted", m->decode_kernel_ ? "auto" : "tiled"}});
     }
     return m;
 }
@@ -349,8 +382,8 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_
     ULIE_RETURN_IF_ERROR(
         ulie::gpu::rope(d, k_, n, s.kv_heads, s.head_dim, positions, inv_freq_, st));
 
-    // KV write, then causal paged attention: the decode kernel when every tile is one token,
-    // else the prefill kernel over the tiles.
+    // KV write, then causal paged attention: the decode kernel when every tile is one token
+    // (unless switched off, T27), else the prefill kernel over the tiles.
     ULIE_RETURN_IF_ERROR(ulie::gpu::paged_kv_write(
         d, kv_[layer], device_input<int64_t>(layout_.slots), n, k_, v_, counters + 1, st));
     const ulie::gpu::PagedAttentionArgs args{
@@ -366,7 +399,7 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_
         .n_seqs = n_seqs,
         .indptr = device_input<const int32_t>(layout_.indptr),
         .indices = device_input<const int32_t>(layout_.indices)};
-    if (n_tiles == n) {
+    if (decode_kernel_ && n_tiles == n) {
         ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention(d, args, kv_[layer], counters + 2, st));
     } else {
         ULIE_RETURN_IF_ERROR(ulie::gpu::paged_prefill_attention(
