@@ -72,6 +72,7 @@ const std::map<std::string, std::array<std::string, 3>>& sample_values() {
         {"dtype", {"f32", "f16", "bf16"}},
         {"cpu-simd", {"scalar", "avx2", "neon"}},
         {"force-impl", {"gemm:blocked", "rms_norm:scalar", "gemm:blas,add:scalar"}},
+        {"device", {"cpu", "cuda:0", "hip:1"}},
         {"max-num-seqs", {"1", "2", "3"}},
         {"max-num-batched-tokens", {"100", "200", "300"}},
         {"kv-cache-mib", {"64", "512", "4096"}},
@@ -394,6 +395,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
         "max-messages = 100\n"
         "drain-timeout-s = 10\n"
         "kv-cache-mib = 512\n"
+        "device = \"cuda:1\"\n"
         "chunked-prefill = \"off\"\n"
         "prefix-caching = \"off\"\n"
         "\n");
@@ -420,6 +422,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_EQ(config.max_messages, 100);
     EXPECT_EQ(config.drain_timeout_s, 10);
     EXPECT_EQ(config.kv_cache_mib, 512);
+    EXPECT_EQ(config.device, "cuda:1");
     EXPECT_FALSE(config.chunked_prefill);
     EXPECT_FALSE(config.prefix_caching);
     // Every key except the env-only secret can come from the file.

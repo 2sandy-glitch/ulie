@@ -25,6 +25,11 @@ public:
     static Result<std::unique_ptr<BatchEngine>> create(const engine::EngineConfig& config,
                                                        const models::cpu::LlamaCpuModel& model,
                                                        Logger* log);
+
+    // The same with any model runner (the GPU runner, T25); errors as engine::Engine::create.
+    static Result<std::unique_ptr<BatchEngine>> create(
+        const engine::EngineConfig& config, const models::ModelConfig& model_config,
+        const engine::Engine::RunnerFactory& make_runner, Logger* log);
     BatchEngine(const BatchEngine&) = delete;
     BatchEngine& operator=(const BatchEngine&) = delete;
     BatchEngine(BatchEngine&&) = delete;

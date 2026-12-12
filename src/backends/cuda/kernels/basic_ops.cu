@@ -142,6 +142,16 @@ Status rms_norm(ops::Device& device, const float* x, const float* w, float* y, s
     return launched(device, "rms_norm");
 }
 
+Status copy_device(ops::Device& device, void* dst, const void* src, size_t bytes,
+                   ops::Stream& stream) {
+    ULIE_RETURN_IF_ERROR(begin(device, "copy_device"));
+    if (bytes == 0) {
+        return {};
+    }
+    return to_status(cudaMemcpyAsync(dst, src, bytes, cudaMemcpyDeviceToDevice, native(stream)),
+                     device.id() + ": cudaMemcpyAsync");
+}
+
 Status add(ops::Device& device, const float* a, const float* b, float* out, size_t n,
            ops::Stream& stream) {
     ULIE_RETURN_IF_ERROR(begin(device, "add"));

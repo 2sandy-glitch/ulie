@@ -181,10 +181,11 @@ if(ULIE_BACKEND_CUDA)
   ulie_add_gtest(ulie_backend_gpu_tests
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
-            unit/backend_gpu/gpu_kernels_test.cpp
+            unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
+            unit/backend_gpu/gpu_sampler_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
             unit/backend_gpu/gpu_compat_test.cu
-    LINK ulie::backend_cuda ulie::backend_cpu nlohmann_json::nlohmann_json
+    LINK ulie::backend_cuda ulie::backend_cpu ulie::sampler nlohmann_json::nlohmann_json
     LABELS unit)
 elseif(ULIE_BACKEND_HIP)
   set_source_files_properties(unit/backend_gpu/gpu_errors_test.cu unit/backend_gpu/gpu_compat_test.cu
@@ -192,14 +193,34 @@ elseif(ULIE_BACKEND_HIP)
   ulie_add_gtest(ulie_backend_gpu_tests
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
-            unit/backend_gpu/gpu_kernels_test.cpp
+            unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
+            unit/backend_gpu/gpu_sampler_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
             unit/backend_gpu/gpu_compat_test.cu
-    LINK ulie::backend_hip ulie::backend_cpu nlohmann_json::nlohmann_json
+    LINK ulie::backend_hip ulie::backend_cpu ulie::sampler nlohmann_json::nlohmann_json
     LABELS unit)
 endif()
 if(TARGET ulie_backend_gpu_tests)
   target_include_directories(ulie_backend_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
+endif()
+
+# The T25 done-check: the FP32 GPU forward gives the Hugging Face greedy ids of every golden
+# prompt except at recorded near-ties, alone and through the engine with the GPU runner. Skips
+# without a GPU or the weights.
+if(TARGET ulie_engine_gpu)
+  # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
+  ulie_add_gtest(ulie_models_gpu_tests
+    SOURCES unit/models_gpu/gpu_llama_model_test.cpp
+    LINK ulie::models_gpu
+    LABELS unit)
+  target_include_directories(ulie_models_gpu_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
+  ulie_add_gtest(ulie_gpu_golden_tests
+    SOURCES integration/models/gpu_golden_forward_test.cpp
+    LINK ulie::engine_gpu ulie::models_gpu nlohmann_json::nlohmann_json
+    LABELS golden integration)
+  target_compile_definitions(ulie_gpu_golden_tests PRIVATE
+    ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 endif()
 
 # Paged KV bookkeeping (T12): block pool, block tables with copy-on-write, versioned block hash
@@ -269,9 +290,21 @@ target_include_directories(ulie_observability_tests PRIVATE
 
 # ulie doctor through run_cli (T19): the --json output parses and holds the documented sections.
 ulie_add_gtest(ulie_app_tests
-  SOURCES unit/app/doctor_test.cpp
-  LINK ulie_cli nlohmann_json::nlohmann_json
+  SOURCES unit/app/doctor_test.cpp unit/app/selftest_test.cpp unit/app/bench_test.cpp
+  LINK ulie_cli ulie::testkit nlohmann_json::nlohmann_json
   LABELS unit)
+target_compile_definitions(ulie_app_tests PRIVATE
+  ULIE_RESULTS_SCHEMA="${PROJECT_SOURCE_DIR}/src/testkit/results.schema.json"
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
+# The test kit's parts (T28): results file and schema, CPU kernel grid with planted bugs, the
+# golden rules with a scripted model; the bench roofline arithmetic (T29).
+ulie_add_gtest(ulie_testkit_tests
+  SOURCES unit/testkit/testkit_test.cpp unit/testkit/roofline_test.cpp
+  LINK ulie::testkit nlohmann_json::nlohmann_json
+  LABELS unit)
+target_compile_definitions(ulie_testkit_tests PRIVATE
+  ULIE_RESULTS_SCHEMA="${PROJECT_SOURCE_DIR}/src/testkit/results.schema.json")
 
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
@@ -314,10 +347,10 @@ ulie_smoke_test(print_config_precedence EXIT 0 JSON
   OUTPUT "\"host\": {[^}]*\"0\\.0\\.0\\.0\",[^}]*\"file\".*\"port\": {[^}]*9002,[^}]*\"flag\".*\"max-num-seqs\": {[^}]*5,[^}]*\"env\""
   ENV ULIE_PORT=9001 ULIE_MAX_NUM_SEQS=5
   ARGS serve --config "${CMAKE_CURRENT_SOURCE_DIR}/smoke/ulie.toml" --port 9002 --print-config)
-foreach(command IN ITEMS selftest bench)
-  ulie_smoke_test(placeholder_${command} EXIT 3 OUTPUT "not implemented yet \\(task T[0-9]+\\)"
-    ARGS ${command})
-endforeach()
+# ulie bench (T29): the golden is required (the correctness gate); a missing one exits 4.
+ulie_smoke_test(bench_needs_golden EXIT 2 OUTPUT "--golden DIR is required" ARGS bench)
+ulie_smoke_test(bench_missing_golden EXIT 4 OUTPUT "no golden manifest" ARGS
+  bench --golden "${CMAKE_CURRENT_BINARY_DIR}/no-such-golden")
 
 # ulie serve (T17): usage errors exit 2 before anything binds; a secret as a flag is refused and
 # names the env var and the key file flag (FR-A35); a missing model folder exits 4.
@@ -330,7 +363,12 @@ ulie_smoke_test(serve_missing_model EXIT 4 OUTPUT "config.json" ARGS
   serve --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model")
 # serve runs the same T19 checks as generate before any file is read.
 ulie_smoke_test(serve_unsupported_dtype EXIT 3 OUTPUT "dtype bf16 is not supported on cpu" ARGS
-  serve --model "${CMAKE_CURRENT_BINARY_DIR}" --dtype bf16)
+  --device cpu serve --model "${CMAKE_CURRENT_BINARY_DIR}" --dtype bf16)
+# T25: a device that is not there, or of a backend this build lacks, fails before any file is read.
+ulie_smoke_test(serve_missing_device EXIT 3 OUTPUT "--device cuda:9" ARGS
+  --device cuda:9 serve --model "${CMAKE_CURRENT_BINARY_DIR}")
+ulie_smoke_test(serve_bad_device_spelling EXIT 2 OUTPUT "must be auto, cpu, cuda:N or hip:N" ARGS
+  --device gpu0 serve --model "${CMAKE_CURRENT_BINARY_DIR}")
 ulie_smoke_test(serve_bad_force_impl EXIT 2 OUTPUT "unknown op \"matmul\"" ARGS
   --force-impl matmul:x serve --model "${CMAKE_CURRENT_BINARY_DIR}")
 ulie_smoke_test(print_config_redacts_api_key EXIT 0 JSON OUTPUT "\"api-key\": {[^}]*<redacted>"
@@ -346,6 +384,11 @@ ulie_smoke_test(doctor_bad_force_impl EXIT 2 OUTPUT "unknown op \"matmul\"" ARGS
   --force-impl matmul:x doctor)
 ulie_smoke_test(doctor_unsupported_dtype EXIT 3 OUTPUT "dtype bf16 is not supported on cpu" ARGS
   --dtype bf16 doctor)
+# T28: selftest runs the kernel grid on every device; bad flags and missing goldens fail clearly.
+ulie_smoke_test(selftest_quick EXIT 0 OUTPUT "PASS cpu  kernel\\.gemm.*selftest quick: [0-9]+ passed, 0 failed" ARGS selftest)
+ulie_smoke_test(selftest_bad_suite EXIT 2 OUTPUT "--suite must be quick or full" ARGS selftest --suite huge)
+ulie_smoke_test(selftest_missing_golden EXIT 4 OUTPUT "no golden manifest" ARGS
+  selftest --golden "${CMAKE_CURRENT_BINARY_DIR}/no-such-golden")
 
 # ulie generate (T11): usage errors exit 2 before any model is read; a missing folder exits 4.
 ulie_smoke_test(generate_needs_model EXIT 2 OUTPUT "--model DIR is required" ARGS
@@ -422,6 +465,21 @@ add_test(NAME sdk.openai_tiny_qwen3
           -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
 set_tests_properties(sdk.openai_tiny_qwen3 PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
   TIMEOUT 600)
+# T25: the same with the model on the first GPU (`--device cuda:0` / `hip:0`), GPU builds only.
+if(TARGET ulie_engine_gpu)
+  if(ULIE_BACKEND_HIP)
+    set(ulie_sdk_device hip:0)
+  else()
+    set(ulie_sdk_device cuda:0)
+  endif()
+  add_test(NAME sdk.openai_tiny_qwen3_gpu
+    COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> "-DSDK_DIR=${PROJECT_SOURCE_DIR}/tools/sdk-test"
+            "-DMODEL_GLOB=${ulie_hf_hub}/models--trl-internal-testing--tiny-Qwen3ForCausalLM/snapshots/*"
+            "-DDEVICE=${ulie_sdk_device}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
+  set_tests_properties(sdk.openai_tiny_qwen3_gpu PROPERTIES LABELS sdk
+    SKIP_REGULAR_EXPRESSION "SKIPPED:" TIMEOUT 600)
+endif()
 
 # Guard scripts (T05, D27 and D31): scripts/check_vendor_isolation.sh and check_golden_lock.sh
 # against planted files in a temporary folder (tests/guards/guard_case.sh). They need bash, so on
@@ -456,4 +514,18 @@ if(ULIE_BASH)
     COMMAND "${ULIE_BASH}" "${PROJECT_SOURCE_DIR}/scripts/check_gpu_kernel_rules.sh"
             "${PROJECT_SOURCE_DIR}")
   set_tests_properties(guards.gpu_kernel_rules PROPERTIES LABELS guards)
+endif()
+
+# GPU resource report parser (T26): scripts/gpu_resource_report.py on saved compiler output in
+# tests/tools/fixtures/. Needs python3, else it is reported as skipped, not passed.
+find_program(ULIE_PYTHON3 NAMES python3 python)
+if(ULIE_PYTHON3)
+  add_test(NAME tools.gpu_resource_report
+    COMMAND "${ULIE_PYTHON3}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gpu_resource_report_test.py")
+  set_tests_properties(tools.gpu_resource_report PROPERTIES LABELS guards)
+else()
+  add_test(NAME tools.gpu_resource_report
+    COMMAND "${CMAKE_COMMAND}" -E echo "SKIPPED: the GPU resource report test needs python3")
+  set_tests_properties(tools.gpu_resource_report PROPERTIES LABELS guards
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
 endif()

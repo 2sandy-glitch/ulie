@@ -37,6 +37,7 @@ struct ModelCard {
     std::string source;        // model folder
     std::string architecture;
     std::string backend = "cpu";
+    std::string device = "cpu";  // the --device spelling: "cpu", "cuda:0", "hip:1"
     std::string dtype = "f32";
     std::string engine = "serial";  // "batch" (T15 engine loop), "serial" or "fake"
 };
