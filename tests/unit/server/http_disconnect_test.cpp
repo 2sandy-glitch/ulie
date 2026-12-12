@@ -376,8 +376,13 @@ protected:
         EXPECT_EQ(body["usage"]["completion_tokens"], 4);
         const std::vector<RequestId> ids = channel_->ids();
         ASSERT_EQ(ids.size(), 2U);
+        // The engine thread records its final event after the HTTP response is written, so wait
+        // for it (as expect_cancelled does) instead of reading it at once.
+        EXPECT_TRUE(wait_until([&] { return !channel_->finish(ids[1]).empty(); }))
+            << "the engine never finished the follow-up request";
         EXPECT_EQ(channel_->finish(ids[1]), "length");
-        EXPECT_EQ(engine_->stats().kv_blocks_used, 0);
+        EXPECT_TRUE(wait_until([&] { return engine_->stats().kv_blocks_used == 0; }))
+            << "KV blocks used " << engine_->stats().kv_blocks_used;
     }
 
     TempDir dir_;
