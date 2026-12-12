@@ -38,10 +38,42 @@ if("$ENV{CARGO_NET_OFFLINE}" MATCHES "^(1|true|TRUE|yes|on|ON)$")
   list(APPEND _ulie_cargo_flags --offline)
 endif()
 
+# MSVC: cargo must link with the same link.exe as the C++ code and use the same C runtime.
+# - Linker: rustc calls plain `link.exe`, which in Git Bash (the CI shell, also common locally)
+#   resolves to Git's coreutils `/usr/bin/link` before the MSVC one (#41). CARGO_TARGET_<triple>_
+#   LINKER pins it to CMAKE_LINKER, which CMake found next to cl.exe.
+# - C runtime: the Rust static library follows CMAKE_MSVC_RUNTIME_LIBRARY, so it never mixes the
+#   DLL runtime (/MD, the CMake default; GoogleTest uses it via gtest_force_shared_crt) with the
+#   static one (/MT). Rust's msvc default is the DLL runtime; the flag makes the choice explicit.
+set(_ulie_cargo_env "")
+if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+  execute_process(COMMAND "${ULIE_CARGO}" -vV OUTPUT_VARIABLE _ulie_cargo_vv
+                  RESULT_VARIABLE _ulie_cargo_vv_rc)
+  if(NOT _ulie_cargo_vv_rc EQUAL 0 OR NOT _ulie_cargo_vv MATCHES "host: ([^\r\n]+)")
+    message(FATAL_ERROR "ULIE: '${ULIE_CARGO} -vV' did not report the host triple.")
+  endif()
+  string(TOUPPER "${CMAKE_MATCH_1}" _ulie_rust_host)
+  string(REPLACE "-" "_" _ulie_rust_host "${_ulie_rust_host}")
+  if(NOT CMAKE_LINKER OR NOT IS_ABSOLUTE "${CMAKE_LINKER}" OR NOT EXISTS "${CMAKE_LINKER}")
+    message(FATAL_ERROR "ULIE: no MSVC linker for cargo (CMAKE_LINKER='${CMAKE_LINKER}'). "
+                        "Configure from an MSVC developer environment.")
+  endif()
+  if(DEFINED CMAKE_MSVC_RUNTIME_LIBRARY AND NOT CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL")
+    set(_ulie_crt_static "+crt-static")
+  else()
+    set(_ulie_crt_static "-crt-static")
+  endif()
+  message(STATUS "ULIE: cargo links with ${CMAKE_LINKER} (${_ulie_crt_static})")
+  set(_ulie_cargo_env
+    "CARGO_TARGET_${_ulie_rust_host}_LINKER=${CMAKE_LINKER}"
+    "CARGO_TARGET_${_ulie_rust_host}_RUSTFLAGS=-Ctarget-feature=${_ulie_crt_static}")
+endif()
+
 file(GLOB _ulie_tok_sources CONFIGURE_DEPENDS "${ULIE_TOK_SHIM_DIR}/src/*.rs")
 add_custom_command(
   OUTPUT "${_ulie_tok_lib}"
-  COMMAND "${ULIE_CARGO}" build ${_ulie_cargo_flags}
+  COMMAND "${CMAKE_COMMAND}" -E env ${_ulie_cargo_env}
+          "${ULIE_CARGO}" build ${_ulie_cargo_flags}
           --manifest-path "${ULIE_TOK_SHIM_DIR}/Cargo.toml"
           --target-dir "${ULIE_CARGO_TARGET_DIR}"
   DEPENDS ${_ulie_tok_sources} "${ULIE_TOK_SHIM_DIR}/Cargo.toml" "${ULIE_TOK_SHIM_DIR}/Cargo.lock"
