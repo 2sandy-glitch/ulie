@@ -128,6 +128,10 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - GPU targets and resource report, task T26 (2026-12-11): CI builds every default CUDA and HIP
   target and reports registers, spills, shared memory and occupancy per kernel; a spill over
   `cmake/gpu_resource_limits.json` fails the job. `make gpu-report` runs the same locally.
+- Test kit, task T28 (2026-12-11): `ulie selftest` checks every kernel the device picks against
+  its reference and runs golden prompts (`--golden DIR`) on the CPU and every GPU, judged by the
+  locked tolerance rules, with the logit error at the golden top-k ids; `ulie doctor --output` and
+  `selftest --output` write one results file per machine (schema 1, merged, atomic write).
 
 ### Fixed
 

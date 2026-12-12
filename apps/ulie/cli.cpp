@@ -17,6 +17,7 @@
 #include "commands.h"
 #include "doctor_command.h"
 #include "generate_command.h"
+#include "selftest_command.h"
 #include "serve_command.h"
 #include "ulie/config.h"
 #include "ulie/config_keys.h"
@@ -81,6 +82,7 @@ struct Parsed {
     GenerateArgs generate;
     ServeArgs serve;
     DoctorArgs doctor;
+    SelftestArgs selftest;
 };
 
 // The flags of `ulie generate`.
@@ -170,6 +172,26 @@ std::unique_ptr<CLI::App> make_app(Parsed& parsed) {
         }
         if (command.name == "doctor") {
             sub->add_flag("--json", parsed.doctor.json, "Print one JSON object instead of text");
+            sub->add_option("--output", parsed.doctor.output,
+                            "Write the devices to this results file (created if missing)")
+                ->type_name("FILE");
+            sub->add_option("--label", parsed.doctor.label,
+                            "Machine label in the results file (no host name by default)")
+                ->type_name("TEXT");
+        }
+        if (command.name == "selftest") {
+            sub->add_option("--suite", parsed.selftest.suite, "quick (default) or full")
+                ->type_name("NAME");
+            sub->add_option("--golden", parsed.selftest.goldens,
+                            "A golden folder (manifest.json) to check on every device; repeatable")
+                ->type_name("DIR");
+            sub->add_option("--output", parsed.selftest.output,
+                            "Add the results to this results file (created if missing)")
+                ->type_name("FILE");
+            sub->add_option("--label", parsed.selftest.label,
+                            "Machine label in the results file (no host name by default)")
+                ->type_name("TEXT");
+            sub->add_flag("--json", parsed.selftest.json, "Print the results section as JSON");
         }
     }
     return app;
@@ -254,6 +276,9 @@ int run(std::span<const std::string> args, const EnvVars& env, std::ostream& out
     }
     if (chosen.front()->get_name() == "doctor") {
         return run_doctor(*config, parsed.doctor, out, err);
+    }
+    if (chosen.front()->get_name() == "selftest") {
+        return run_selftest(*config, parsed.selftest, out, err);
     }
     for (const Command& command : commands()) {
         if (chosen.front()->get_name() == command.name && !command.built) {

@@ -280,9 +280,21 @@ target_include_directories(ulie_observability_tests PRIVATE
 
 # ulie doctor through run_cli (T19): the --json output parses and holds the documented sections.
 ulie_add_gtest(ulie_app_tests
-  SOURCES unit/app/doctor_test.cpp
-  LINK ulie_cli nlohmann_json::nlohmann_json
+  SOURCES unit/app/doctor_test.cpp unit/app/selftest_test.cpp
+  LINK ulie_cli ulie::testkit nlohmann_json::nlohmann_json
   LABELS unit)
+target_compile_definitions(ulie_app_tests PRIVATE
+  ULIE_RESULTS_SCHEMA="${PROJECT_SOURCE_DIR}/src/testkit/results.schema.json"
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
+# The test kit's parts (T28): results file and schema, CPU kernel grid with planted bugs, the
+# golden rules with a scripted model.
+ulie_add_gtest(ulie_testkit_tests
+  SOURCES unit/testkit/testkit_test.cpp
+  LINK ulie::testkit nlohmann_json::nlohmann_json
+  LABELS unit)
+target_compile_definitions(ulie_testkit_tests PRIVATE
+  ULIE_RESULTS_SCHEMA="${PROJECT_SOURCE_DIR}/src/testkit/results.schema.json")
 
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
@@ -325,10 +337,9 @@ ulie_smoke_test(print_config_precedence EXIT 0 JSON
   OUTPUT "\"host\": {[^}]*\"0\\.0\\.0\\.0\",[^}]*\"file\".*\"port\": {[^}]*9002,[^}]*\"flag\".*\"max-num-seqs\": {[^}]*5,[^}]*\"env\""
   ENV ULIE_PORT=9001 ULIE_MAX_NUM_SEQS=5
   ARGS serve --config "${CMAKE_CURRENT_SOURCE_DIR}/smoke/ulie.toml" --port 9002 --print-config)
-foreach(command IN ITEMS selftest bench)
-  ulie_smoke_test(placeholder_${command} EXIT 3 OUTPUT "not implemented yet \\(task T[0-9]+\\)"
-    ARGS ${command})
-endforeach()
+# ulie bench is still a placeholder (T29); selftest is real since T28 (selftest_* below).
+ulie_smoke_test(placeholder_bench EXIT 3 OUTPUT "not implemented yet \\(task T[0-9]+\\)"
+  ARGS bench)
 
 # ulie serve (T17): usage errors exit 2 before anything binds; a secret as a flag is refused and
 # names the env var and the key file flag (FR-A35); a missing model folder exits 4.
@@ -362,6 +373,11 @@ ulie_smoke_test(doctor_bad_force_impl EXIT 2 OUTPUT "unknown op \"matmul\"" ARGS
   --force-impl matmul:x doctor)
 ulie_smoke_test(doctor_unsupported_dtype EXIT 3 OUTPUT "dtype bf16 is not supported on cpu" ARGS
   --dtype bf16 doctor)
+# T28: selftest runs the kernel grid on every device; bad flags and missing goldens fail clearly.
+ulie_smoke_test(selftest_quick EXIT 0 OUTPUT "PASS cpu  kernel\\.gemm.*selftest quick: [0-9]+ passed, 0 failed" ARGS selftest)
+ulie_smoke_test(selftest_bad_suite EXIT 2 OUTPUT "--suite must be quick or full" ARGS selftest --suite huge)
+ulie_smoke_test(selftest_missing_golden EXIT 4 OUTPUT "no golden manifest" ARGS
+  selftest --golden "${CMAKE_CURRENT_BINARY_DIR}/no-such-golden")
 
 # ulie generate (T11): usage errors exit 2 before any model is read; a missing folder exits 4.
 ulie_smoke_test(generate_needs_model EXIT 2 OUTPUT "--model DIR is required" ARGS

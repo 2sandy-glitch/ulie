@@ -14,6 +14,7 @@ constexpr int kExitUsage = 2;           // bad flag, bad setting, bad config fil
 constexpr int kExitNotImplemented = 3;  // sub-command not built yet (shares the "unsupported" code)
 constexpr int kExitUnsupported = 3;     // platform, device or dtype this build cannot run
 constexpr int kExitModelLoad = 4;       // model, weights or tokenizer cannot be loaded
+constexpr int kExitCheckFailed = 7;     // selftest or bench: a correctness check failed
 
 struct Command {
     std::string_view name;
