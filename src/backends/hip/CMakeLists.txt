@@ -4,7 +4,8 @@
 set(ulie_gpu_dir "${PROJECT_SOURCE_DIR}/src/backends/cuda")
 set(ulie_hip_sources "${ulie_gpu_dir}/gpu_stub.cu" "${ulie_gpu_dir}/gpu_device.cu"
   "${ulie_gpu_dir}/blas_loader.cu" "${ulie_gpu_dir}/gpu_gemm.cu"
-  "${ulie_gpu_dir}/kernels/basic_ops.cu")
+  "${ulie_gpu_dir}/kernels/basic_ops.cu"
+  "${ulie_gpu_dir}/kernels/paged_attention.cu")
 set_source_files_properties(${ulie_hip_sources} PROPERTIES LANGUAGE HIP)
 
 ulie_add_module(backend_hip SOURCES ${ulie_hip_sources} DEPENDS ulie::core ulie::ops)
