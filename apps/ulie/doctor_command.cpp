@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <memory>
 #include <ostream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -105,6 +106,18 @@ json caps_json(const ops::DeviceCaps& c) {
 }
 
 // One device: dtype, kernels per op, verdict.
+// The ops a device must run: all of them on the CPU, the GPU forward's own list on a GPU.
+std::span<const ops::OpKind> device_ops(const ops::DeviceCaps& caps) {
+    if (caps.kind == ops::DeviceKind::kCpu) {
+        return ops::kAllOpKinds;
+    }
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+    return gpu::kForwardOps;
+#else
+    return ops::kAllOpKinds;  // no GPU backend in this build
+#endif
+}
+
 json device_json(const ops::Device& device, const ops::OpsRegistry& registry, const Config& config,
                  const ops::SelectOptions& options) {
     const ops::DeviceCaps& caps = device.caps();
@@ -119,7 +132,7 @@ json device_json(const ops::Device& device, const ops::OpsRegistry& registry, co
         reason = std::string(sticky.message());
     }
     const Result<DType> dtype =
-        ops::resolve_dtype(registry, caps, device.id(), config.dtype, ops::kAllOpKinds, nullptr);
+        ops::resolve_dtype(registry, caps, device.id(), config.dtype, device_ops(caps), nullptr);
     json kernels = json::array();
     if (!dtype.ok()) {
         j["dtype"] = nullptr;
@@ -134,7 +147,7 @@ json device_json(const ops::Device& device, const ops::OpsRegistry& registry, co
             per_device.forced_simd.reset();
         }
         bool fell_back = false;
-        for (const ops::OpKind op : ops::kAllOpKinds) {
+        for (const ops::OpKind op : device_ops(caps)) {
             const Result<ops::Selection> s = registry.select(op, *dtype, device, per_device);
             json k = {{"op", ops::op_kind_name(op)}};
             if (!s.ok()) {

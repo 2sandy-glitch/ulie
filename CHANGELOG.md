@@ -139,6 +139,9 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ### Fixed
 
+- `ulie doctor` marked a working GPU unusable (#123): it checked every device against all 10 ops,
+  while the GPU forward runs 6 through the registry (attention, softmax and sampling are their own
+  kernels). A GPU is now checked and listed against the ops its forward runs.
 - Engine admission (T15, found in the T18 load check): a burst of requests submitted together
   could fill the queue bound even while running slots were free, so 2 slots with a queue of 2
   accepted only 2 of 8 requests. Free running slots now count before the queue bound.
