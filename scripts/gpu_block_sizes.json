@@ -3,7 +3,7 @@
   "kernels": {
     "probe_kernel": {"threads": null, "source": "gpu_device.cu: never launched, only read by cudaFuncGetAttributes"},
     "stub_kernel": {"threads": 32, "source": "gpu_stub.cu: <<<1, ULIE_WARP>>> (32 on CUDA)"},
-    "gemm_generic_kernel": {"threads": 256, "source": "gpu_gemm.cu: dim3 block(kTile, kTile), kTile = 16"},
+    "gemm_generic_kernel": {"threads": 256, "source": "blas/gpu_gemm.cu: dim3 block(kTile, kTile), kTile = 16"},
     "embedding_kernel": {"threads": 256, "source": "kernels/basic_ops.cu: kBlock = 256"},
     "rms_norm_kernel": {"threads": 256, "source": "kernels/basic_ops.cu: kBlock = 256"},
     "add_kernel": {"threads": 256, "source": "kernels/basic_ops.cu: kBlock = 256"},

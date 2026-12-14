@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "blas_loader.h"
+#include "blas/blas_loader.h"
 #include "vendor.h"
 
 #if defined(_WIN32)

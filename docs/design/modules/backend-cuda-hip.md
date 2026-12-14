@@ -132,8 +132,8 @@ report inside libstdc++). HIP: the CI `hip-compile` job was reproduced on the sa
 
 | Part | Where | Notes |
 |---|---|---|
-| BLAS loader | `blas_loader.{h,cu}` | [RFC-0003](../../rfcs/0003-load-gpu-blas-at-run-time.md): cuBLAS (`libcublas.so.<runtime major>`, then `libcublas.so`; Windows `cublas64_<major>.dll`) or hipBLAS (`libhipblas.so.3`, `libhipblas.so`) opened once with `dlopen`, each name tried first in `<exe dir>/lib/` and then on the system path. Binds create, destroy, set-stream and SGEMM; no BLAS header or library at build time. `blas_note()` says what loaded or what was tried |
-| GEMM | `gpu_gemm.cu`, `gpu_ops.h` | `gemm_vendor` (row-major via swapped column-major SGEMM, one handle per device, default math mode: no TF32) and `gemm_generic` (16x16 shared-memory tiles, FP32, not tuned). Registry: `cublas`/`hipblas` rank 1 only when loaded, `generic` rank 3 always |
+| BLAS loader | `blas/blas_loader.{h,cu}` | [RFC-0003](../../rfcs/0003-load-gpu-blas-at-run-time.md): cuBLAS (`libcublas.so.<runtime major>`, then `libcublas.so`; Windows `cublas64_<major>.dll`) or hipBLAS (`libhipblas.so.3`, `libhipblas.so`) opened once with `dlopen`, each name tried first in `<exe dir>/lib/` and then on the system path. Binds create, destroy, set-stream and SGEMM; no BLAS header or library at build time. `blas_note()` says what loaded or what was tried |
+| GEMM | `blas/gpu_gemm.cu`, `gpu_ops.h` | `gemm_vendor` (row-major via swapped column-major SGEMM, one handle per device, default math mode: no TF32) and `gemm_generic` (16x16 shared-memory tiles, FP32, not tuned). Registry: `cublas`/`hipblas` rank 1 only when loaded, `generic` rank 3 always |
 | CPU-twin harness | `tests/unit/backend_gpu/twin_harness.h` | Poison NaN (`0x7FC0DEAD`) in every device buffer plus guard zones; reports unwritten outputs, reads of padding (NaN leaks) and writes outside the output. Uses only the Device API, so it serves HIP too |
 
 Checked on the RTX A4000: both GEMMs pass the grid of 1730 cases (m, n, k in {1, 3, 16, 17, 64,
