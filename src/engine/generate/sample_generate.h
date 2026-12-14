@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// engine/sample_generate.h: one sequence on the CPU reference model with the full sampler (T16):
-// one prefill, then one forward per new token; tokens come from sampler::Sampler and the stop
-// rules from sampler::StopChecker. The single-sequence path behind `ulie generate`; the engine
+// engine/generate/sample_generate.h: one sequence on the CPU reference model with the full sampler
+// (T16): one prefill, then one forward per new token; tokens come from sampler::Sampler and the
+// stop rules from sampler::StopChecker. The single-sequence path behind `ulie generate`; the engine
 // loop (T15) calls the same sampler for batches.
 #pragma once
 

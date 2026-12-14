@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // greedy_generate.cpp: prefill plus arg-max decode on the CPU reference model.
 
-#include "engine/greedy_generate.h"
+#include "engine/generate/greedy_generate.h"
 
 #include <algorithm>
 #include <chrono>

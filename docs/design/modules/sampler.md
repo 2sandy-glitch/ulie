@@ -75,7 +75,7 @@ only, so the engine loop (T15) and the server (T17) can call it directly.
 | `sampler.h/.cpp` | `Sampler::sample(logits, params, key, allowed_mask)`: the whole chain for one sequence |
 | `stop_checker.h/.cpp` | `StopChecker` (stop ids, EOS, `max_tokens`, stop strings with hold-back), `FinishReason` |
 
-Single-sequence use: `engine::sample_generate` (`src/engine/sample_generate.h`) runs prefill plus
+Single-sequence use: `engine::sample_generate` (`src/engine/generate/sample_generate.h`) runs prefill plus
 decode with the sampler and a `StopChecker`; `ulie generate` uses it. `greedy_generate` (T11) is
 unchanged and still serves the golden tests.
 

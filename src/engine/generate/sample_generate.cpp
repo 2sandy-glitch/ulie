@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // sample_generate.cpp: prefill plus sampled decode on the CPU reference model.
 
-#include "engine/sample_generate.h"
+#include "engine/generate/sample_generate.h"
 
 #include <chrono>
 #include <cstddef>

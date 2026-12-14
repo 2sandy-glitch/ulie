@@ -79,7 +79,7 @@ Library `ulie::engine`, folder `src/engine/`.
 
 | Item | What it does |
 |---|---|
-| `greedy_generate(model, prompt, options, on_step)` (`engine/greedy_generate.h`) | One prefill `forward`, then one `forward` per new token on a `ContiguousKvCache` sized `prompt + max_new_tokens - 1`; `argmax` of the logits each step (first id on ties) |
+| `greedy_generate(model, prompt, options, on_step)` (`engine/generate/greedy_generate.h`) | One prefill `forward`, then one `forward` per new token on a `ContiguousKvCache` sized `prompt + max_new_tokens - 1`; `argmax` of the logits each step (first id on ties) |
 | `GreedyOptions` | `max_new_tokens`; `stop_ids` (empty = never stop, the golden mode; `ulie generate` passes the model's `stop_token_ids()` unless `--ignore-eos`); `prefill_trace` for activations |
 | `GreedyStep` callback | Step index, token and the logits it came from; a non-OK `Status` stops generation |
 | `GreedyResult` | Tokens, `stopped`, prefill and decode wall time, decode forward count |
@@ -94,7 +94,7 @@ Still not the engine loop. Two additions for the paged CPU path:
 | Item | What it does |
 |---|---|
 | `GreedyOptions::kv_cache`, `block_size` | `KvCacheKind::kPaged` (default; a one-request `KvManager` plus `CpuPagedKvCache`, 16-token blocks) or `kContiguous` (the T11 cache). Same tokens, bit-identical logits; `ulie generate --kv-cache` |
-| `greedy_generate_batch` (`engine/batch_generate.h`) | Many prompts, one flattened batch per step through `forward_paged`: decode tokens first, then prefill chunks, in admission order; options for admission order and rate, prefill chunk size, step token budget, block size. A fixed schedule to test batch invariance and measure throughput, not the T13 scheduler. No stop ids, no preemption |
+| `greedy_generate_batch` (`engine/generate/batch_generate.h`) | Many prompts, one flattened batch per step through `forward_paged`: decode tokens first, then prefill chunks, in admission order; options for admission order and rate, prefill chunk size, step token budget, block size. A fixed schedule to test batch invariance and measure throughput, not the T13 scheduler. No stop ids, no preemption |
 
 ## As built (T15, 2026-12-07)
 

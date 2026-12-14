@@ -126,7 +126,7 @@ still has no byte offsets; the CPU backend owns the storage and its layout
 | Write | `paged_kv_write` | Each new token's K/V row to its slot, every layer, before attention |
 | Read | `paged_attention` | Each token reads its sequence's keys `0..pos` through the page table |
 
-Flow of one step (`engine/greedy_generate.cpp` for one sequence, `engine/batch_generate.cpp` for
+Flow of one step (`engine/generate/greedy_generate.cpp` for one sequence, `engine/generate/batch_generate.cpp` for
 many): `allocate_slots(req, n)` per scheduled sequence, `export_csr(scheduled)`, build the
 flattened batch (`token_ids`, `positions`, `token_seq` = CSR row, `logit_tokens`), then
 `forward_paged`. Both drivers size the pool so no request is ever preempted (preemption is T13/T15)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// engine/greedy_generate.h: greedy (arg-max) generation for one sequence on the CPU reference
-// model: one prefill, then one forward per new token. The T11 reference path; the engine loop with
-// the scheduler and paged KV (T13-T15) and the full sampler (T16) replace it for serving.
+// engine/generate/greedy_generate.h: greedy (arg-max) generation for one sequence on the CPU
+// reference model: one prefill, then one forward per new token. The T11 reference path; the engine
+// loop with the scheduler and paged KV (T13-T15) and the full sampler (T16) replace it for serving.
 #pragma once
 
 #include <cstddef>

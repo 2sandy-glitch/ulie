@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// engine/batch_generate.h: greedy generation for many prompts at once over the paged CPU forward
-// (T14): every step is one flattened batch that mixes prefill chunks and decode tokens. A fixed,
-// simple schedule used to prove batch invariance and measure batch throughput; the engine loop
-// with the real scheduler (T13, T15) replaces it for serving.
+// engine/generate/batch_generate.h: greedy generation for many prompts at once over the paged CPU
+// forward (T14): every step is one flattened batch that mixes prefill chunks and decode tokens. A
+// fixed, simple schedule used to prove batch invariance and measure batch throughput; the engine
+// loop with the real scheduler (T13, T15) replaces it for serving.
 #pragma once
 
 #include <cstddef>
