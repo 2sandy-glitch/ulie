@@ -1,0 +1,61 @@
+{
+  "format_version": 1,
+  "status": "LOCKED by Santhosh on 2026-12-12 (D27; issues #4 and #44). Change only with the golden-approved label.",
+  "metric": "per tensor: max |ulie - golden| <= atol + rtol * max |golden| (max over the whole tensor)",
+  "why_scaled": "Qwen3-0.6B residual stream has outlier channels near 6550 from layer 2 on, while the tiny models have logits near 0.04. One absolute limit cannot fit both; scaling by the tensor's own max can.",
+  "cpu_fp32": {
+    "token_ids": "exact (input ids, chat template text and every generated id)",
+    "logits": {
+      "rtol": 1e-05,
+      "atol": 1e-06,
+      "applies_to": [
+        "topk_values",
+        "logits_full"
+      ]
+    },
+    "hidden_states": {
+      "rtol": 1e-05,
+      "atol": 1e-06,
+      "applies_to": [
+        "hidden.embed",
+        "hidden.layers.*",
+        "hidden.norm"
+      ]
+    },
+    "embedding": "hidden.embed is a table lookup of FP32 (or exactly widened BF16) weights: expect exact equality, the tolerance is only a guard"
+  },
+  "gpu": {
+    "token_ids": "exact except at near-tie steps",
+    "near_tie_gap_abs": 0.001,
+    "note": "FP32 rule set by decision #44. FP16/BF16 GPU runs get their own rule when those paths land.",
+    "fp32": {
+      "logits": {
+        "rtol": 1e-05,
+        "atol": 1e-06,
+        "applies_to": [
+          "topk_values"
+        ],
+        "note": "Same limit as cpu_fp32 (decision #44). Measured worst on the RTX A4000: 0.23x the limit (Qwen2.5-3B reference), 0.12x for qwen3-0.6b. TF32 must stay off for FP32 runs."
+      },
+      "token_ids": "exact except at near-tie steps (near_tie_gap_abs)"
+    }
+  },
+  "measured_fp32_noise_basis": {
+    "machine": "laptop, 6-core x86_64 CPU, no GPU, 2026-12-01",
+    "how": "Same pinned models re-run with 6 threads instead of 1, with sdpa instead of eager attention, and with no KV cache (full recompute); compared with these goldens",
+    "qwen3-0.6b": {
+      "logits_max_abs": 5.9e-05,
+      "logits_max_abs_over_max": 1.7e-06,
+      "layers_max_abs": 0.00049,
+      "layers_max_abs_over_max": 3.9e-07,
+      "tokens_same": true
+    },
+    "tiny_models": {
+      "logits_max_abs": 1.9e-08,
+      "logits_max_abs_over_max": 4.7e-07,
+      "layers_max_abs": 6e-07,
+      "layers_max_abs_over_max": 4.2e-07,
+      "tokens_same": true
+    }
+  }
+}

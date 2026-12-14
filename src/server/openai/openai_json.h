@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+// server/openai/openai_json.h: the OpenAI response objects (chat.completion, text_completion, their
+// stream chunks, the model list) and the SSE framing (FR-A20).
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+#include <nlohmann/json.hpp>
+
+namespace ulie::server {
+
+enum class Endpoint : std::uint8_t { kChat = 0, kCompletion = 1 };
+
+// What every object of one response shares.
+struct ResponseMeta {
+    Endpoint endpoint = Endpoint::kChat;
+    std::string id;            // "chatcmpl-..." or "cmpl-..."
+    std::int64_t created = 0;  // Unix seconds
+    std::string model;
+    std::string system_fingerprint;
+};
+
+struct Usage {
+    std::int64_t prompt_tokens = 0;
+    std::int64_t completion_tokens = 0;
+};
+
+nlohmann::json usage_json(const Usage& usage);
+
+// The whole non-streamed response.
+nlohmann::json completion_response(const ResponseMeta& meta, std::string_view text,
+                                   std::string_view finish_reason, const Usage& usage);
+
+// A stream chunk. Chat: `role_chunk` sends {"role":"assistant","content":""}; otherwise the delta
+// holds `text` (or is {} when text is empty and finish_reason is set). Completions: "text".
+// `with_usage_null` adds "usage": null, as OpenAI does when include_usage is on.
+nlohmann::json stream_chunk(const ResponseMeta& meta, std::string_view text,
+                            std::string_view finish_reason, bool role_chunk, bool with_usage_null);
+
+// The final usage chunk: empty choices and the usage object.
+nlohmann::json usage_chunk(const ResponseMeta& meta, const Usage& usage);
+
+// SSE framing. Every event ends with a blank line.
+std::string sse_data(const nlohmann::json& value);  // "data: {...}\n\n"
+std::string sse_done();                             // "data: [DONE]\n\n"
+std::string sse_comment(std::string_view text);     // ": text\n\n"
+
+// JSON text with invalid UTF-8 replaced by U+FFFD (never throws on model output).
+std::string dump_json(const nlohmann::json& value);
+
+}  // namespace ulie::server

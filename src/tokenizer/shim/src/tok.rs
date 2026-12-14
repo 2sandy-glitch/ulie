@@ -44,6 +44,14 @@ pub extern "C" fn ulie_tok_create_from_file(
         let out = out_arg(out, "out")?;
         *out = std::ptr::null_mut();
         let path = utf8_arg(path, path_len, "path")?;
+        // A directory is an I/O error on every OS: Windows reports reading one (with a trailing
+        // separator) as "not found", Linux as "is a directory".
+        if std::path::Path::new(path).is_dir() {
+            return Err(ShimError::new(
+                ERR_IO,
+                format!("cannot read tokenizer file '{path}': it is a directory"),
+            ));
+        }
         let bytes = std::fs::read(path).map_err(|e| {
             let code =
                 if e.kind() == std::io::ErrorKind::NotFound { ERR_NOT_FOUND } else { ERR_IO };

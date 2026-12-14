@@ -11,8 +11,8 @@
 
 #include <gtest/gtest.h>
 
+#include "integrity/sha256.h"
 #include "loader_test_util.h"
-#include "sha256.h"
 #include "ulie/loader.h"
 #include "ulie/status.h"
 

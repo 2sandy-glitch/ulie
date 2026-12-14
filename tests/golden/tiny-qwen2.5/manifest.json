@@ -1,0 +1,1126 @@
+{
+  "format_version": 1,
+  "model": "tiny-qwen2.5",
+  "repo": "trl-internal-testing/tiny-Qwen2ForCausalLM-2.5",
+  "revision": "edca82771e1fad8f0b7ce110ffe770c682043fec",
+  "family": "qwen2.5",
+  "kind": "tiny-random",
+  "config": {
+    "architectures": [
+      "Qwen2ForCausalLM"
+    ],
+    "model_type": "qwen2",
+    "num_hidden_layers": 2,
+    "hidden_size": 8,
+    "intermediate_size": 32,
+    "num_attention_heads": 4,
+    "num_key_value_heads": 2,
+    "head_dim": 8,
+    "vocab_size": 152064,
+    "rms_norm_eps": 1e-06,
+    "rope_parameters": {
+      "rope_theta": 1000000.0,
+      "rope_type": "default"
+    },
+    "tie_word_embeddings": false,
+    "bos_token_id": 151643,
+    "eos_token_id": 151645
+  },
+  "settings": {
+    "dtype": "float32",
+    "device": "cpu",
+    "attn_implementation": "eager",
+    "torch_threads": 1,
+    "deterministic_algorithms": true,
+    "decoding": "greedy argmax, KV cache, EOS does not stop generation",
+    "new_tokens": 8,
+    "top_k": 20,
+    "full_logit_steps": 2,
+    "full_logits_prompts": [
+      "ascii",
+      "chat"
+    ],
+    "activation_positions": "all",
+    "activations_from": "prefill pass; forward hooks on embed_tokens, each decoder layer, final norm",
+    "near_tie_gap": 0.001
+  },
+  "tools": {
+    "python": "3.12.13",
+    "torch": "2.15.0+cpu",
+    "transformers": "5.24.1",
+    "tokenizers": "0.23.3",
+    "safetensors": "0.8.0",
+    "huggingface_hub": "2.5.0",
+    "numpy": "2.5.5",
+    "script": "tools/golden/make_goldens.py"
+  },
+  "generated_on": "2026-12-01",
+  "prompts": [
+    {
+      "id": "ascii",
+      "kind": "text",
+      "text": "The capital of France is",
+      "add_special_tokens": true,
+      "file": "ascii.safetensors",
+      "sha256": "1ec12ea0bd3941998c5551c69112660da2b8da6b4600eeaadc500f18170e7e62",
+      "num_input_tokens": 5,
+      "input_ids": [
+        785,
+        6722,
+        315,
+        9625,
+        374
+      ],
+      "generated_ids": [
+        47221,
+        47221,
+        47221,
+        47221,
+        47221,
+        47221,
+        47221,
+        47221
+      ],
+      "generated_text": "(mysqli(mysqli(mysqli(mysqli(mysqli(mysqli(mysqli(mysqli",
+      "top2_gaps": [
+        0.001629,
+        0.002957,
+        0.003039,
+        0.002955,
+        0.002626,
+        0.00246,
+        0.002614,
+        0.002952
+      ],
+      "near_tie_steps": [],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          5,
+          8
+        ],
+        "hidden.layers.00": [
+          5,
+          8
+        ],
+        "hidden.layers.01": [
+          5,
+          8
+        ],
+        "hidden.norm": [
+          5,
+          8
+        ],
+        "hidden.positions": [
+          5
+        ],
+        "input_ids": [
+          5
+        ],
+        "logits_full": [
+          2,
+          152064
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "chat",
+      "kind": "chat",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful assistant. Answer in one short sentence."
+        },
+        {
+          "role": "user",
+          "content": "Why is the sky blue?"
+        }
+      ],
+      "template_kwargs": {
+        "add_generation_prompt": true,
+        "date_string": "26 Jul 2024",
+        "enable_thinking": true
+      },
+      "chat_template_text": "<|im_start|>system\nYou are a helpful assistant. Answer in one short sentence.<|im_end|>\n<|im_start|>user\nWhy is the sky blue?<|im_end|>\n<|im_start|>assistant\n",
+      "add_special_tokens": false,
+      "file": "chat.safetensors",
+      "sha256": "f45a942737a6b315229103d224505842b840d58b855a5d16f3441835e47920a0",
+      "num_input_tokens": 31,
+      "input_ids": [
+        151644,
+        8948,
+        198,
+        2610,
+        525,
+        264,
+        10950,
+        17847,
+        13,
+        21806,
+        304,
+        825,
+        2805,
+        11652,
+        13,
+        151645,
+        198,
+        151644,
+        872,
+        198,
+        10234,
+        374,
+        279,
+        12884,
+        6303,
+        30,
+        151645,
+        198,
+        151644,
+        77091,
+        198
+      ],
+      "generated_ids": [
+        47221,
+        47221,
+        47221,
+        47221,
+        47221,
+        47221,
+        47221,
+        47221
+      ],
+      "generated_text": "(mysqli(mysqli(mysqli(mysqli(mysqli(mysqli(mysqli(mysqli",
+      "top2_gaps": [
+        0.00074,
+        0.002265,
+        0.002175,
+        0.002547,
+        0.00295,
+        0.003291,
+        0.003615,
+        0.003602
+      ],
+      "near_tie_steps": [
+        0
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          31,
+          8
+        ],
+        "hidden.layers.00": [
+          31,
+          8
+        ],
+        "hidden.layers.01": [
+          31,
+          8
+        ],
+        "hidden.norm": [
+          31,
+          8
+        ],
+        "hidden.positions": [
+          31
+        ],
+        "input_ids": [
+          31
+        ],
+        "logits_full": [
+          2,
+          152064
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "cjk",
+      "kind": "text",
+      "text": "北京是中国的首都，东京是日本的首都。",
+      "add_special_tokens": true,
+      "file": "cjk.safetensors",
+      "sha256": "5c3b6d30e1695e4958725a6db933966504807d98819611d5f37c50aab794b81a",
+      "num_input_tokens": 11,
+      "input_ids": [
+        68990,
+        105196,
+        9370,
+        106114,
+        3837,
+        107513,
+        20412,
+        101059,
+        9370,
+        106114,
+        1773
+      ],
+      "generated_ids": [
+        136205,
+        136205,
+        136205,
+        136205,
+        5052,
+        59485,
+        106798,
+        139818
+      ],
+      "generated_text": " גבי גבי גבי גבי SE_sections小朋友אבא",
+      "top2_gaps": [
+        0.000402,
+        0.000119,
+        0.00041,
+        5.4e-05,
+        0.000503,
+        0.000987,
+        0.001428,
+        0.000615
+      ],
+      "near_tie_steps": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          11,
+          8
+        ],
+        "hidden.layers.00": [
+          11,
+          8
+        ],
+        "hidden.layers.01": [
+          11,
+          8
+        ],
+        "hidden.norm": [
+          11,
+          8
+        ],
+        "hidden.positions": [
+          11
+        ],
+        "input_ids": [
+          11
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "tamil",
+      "kind": "text",
+      "text": "தமிழ் உலகின் மிகப் பழமையான மொழிகளில் ஒன்று.",
+      "add_special_tokens": true,
+      "file": "tamil.safetensors",
+      "sha256": "2bf13e3decaf3360082fe8c6c82196027811a59f8bd799c310471830b4388d7a",
+      "num_input_tokens": 46,
+      "input_ids": [
+        146111,
+        146150,
+        99012,
+        112,
+        46354,
+        70597,
+        231,
+        147077,
+        146673,
+        99012,
+        102,
+        46354,
+        70597,
+        106,
+        99012,
+        243,
+        147200,
+        46354,
+        70597,
+        103,
+        146360,
+        146150,
+        31501,
+        230,
+        150052,
+        20026,
+        122,
+        147811,
+        70597,
+        106,
+        31501,
+        232,
+        146360,
+        99012,
+        243,
+        148292,
+        99012,
+        110,
+        46354,
+        70597,
+        240,
+        147811,
+        63400,
+        109,
+        83198,
+        13
+      ],
+      "generated_ids": [
+        7710,
+        116334,
+        7710,
+        116334,
+        40941,
+        32920,
+        7710,
+        116334
+      ],
+      "generated_text": " BY划定 BY划定 Superior ByteArray BY划定",
+      "top2_gaps": [
+        0.001813,
+        0.001676,
+        0.000286,
+        0.002466,
+        0.000716,
+        0.000221,
+        0.000708,
+        0.002771
+      ],
+      "near_tie_steps": [
+        2,
+        4,
+        5,
+        6
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          46,
+          8
+        ],
+        "hidden.layers.00": [
+          46,
+          8
+        ],
+        "hidden.layers.01": [
+          46,
+          8
+        ],
+        "hidden.norm": [
+          46,
+          8
+        ],
+        "hidden.positions": [
+          46
+        ],
+        "input_ids": [
+          46
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "emoji",
+      "kind": "text",
+      "text": "Weather today: ☀️ then 🌧️, so take an umbrella ☂️ 👍🏽",
+      "add_special_tokens": true,
+      "file": "emoji.safetensors",
+      "sha256": "952515e96895e2d19c243e7b17fc2b6e2ef2558ed3f2d553f5d4bc0fb730c11b",
+      "num_input_tokens": 22,
+      "input_ids": [
+        28981,
+        3351,
+        25,
+        25125,
+        222,
+        30543,
+        1221,
+        11162,
+        234,
+        100,
+        30543,
+        11,
+        773,
+        1896,
+        458,
+        47898,
+        25125,
+        224,
+        30543,
+        61804,
+        235,
+        145375
+      ],
+      "generated_ids": [
+        73258,
+        66992,
+        34170,
+        66992,
+        34170,
+        66992,
+        79181,
+        121902
+      ],
+      "generated_text": "_inches<Game Lights<Game Lights<Gameandre罅",
+      "top2_gaps": [
+        0.001006,
+        0.000508,
+        0.000639,
+        0.000391,
+        0.000685,
+        0.001085,
+        0.000851,
+        0.001651
+      ],
+      "near_tie_steps": [
+        1,
+        2,
+        3,
+        4,
+        6
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          22,
+          8
+        ],
+        "hidden.layers.00": [
+          22,
+          8
+        ],
+        "hidden.layers.01": [
+          22,
+          8
+        ],
+        "hidden.norm": [
+          22,
+          8
+        ],
+        "hidden.positions": [
+          22
+        ],
+        "input_ids": [
+          22
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "whitespace",
+      "kind": "text",
+      "text": "a  b   c\t\td\n\n\n    e\r\n  \t f      ",
+      "add_special_tokens": true,
+      "file": "whitespace.safetensors",
+      "sha256": "ed8422f46182aa641d4b918c0c07567a0f53606064cf9c63a9cb997ffb606cbd",
+      "num_input_tokens": 14,
+      "input_ids": [
+        64,
+        220,
+        293,
+        256,
+        272,
+        197,
+        2698,
+        1406,
+        262,
+        384,
+        319,
+        19271,
+        282,
+        981
+      ],
+      "generated_ids": [
+        76056,
+        76056,
+        76056,
+        76056,
+        76056,
+        76056,
+        76056,
+        76056
+      ],
+      "generated_text": "-mask-mask-mask-mask-mask-mask-mask-mask",
+      "top2_gaps": [
+        0.001004,
+        0.000276,
+        0.000403,
+        0.00051,
+        0.000538,
+        0.000435,
+        0.000283,
+        0.000347
+      ],
+      "near_tie_steps": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          14,
+          8
+        ],
+        "hidden.layers.00": [
+          14,
+          8
+        ],
+        "hidden.layers.01": [
+          14,
+          8
+        ],
+        "hidden.norm": [
+          14,
+          8
+        ],
+        "hidden.positions": [
+          14
+        ],
+        "input_ids": [
+          14
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "code",
+      "kind": "text",
+      "text": "def fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)\n",
+      "add_special_tokens": true,
+      "file": "code.safetensors",
+      "sha256": "46321f596fa35ca223ca66ff55eb1ffe41d6a680691e598ed146ce22786e5993",
+      "num_input_tokens": 30,
+      "input_ids": [
+        750,
+        15801,
+        1445,
+        982,
+        262,
+        421,
+        308,
+        366,
+        220,
+        17,
+        510,
+        286,
+        470,
+        308,
+        198,
+        262,
+        470,
+        15801,
+        1445,
+        481,
+        220,
+        16,
+        8,
+        488,
+        15801,
+        1445,
+        481,
+        220,
+        17,
+        340
+      ],
+      "generated_ids": [
+        114507,
+        100664,
+        4313,
+        4313,
+        4313,
+        144541,
+        7710,
+        73258
+      ],
+      "generated_text": "互動牛 mor mor mor빚 BY_inches",
+      "top2_gaps": [
+        0.001543,
+        0.000142,
+        0.001973,
+        0.005198,
+        0.001276,
+        2e-06,
+        0.001321,
+        4.4e-05
+      ],
+      "near_tie_steps": [
+        1,
+        5,
+        7
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          30,
+          8
+        ],
+        "hidden.layers.00": [
+          30,
+          8
+        ],
+        "hidden.layers.01": [
+          30,
+          8
+        ],
+        "hidden.norm": [
+          30,
+          8
+        ],
+        "hidden.positions": [
+          30
+        ],
+        "input_ids": [
+          30
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "long",
+      "kind": "text",
+      "text": "A small inference engine reads a model file, places the weights in memory and runs the network one step at a time. Each step takes the tokens seen so far, looks up their vectors, and passes them through a stack of identical layers. Every layer normalises its input, mixes information across positions with attention, normalises again and then applies a gated feed-forward block. Attention needs the keys and values of every earlier token, so the engine keeps them in a cache instead of computing them again. The cache grows with the length of the conversation, which is why long prompts use more memory than short ones. When many users send requests at once, the engine groups their tokens into one batch so that the hardware stays busy. A scheduler decides which requests run in each step, how many prompt tokens to process, and when to pause a request because memory is running low. After the last layer, a final normalisation and a large matrix multiplication turn the hidden vector into one score for every word piece in the vocabulary. The simplest decoding rule picks the piece with the highest score, appends it to the text and repeats. This rule is called greedy decoding. It is deterministic, which makes it ideal for testing: the same model, the same prompt and the same arithmetic must always give the same answer, token for token, on every run.",
+      "add_special_tokens": true,
+      "file": "long.safetensors",
+      "sha256": "873569ee3c6305dc30cc760882c7b15a4933ab0614e028bc7232cec60d0b53d7",
+      "num_input_tokens": 267,
+      "input_ids": [
+        32,
+        2613,
+        44378,
+        4712,
+        15804,
+        264,
+        1614,
+        1034,
+        11,
+        7482,
+        279,
+        14324,
+        304,
+        4938,
+        323,
+        8473,
+        279,
+        3922,
+        825,
+        3019,
+        518,
+        264,
+        882,
+        13,
+        8886,
+        3019,
+        4990,
+        279,
+        11211,
+        3884,
+        773,
+        3041,
+        11,
+        5868,
+        705,
+        862,
+        22879,
+        11,
+        323,
+        16211,
+        1105,
+        1526,
+        264,
+        5611,
+        315,
+        19516,
+        13617,
+        13,
+        7209,
+        6193,
+        4622,
+        4909,
+        1181,
+        1946,
+        11,
+        62426,
+        1995,
+        3941,
+        9892,
+        448,
+        6529,
+        11,
+        4622,
+        4909,
+        1549,
+        323,
+        1221,
+        16790,
+        264,
+        84711,
+        5395,
+        44804,
+        2504,
+        13,
+        62020,
+        3880,
+        279,
+        6894,
+        323,
+        2750,
+        315,
+        1449,
+        6788,
+        3950,
+        11,
+        773,
+        279,
+        4712,
+        13598,
+        1105,
+        304,
+        264,
+        6500,
+        4518,
+        315,
+        24231,
+        1105,
+        1549,
+        13,
+        576,
+        6500,
+        27715,
+        448,
+        279,
+        3084,
+        315,
+        279,
+        10435,
+        11,
+        892,
+        374,
+        3170,
+        1293,
+        50932,
+        990,
+        803,
+        4938,
+        1091,
+        2805,
+        6174,
+        13,
+        3197,
+        1657,
+        3847,
+        3624,
+        7388,
+        518,
+        3055,
+        11,
+        279,
+        4712,
+        5203,
+        862,
+        11211,
+        1119,
+        825,
+        7162,
+        773,
+        429,
+        279,
+        11773,
+        26558,
+        13028,
+        13,
+        362,
+        28809,
+        27627,
+        892,
+        7388,
+        1598,
+        304,
+        1817,
+        3019,
+        11,
+        1246,
+        1657,
+        9934,
+        11211,
+        311,
+        1882,
+        11,
+        323,
+        979,
+        311,
+        18087,
+        264,
+        1681,
+        1576,
+        4938,
+        374,
+        4303,
+        3347,
+        13,
+        4636,
+        279,
+        1537,
+        6193,
+        11,
+        264,
+        1590,
+        4622,
+        7923,
+        323,
+        264,
+        3460,
+        6172,
+        46444,
+        2484,
+        279,
+        8177,
+        4621,
+        1119,
+        825,
+        5456,
+        369,
+        1449,
+        3409,
+        6573,
+        304,
+        279,
+        34918,
+        13,
+        576,
+        44548,
+        47116,
+        5912,
+        21895,
+        279,
+        6573,
+        448,
+        279,
+        8426,
+        5456,
+        11,
+        906,
+        1412,
+        432,
+        311,
+        279,
+        1467,
+        323,
+        43594,
+        13,
+        1096,
+        5912,
+        374,
+        2598,
+        55980,
+        47116,
+        13,
+        1084,
+        374,
+        72349,
+        11,
+        892,
+        3643,
+        432,
+        10507,
+        369,
+        7497,
+        25,
+        279,
+        1852,
+        1614,
+        11,
+        279,
+        1852,
+        9934,
+        323,
+        279,
+        1852,
+        34784,
+        1969,
+        2677,
+        2968,
+        279,
+        1852,
+        4226,
+        11,
+        3950,
+        369,
+        3950,
+        11,
+        389,
+        1449,
+        1598,
+        13
+      ],
+      "generated_ids": [
+        26077,
+        77282,
+        90573,
+        77282,
+        90573,
+        77282,
+        90573,
+        77282
+      ],
+      "generated_text": " unicode Plaintiffographed Plaintiffographed Plaintiffographed Plaintiff",
+      "top2_gaps": [
+        0.000373,
+        0.000403,
+        6e-06,
+        0.001549,
+        0.000749,
+        0.000704,
+        0.001664,
+        0.001892
+      ],
+      "near_tie_steps": [
+        0,
+        1,
+        2,
+        4,
+        5
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          267,
+          8
+        ],
+        "hidden.layers.00": [
+          267,
+          8
+        ],
+        "hidden.layers.01": [
+          267,
+          8
+        ],
+        "hidden.norm": [
+          267,
+          8
+        ],
+        "hidden.positions": [
+          267
+        ],
+        "input_ids": [
+          267
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    }
+  ],
+  "files": {
+    "ascii.safetensors": "1ec12ea0bd3941998c5551c69112660da2b8da6b4600eeaadc500f18170e7e62",
+    "chat.safetensors": "f45a942737a6b315229103d224505842b840d58b855a5d16f3441835e47920a0",
+    "cjk.safetensors": "5c3b6d30e1695e4958725a6db933966504807d98819611d5f37c50aab794b81a",
+    "tamil.safetensors": "2bf13e3decaf3360082fe8c6c82196027811a59f8bd799c310471830b4388d7a",
+    "emoji.safetensors": "952515e96895e2d19c243e7b17fc2b6e2ef2558ed3f2d553f5d4bc0fb730c11b",
+    "whitespace.safetensors": "ed8422f46182aa641d4b918c0c07567a0f53606064cf9c63a9cb997ffb606cbd",
+    "code.safetensors": "46321f596fa35ca223ca66ff55eb1ffe41d6a680691e598ed146ce22786e5993",
+    "long.safetensors": "873569ee3c6305dc30cc760882c7b15a4933ab0614e028bc7232cec60d0b53d7"
+  }
+}

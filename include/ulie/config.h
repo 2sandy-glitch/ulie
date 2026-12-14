@@ -45,9 +45,10 @@ struct Config {
     std::optional<DType> dtype;  // nullopt: "auto"
     std::string cpu_simd;        // "auto", "scalar", "avx2", "avx512" or "neon" (ULIE_CPU_SIMD)
     std::string force_impl;  // "op:impl[,op:impl]" (ULIE_FORCE_IMPL); checked by the ops registry
+    std::string device;      // "auto", "cpu", "cuda:N" or "hip:N" (T25)
     int64_t max_num_seqs = 0;
     int64_t max_num_batched_tokens = 0;
-    int64_t kv_cache_mib = 0;       // CPU KV cache budget in MiB (the engine's block pool)
+    int64_t kv_cache_mib = 0;       // KV cache budget in MiB (the engine's block pool, CPU or GPU)
     bool chunked_prefill = true;    // split long prompts across steps (T30)
     bool prefix_caching = true;     // reuse cached KV blocks of shared prefixes (T31)
     std::string api_key_file;       // path only; the file is never read or printed here

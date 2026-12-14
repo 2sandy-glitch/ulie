@@ -2,7 +2,7 @@
 
 **One readable C++ engine for LLM serving on NVIDIA, AMD and CPU, with honest numbers.**
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-14 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 ![ULIE architecture v2](docs/images/ulie-architecture-v2.svg)
 
@@ -33,10 +33,10 @@ Python at run time.
 |---|---|---|
 | Phase 0: research, decisions, PRD | From 2026-11-23 | Done; closed 2026-11-30 ([D25](docs/decisions.md)) |
 | Project base: docs, governance, process, source tree plan | 2026-11-30 | Done |
-| Development of v0.1.0 to v0.6.0, four parallel tracks | 2026-11-30 (Mon) to 2026-12-17 (Thu), 18 days | In progress; no engine code yet |
+| Development of v0.1.0 to v0.6.0, four parallel tracks | 2026-11-30 (Mon) to 2026-12-17 (Thu), 18 days | In progress; v0.1.0 gate passed 2026-12-13 ([results](results/v0.1.0/README.md)) |
 | Buffer | 2026-12-18 to 2026-12-19 | Planned |
 | Testing on the owner's hardware and OS matrix | 2026-12-20 to 2026-12-24 | Planned |
-| Version tags v0.1.0 to v0.6.0, in order as gates pass | 2026-12-11 to 2026-12-17 | Planned |
+| Version tags v0.1.0 to v0.6.0, in order as gates pass | 2026-12-11 to 2026-12-17 | v0.1.0 ready to tag; others planned |
 | Go/no-go | 2026-12-24 | Planned |
 
 Daily progress: [docs/plan/status.md](docs/plan/status.md). Dated plan: [docs/plan/timeline.md](docs/plan/timeline.md).

@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <memory>
 #include <ostream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -25,6 +26,7 @@
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
 #include "ops/simd_level.h"
+#include "testkit/results.h"
 #include "ulie/config.h"
 #include "ulie/dtype.h"
 #include "ulie/log.h"
@@ -104,6 +106,18 @@ json caps_json(const ops::DeviceCaps& c) {
 }
 
 // One device: dtype, kernels per op, verdict.
+// The ops a device must run: all of them on the CPU, the GPU forward's own list on a GPU.
+std::span<const ops::OpKind> device_ops(const ops::DeviceCaps& caps) {
+    if (caps.kind == ops::DeviceKind::kCpu) {
+        return ops::kAllOpKinds;
+    }
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+    return gpu::kForwardOps;
+#else
+    return ops::kAllOpKinds;  // no GPU backend in this build
+#endif
+}
+
 json device_json(const ops::Device& device, const ops::OpsRegistry& registry, const Config& config,
                  const ops::SelectOptions& options) {
     const ops::DeviceCaps& caps = device.caps();
@@ -118,7 +132,7 @@ json device_json(const ops::Device& device, const ops::OpsRegistry& registry, co
         reason = std::string(sticky.message());
     }
     const Result<DType> dtype =
-        ops::resolve_dtype(registry, caps, device.id(), config.dtype, ops::kAllOpKinds, nullptr);
+        ops::resolve_dtype(registry, caps, device.id(), config.dtype, device_ops(caps), nullptr);
     json kernels = json::array();
     if (!dtype.ok()) {
         j["dtype"] = nullptr;
@@ -133,7 +147,7 @@ json device_json(const ops::Device& device, const ops::OpsRegistry& registry, co
             per_device.forced_simd.reset();
         }
         bool fell_back = false;
-        for (const ops::OpKind op : ops::kAllOpKinds) {
+        for (const ops::OpKind op : device_ops(caps)) {
             const Result<ops::Selection> s = registry.select(op, *dtype, device, per_device);
             json k = {{"op", ops::op_kind_name(op)}};
             if (!s.ok()) {
@@ -165,6 +179,50 @@ json device_json(const ops::Device& device, const ops::OpsRegistry& registry, co
     j["verdict"] = verdict;
     j["verdict_reason"] = reason;
     return j;
+}
+
+// One device of doctor's report in the results-file shape (test-kit.md section 4, devices[]).
+json results_device(const json& d) {
+    const json& c = d["caps"];
+    const bool cpu = c.value("kind", "") == "cpu";
+    json kernels = json::array();
+    for (const json& k : d["kernels"]) {
+        json fallbacks = json::array();
+        if (k.contains("skipped")) {
+            for (const json& s : k["skipped"]) {
+                fallbacks.push_back(
+                    {{"wanted", s.value("impl", "")}, {"reason", s.value("reason", "")}});
+            }
+        }
+        if (k.value("fell_back", false)) {
+            fallbacks.push_back(
+                {{"wanted", k.value("wanted", "")}, {"reason", k.value("reason", "")}});
+        }
+        kernels.push_back({{"op", k.value("op", "")},
+                           {"chosen", k["impl"].is_string() ? k["impl"].get<std::string>() : ""},
+                           {"fallbacks", fallbacks}});
+    }
+    return {{"id", d["id"]},
+            {"vendor", c.value("vendor", "")},
+            {"name", c.value("name", "")},
+            {"arch", c.value("arch", "")},
+            {"memory_total_bytes", c.value("mem_total_bytes", uint64_t{0})},
+            {"memory_free_bytes", c.value("mem_free_bytes", uint64_t{0})},
+            {"warp_size", c.value("warp_size", 0)},
+            {"compute_units", c.value("compute_units", 0)},
+            {"shared_mem_per_block_bytes",
+             cpu ? uint64_t{0} : c.value("smem_per_block_bytes", uint64_t{0})},
+            {"features",
+             {{"fp16", c.value("fp16", false)},
+              {"bf16", c.value("bf16", false)},
+              {"fp8", c.value("fp8", false)},
+              {"int8", c.value("int8_dot", false)},
+              {"tensor_cores", c.value("tensor_cores", false)}}},
+            {"driver_version", cpu ? "" : c.value("driver_version", "")},
+            {"runtime_version", cpu ? "" : c.value("runtime_version", "")},
+            {"verdict", d["verdict"]},
+            {"verdict_reason", d["verdict_reason"]},
+            {"kernels", kernels}};
 }
 
 std::string gib(uint64_t bytes) {
@@ -317,6 +375,22 @@ int run_doctor(const Config& config, const DoctorArgs& args, std::ostream& out, 
         out << report.dump(2) << '\n';
     } else {
         print_text(report, out);
+    }
+    if (!args.output.empty()) {
+        auto results = testkit::open_results(args.output, args.label, config.cpu_simd);
+        if (!results.ok()) {
+            err << "ulie doctor: error: " << results.status().message() << '\n';
+            return kExitUsage;
+        }
+        json devices_out = json::array();
+        for (const json& d : report["devices"]) {
+            devices_out.push_back(results_device(d));
+        }
+        (*results)["devices"] = devices_out;
+        if (const Status s = testkit::write_results(args.output, *results); !s.ok()) {
+            err << "ulie doctor: error: " << s.message() << '\n';
+            return kExitRuntimeError;
+        }
     }
     return any_usable ? kExitOk : kExitUnsupported;
 }

@@ -72,8 +72,11 @@ TEST(Metrics, LabelValuesAndHelpAreEscaped) {
     reg.gauge("ulie_g", "line one\nback\\slash").set(1);
     const std::string text = reg.write_prometheus();
     EXPECT_EQ(ulie_test::check_prometheus_text(text), "") << text;
-    EXPECT_NE(text.find(R"(# HELP ulie_g line one\nback\\slash)"), std::string::npos);
-    EXPECT_NE(text.find(R"(ulie_g{model_name="a\"b\\c\nd"} 1)"), std::string::npos);
+    // Raw strings outside the macros: MSVC's preprocessor mis-reads them inside macro arguments.
+    const std::string help = R"(# HELP ulie_g line one\nback\\slash)";
+    const std::string sample = R"(ulie_g{model_name="a\"b\\c\nd"} 1)";
+    EXPECT_NE(text.find(help), std::string::npos);
+    EXPECT_NE(text.find(sample), std::string::npos);
 }
 
 TEST(Metrics, HistogramBucketEdgesAndSpecialValues) {

@@ -19,7 +19,7 @@
 #include "backends/cpu/cpu_features.h"
 #include "backends/cpu/cpu_kernels.h"
 #include "commands.h"
-#include "engine/sample_generate.h"
+#include "engine/generate/sample_generate.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"

@@ -1,16 +1,16 @@
 # Installation
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-14 · **Applies to:** v0.1.0 (December 2026)
 
-> **Available from v0.1.0.** No engine code exists yet. This page fixes the shape of the install
-> story so code and docs land together. Every command below is a plan, not a tested instruction.
+> v0.1.0 is installed by building from source. The commands below were run for the v0.1.0 gate on
+> Linux (CPU and CUDA builds) and in CI on Linux and Windows (CPU build).
 
 ## 1. Ways to install
 
 | Way | Who it is for | Status |
 |---|---|---|
-| Build from source with CMake presets | Developers, anyone on an unusual machine | Planned for v0.1.0 (main path) |
-| Pre-built archive per OS and backend | Users who want one binary | Planned for v0.1.0 if the release checklist passes ([releasing](../developer-guide/releasing.md)) |
+| Build from source with CMake presets | Developers, anyone on an unusual machine | v0.1.0 (main path) |
+| Pre-built archive per OS and backend | Users who want one binary | Planned with the release candidates (T36, [releasing](../developer-guide/releasing.md)) |
 | Docker images (CPU, CUDA, ROCm) | Servers and clusters | v0.2 (December) |
 | Package managers (Homebrew tap, others) | Desktop users | After v1.0 |
 
@@ -39,7 +39,10 @@ Until the matrix says otherwise, every cell is "untested".
 
 ## 4. Build from source (summary)
 
-The full guide is [developer-guide/building.md](../developer-guide/building.md). The planned short form:
+The full guide is [developer-guide/building.md](../developer-guide/building.md). Install OpenBLAS
+first (`libopenblas-dev` on Debian and Ubuntu): without a BLAS, CPU matrix products use a
+single-threaded built-in kernel that is about 20 times slower (#127). Configure prints which one it
+found. The short form:
 
 ```sh
 # CPU build, any OS

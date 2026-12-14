@@ -30,8 +30,8 @@
 #include <nlohmann/json.hpp>
 
 #include "backends/cpu/cpu_kernels.h"
-#include "engine/batch_generate.h"
-#include "engine/greedy_generate.h"
+#include "engine/generate/batch_generate.h"
+#include "engine/generate/greedy_generate.h"
 #include "golden_files.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "ulie/status.h"
