@@ -24,7 +24,7 @@
 #include "backends/cpu/paged_kv.h"
 #include "commands.h"
 #include "engine/engine.h"
-#include "kv_cache/block_pool.h"
+#include "kv_cache/blocks/block_pool.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "ops/device.h"
 #include "ops/op_kind.h"

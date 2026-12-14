@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // block_pool.cpp: the block pool (see block_pool.h for the states and rules).
 
-#include "kv_cache/block_pool.h"
+#include "kv_cache/blocks/block_pool.h"
 
 #include <algorithm>
 #include <cstddef>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// kv_cache/siphash.h: SipHash-2-4, the pinned 64-bit hash behind the block hash (D30).
+// kv_cache/hashing/siphash.h: SipHash-2-4, the pinned 64-bit hash behind the block hash (D30).
 #pragma once
 
 #include <cstddef>

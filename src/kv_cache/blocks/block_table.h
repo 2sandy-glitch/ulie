@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// kv_cache/block_table.h: BlockTable, one sequence's ordered block ids and token count.
+// kv_cache/blocks/block_table.h: BlockTable, one sequence's ordered block ids and token count.
 #pragma once
 
 #include <cstdint>
@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-#include "kv_cache/block_pool.h"
+#include "kv_cache/blocks/block_pool.h"
 #include "kv_cache/kv_types.h"
 #include "ulie/status.h"
 

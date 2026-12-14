@@ -71,13 +71,13 @@ Bookkeeping only: no tensor memory and no byte offsets (D30). One engine thread 
 | File | Job |
 |---|---|
 | `kv_types.h` | `BlockId` (int32), `kNullBlock` (-1), `RequestId`, `BlockCopy{src, dst}` |
-| `block_list.h/.cpp` | Intrusive doubly linked FIFO of block ids: O(1) push, pop and remove from the middle |
-| `block_pool.h/.cpp` | `BlockPool`: ids 0..N-1, ref counts, free list and evictable list (both LRU), keys for cached blocks, `num_blocks_for_budget` |
-| `block_table.h/.cpp` | `BlockTable`: block ids plus reserved token count; `append_slots` (all or nothing, copy-on-write), `fork`, `release` (last block first) |
-| `block_table_diff.h/.cpp` | Staged diffs (`kCreate`, `kAppend`, `kReplace`, `kDrop`) and `apply_diffs`, the host replay |
-| `csr_page_table.h/.cpp` | `build_csr`: int32 `indptr`, `indices`, `last_page_len`, with overflow checks |
-| `siphash.h/.cpp` | SipHash-2-4, written from the paper |
-| `block_hash.h/.cpp` | Version-1 block hash, hash chain, `BlockKey` |
+| `blocks/block_list.h/.cpp` | Intrusive doubly linked FIFO of block ids: O(1) push, pop and remove from the middle |
+| `blocks/block_pool.h/.cpp` | `BlockPool`: ids 0..N-1, ref counts, free list and evictable list (both LRU), keys for cached blocks, `num_blocks_for_budget` |
+| `blocks/block_table.h/.cpp` | `BlockTable`: block ids plus reserved token count; `append_slots` (all or nothing, copy-on-write), `fork`, `release` (last block first) |
+| `blocks/block_table_diff.h/.cpp` | Staged diffs (`kCreate`, `kAppend`, `kReplace`, `kDrop`) and `apply_diffs`, the host replay |
+| `page_table/csr_page_table.h/.cpp` | `build_csr`: int32 `indptr`, `indices`, `last_page_len`, with overflow checks |
+| `hashing/siphash.h/.cpp` | SipHash-2-4, written from the paper |
+| `hashing/block_hash.h/.cpp` | Version-1 block hash, hash chain, `BlockKey` |
 | `kv_manager.h/.cpp` | `KvManager`: the FR-S11 interface plus diffs, CSR export and `check_invariants` |
 
 Block states: **free** (ref 0, no key, on the free list), **used** (ref >= 1), **evictable**

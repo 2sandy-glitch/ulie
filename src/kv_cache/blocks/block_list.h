@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// kv_cache/block_list.h: BlockList, an intrusive doubly linked FIFO of block ids.
+// kv_cache/blocks/block_list.h: BlockList, an intrusive doubly linked FIFO of block ids.
 #pragma once
 
 #include <cstdint>

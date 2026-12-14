@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// kv_cache/block_table_diff.h: staged block-table changes (D28) and their replay.
+// kv_cache/blocks/block_table_diff.h: staged block-table changes (D28) and their replay.
 #pragma once
 
 #include <cstdint>

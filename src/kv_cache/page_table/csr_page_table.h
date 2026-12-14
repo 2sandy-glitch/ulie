@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// kv_cache/csr_page_table.h: CSR int32 export of block tables for a batch (FR-K09).
+// kv_cache/page_table/csr_page_table.h: CSR int32 export of block tables for a batch (FR-K09).
 #pragma once
 
 #include <cstddef>
@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-#include "kv_cache/block_table.h"
+#include "kv_cache/blocks/block_table.h"
 #include "ulie/status.h"
 
 // The layout our kernels and FlashInfer both read (ADR-0016):

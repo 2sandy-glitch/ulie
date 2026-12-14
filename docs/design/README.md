@@ -210,7 +210,7 @@ changing kernel contracts.
   calls (see section 7).
 - **Block size** is a setting; each backend reports a preferred size (start at 16).
 - **Block hash:** deterministic and versioned, SipHash-2-4 under a fixed key, no per-process
-  randomness. The exact version-1 byte layout is owned by `src/kv_cache/block_hash.h` and locked
+  randomness. The exact version-1 byte layout is owned by `src/kv_cache/hashing/block_hash.h` and locked
   by test vectors: hash version, parent hash, token count, token ids, then the extras
   `tenant_salt`, `adapter_id` and `multimodal_key`. The extras are all 0 in v0.1.0 (single
   tenant; `tenant_salt` is kept for ADR-0020).

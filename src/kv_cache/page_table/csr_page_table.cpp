@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // csr_page_table.cpp: CSR int32 page-table export with overflow checks.
 
-#include "kv_cache/csr_page_table.h"
+#include "kv_cache/page_table/csr_page_table.h"
 
 #include <limits>
 #include <string>

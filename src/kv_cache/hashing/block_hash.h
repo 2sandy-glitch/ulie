@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// kv_cache/block_hash.h: the deterministic, versioned prefix-cache block hash (D30).
+// kv_cache/hashing/block_hash.h: the deterministic, versioned prefix-cache block hash (D30).
 #pragma once
 
 #include <cstdint>

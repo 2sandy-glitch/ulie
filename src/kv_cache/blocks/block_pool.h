@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// kv_cache/block_pool.h: BlockPool, the fixed set of KV blocks with ref counts and LRU lists.
+// kv_cache/blocks/block_pool.h: BlockPool, the fixed set of KV blocks with ref counts and LRU
+// lists.
 #pragma once
 
 #include <cstdint>
@@ -9,8 +10,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "kv_cache/block_hash.h"
-#include "kv_cache/block_list.h"
+#include "kv_cache/blocks/block_list.h"
+#include "kv_cache/hashing/block_hash.h"
 #include "kv_cache/kv_types.h"
 #include "ulie/status.h"
 
