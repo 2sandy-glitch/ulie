@@ -102,7 +102,10 @@ Result<std::unique_ptr<Engine>> Engine::create(const EngineConfig& config,
             CpuModelRunner::create(model, rows, config.num_blocks, config.block_size));
         return std::unique_ptr<ModelRunner>(std::move(r));
     };
-    return create(config, model.config(), cpu, std::move(sink), log);
+    // The CPU model frees KV blocks outside its sliding window (T37); the GPU path keeps them all.
+    EngineConfig cpu_config = config;
+    cpu_config.scheduler.kv_free_window = static_cast<int64_t>(model.kv_free_window());
+    return create(cpu_config, model.config(), cpu, std::move(sink), log);
 }
 
 Result<std::unique_ptr<Engine>> Engine::create(const EngineConfig& config,
@@ -121,10 +124,8 @@ Result<std::unique_ptr<Engine>> Engine::create(const EngineConfig& config,
         kv::KvManager kv,
         kv::KvManager::create({.num_blocks = config.num_blocks, .block_size = config.block_size}));
     e->kv_ = std::make_unique<kv::KvManager>(std::move(kv));
-    scheduler::SchedulerConfig sched_config = config.scheduler;
-    sched_config.kv_free_window = static_cast<int64_t>(model.kv_free_window());
     ULIE_ASSIGN_OR_RETURN(scheduler::Scheduler sched,
-                          scheduler::Scheduler::create(sched_config, *e->kv_));
+                          scheduler::Scheduler::create(config.scheduler, *e->kv_));
     e->scheduler_ = std::make_unique<scheduler::Scheduler>(std::move(sched));
     ULIE_ASSIGN_OR_RETURN(e->runner_, make_runner(e->rows_));
     e->stats_.max_waiting = config.max_waiting;
