@@ -18,10 +18,10 @@
 #include <utility>
 #include <vector>
 
+#include "backends/cpu/attention/paged_kv.h"
 #include "backends/cpu/cpu_device.h"
 #include "backends/cpu/cpu_features.h"
 #include "backends/cpu/cpu_kernels.h"
-#include "backends/cpu/paged_kv.h"
 #include "commands.h"
 #include "engine/engine.h"
 #include "kv_cache/blocks/block_pool.h"

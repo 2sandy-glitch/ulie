@@ -2,7 +2,7 @@
 // softmax_neon.cpp: stable softmax of one row, NEON. The exp tail is padded with -inf lanes
 // (exp gives 0 there), so it runs the same vector maths as the body.
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_NEON
 #include <algorithm>
@@ -11,8 +11,8 @@
 
 #include <arm_neon.h>
 
-#include "kernel_variants.h"
-#include "simd_math_neon.h"
+#include "backends/cpu/kernel_variants.h"
+#include "backends/cpu/simd/simd_math_neon.h"
 
 namespace ulie::cpu::detail {
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// backends/cpu/simd_math_neon.h: NEON helpers (exp) for arm64. Private.
+// backends/cpu/simd/simd_math_neon.h: NEON helpers (exp) for arm64. Private.
 #pragma once
 
-#include "simd_exp_constants.h"
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_exp_constants.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_NEON
 #include <cstddef>

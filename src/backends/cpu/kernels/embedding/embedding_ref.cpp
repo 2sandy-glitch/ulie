@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-#include "cpu_kernels.h"
+#include "backends/cpu/cpu_kernels.h"
 #include "ulie/check.h"
 #include "ulie/status.h"
 

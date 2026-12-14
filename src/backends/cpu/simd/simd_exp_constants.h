@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// backends/cpu/simd_exp_constants.h: constants of the vector exp (Cephes expf method, as in
+// backends/cpu/simd/simd_exp_constants.h: constants of the vector exp (Cephes expf method, as in
 // avx_mathfun by J. Pommier, zlib licence). Shared by the AVX2, AVX-512 and NEON versions. Private.
 #pragma once
 

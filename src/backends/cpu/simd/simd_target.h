@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// backends/cpu/simd_target.h: which SIMD kernels this build compiles, and the target attributes.
+// backends/cpu/simd/simd_target.h: which SIMD kernels this build compiles, and the target
+// attributes.
 #pragma once
 
 // One binary runs on any CPU of its architecture (D23): the whole build targets the base ISA,

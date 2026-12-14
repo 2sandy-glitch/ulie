@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <numbers>
 
-#include "cpu_kernels.h"
+#include "backends/cpu/cpu_kernels.h"
 #include "ulie/check.h"
 #include "ulie/status.h"
 

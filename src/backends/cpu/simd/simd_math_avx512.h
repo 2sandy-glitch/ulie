@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// backends/cpu/simd_math_avx512.h: AVX-512F helpers (exp, tail masks). Private.
+// backends/cpu/simd/simd_math_avx512.h: AVX-512F helpers (exp, tail masks). Private.
 #pragma once
 
-#include "simd_exp_constants.h"
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_exp_constants.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_X86_SIMD
 #include <cstddef>

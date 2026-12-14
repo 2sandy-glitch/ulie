@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "cpu_kernels.h"
+#include "backends/cpu/cpu_kernels.h"
 #include "ulie/check.h"
 #include "ulie/dtype.h"
 

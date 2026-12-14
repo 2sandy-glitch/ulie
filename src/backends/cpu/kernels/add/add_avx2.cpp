@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // add_avx2.cpp: residual add, AVX2 (8 lanes; the tail uses masked loads and stores).
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_X86_SIMD
 #include <cstddef>
 
 #include <immintrin.h>
 
-#include "kernel_variants.h"
-#include "simd_math_avx2.h"
+#include "backends/cpu/kernel_variants.h"
+#include "backends/cpu/simd/simd_math_avx2.h"
 
 namespace ulie::cpu::detail {
 

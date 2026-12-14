@@ -13,8 +13,8 @@
 #include <numeric>
 #include <vector>
 
-#include "attention_row.h"
-#include "cpu_kernels.h"
+#include "backends/cpu/attention/attention_row.h"
+#include "backends/cpu/cpu_kernels.h"
 #include "ulie/check.h"
 #include "ulie/status.h"
 

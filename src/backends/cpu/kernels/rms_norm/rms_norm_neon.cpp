@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // rms_norm_neon.cpp: RMSNorm, NEON (4 lanes, scalar tail).
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_NEON
 #include <cmath>
@@ -9,8 +9,8 @@
 
 #include <arm_neon.h>
 
-#include "kernel_variants.h"
-#include "simd_math_neon.h"
+#include "backends/cpu/kernel_variants.h"
+#include "backends/cpu/simd/simd_math_neon.h"
 
 namespace ulie::cpu::detail {
 

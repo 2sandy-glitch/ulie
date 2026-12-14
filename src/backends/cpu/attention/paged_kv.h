@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// backends/cpu/paged_kv.h: the CPU backend's paged KV storage (T14), its byte layout (D30), the
-// paged KV write and paged attention kernels.
+// backends/cpu/attention/paged_kv.h: the CPU backend's paged KV storage (T14), its byte layout
+// (D30), the paged KV write and paged attention kernels.
 #pragma once
 
 #include <cstddef>

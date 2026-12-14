@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // dot_axpy_neon.cpp: dot and axpy, NEON (4 lanes, scalar tail).
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_NEON
 #include <cstddef>
 
 #include <arm_neon.h>
 
-#include "kernel_variants.h"
-#include "simd_math_neon.h"
+#include "backends/cpu/kernel_variants.h"
+#include "backends/cpu/simd/simd_math_neon.h"
 
 namespace ulie::cpu::detail {
 

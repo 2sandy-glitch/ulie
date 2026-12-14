@@ -3,7 +3,7 @@
 
 #include <cstddef>
 
-#include "cpu_kernels.h"
+#include "backends/cpu/cpu_kernels.h"
 #include "ulie/check.h"
 
 namespace ulie::cpu {

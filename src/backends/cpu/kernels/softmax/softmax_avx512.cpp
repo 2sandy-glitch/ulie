@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // softmax_avx512.cpp: stable softmax of one row, AVX-512F, same passes as the AVX2 variant.
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_X86_SIMD
 #include <algorithm>
@@ -10,8 +10,8 @@
 
 #include <immintrin.h>
 
-#include "kernel_variants.h"
-#include "simd_math_avx512.h"
+#include "backends/cpu/kernel_variants.h"
+#include "backends/cpu/simd/simd_math_avx512.h"
 
 namespace ulie::cpu::detail {
 

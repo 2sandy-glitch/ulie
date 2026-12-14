@@ -2,7 +2,7 @@
 // rms_norm_avx2.cpp: RMSNorm, AVX2 + FMA. One pass for the sum of squares (two accumulators),
 // one pass for (x * inv_rms) * w; the tail runs through masked loads and stores.
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_X86_SIMD
 #include <cmath>
@@ -10,8 +10,8 @@
 
 #include <immintrin.h>
 
-#include "kernel_variants.h"
-#include "simd_math_avx2.h"
+#include "backends/cpu/kernel_variants.h"
+#include "backends/cpu/simd/simd_math_avx2.h"
 
 namespace ulie::cpu::detail {
 

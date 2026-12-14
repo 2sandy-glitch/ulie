@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // dot_axpy_avx2.cpp: dot (two FMA accumulators) and axpy, AVX2 + FMA, masked tails.
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_X86_SIMD
 #include <cstddef>
 
 #include <immintrin.h>
 
-#include "kernel_variants.h"
-#include "simd_math_avx2.h"
+#include "backends/cpu/kernel_variants.h"
+#include "backends/cpu/simd/simd_math_avx2.h"
 
 namespace ulie::cpu::detail {
 

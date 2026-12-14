@@ -121,7 +121,7 @@ still has no byte offsets; the CPU backend owns the storage and its layout
 | Piece | Where | What |
 |---|---|---|
 | Page table | `KvManager::export_csr(batch)` (T12) | One CSR row per sequence of the step, in batch order; the forward and the kernels read only `indptr` and `indices` |
-| Storage | `ulie::cpu::CpuPagedKvCache` (`backends/cpu/paged_kv.h`) | Per layer K and V `[num_blocks][block_size][kv_heads][head_dim]` FP32, allocated once; `bytes_per_block()` for pool sizing; `copy_block` runs a `BlockCopy` |
+| Storage | `ulie::cpu::CpuPagedKvCache` (`backends/cpu/attention/paged_kv.h`) | Per layer K and V `[num_blocks][block_size][kv_heads][head_dim]` FP32, allocated once; `bytes_per_block()` for pool sizing; `copy_block` runs a `BlockCopy` |
 | Slots | `LlamaCpuModel::forward_paged` | Once per step: `slot = indices[indptr[s] + pos / block_size] * block_size + pos % block_size` per token, checked against the sequence's blocks and the pool |
 | Write | `paged_kv_write` | Each new token's K/V row to its slot, every layer, before attention |
 | Read | `paged_attention` | Each token reads its sequence's keys `0..pos` through the page table |

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // silu_mul_avx512.cpp: SwiGLU, AVX-512F, with avx512_exp and a masked tail.
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_X86_SIMD
 #include <cstddef>
 
 #include <immintrin.h>
 
-#include "kernel_variants.h"
-#include "simd_math_avx512.h"
+#include "backends/cpu/kernel_variants.h"
+#include "backends/cpu/simd/simd_math_avx512.h"
 
 namespace ulie::cpu::detail {
 

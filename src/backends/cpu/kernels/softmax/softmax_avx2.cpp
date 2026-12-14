@@ -2,7 +2,7 @@
 // softmax_avx2.cpp: stable softmax of one row, AVX2 + FMA: a max pass, an exp-and-sum pass with
 // avx2_exp, a scale pass. Masked-off tail lanes are kept out of the max and the sum.
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_X86_SIMD
 #include <algorithm>
@@ -11,8 +11,8 @@
 
 #include <immintrin.h>
 
-#include "kernel_variants.h"
-#include "simd_math_avx2.h"
+#include "backends/cpu/kernel_variants.h"
+#include "backends/cpu/simd/simd_math_avx2.h"
 
 namespace ulie::cpu::detail {
 

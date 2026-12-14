@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// backends/cpu/gemm_check.h: argument checks shared by the GEMM variants (private).
+// backends/cpu/gemm/gemm_check.h: argument checks shared by the GEMM variants (private).
 #pragma once
 
 #include <cstddef>
 
-#include "cpu_kernels.h"
+#include "backends/cpu/cpu_kernels.h"
 #include "ulie/check.h"
 
 namespace ulie::cpu::detail {

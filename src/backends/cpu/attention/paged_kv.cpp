@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // paged_kv.cpp: the CPU paged KV storage, the paged KV write and paged attention (T14).
 
-#include "backends/cpu/paged_kv.h"
+#include "backends/cpu/attention/paged_kv.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,8 +13,8 @@
 #include <utility>
 #include <vector>
 
-#include "attention_row.h"
-#include "cpu_kernels.h"
+#include "backends/cpu/attention/attention_row.h"
+#include "backends/cpu/cpu_kernels.h"
 #include "ulie/check.h"
 #include "ulie/status.h"
 

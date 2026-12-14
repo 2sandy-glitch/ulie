@@ -6,8 +6,8 @@
 #include <cstddef>
 #include <string_view>
 
-#include "cpu_kernels.h"
-#include "gemm_check.h"
+#include "backends/cpu/cpu_kernels.h"
+#include "backends/cpu/gemm/gemm_check.h"
 #include "ulie/check.h"
 
 #if ULIE_HAVE_BLAS

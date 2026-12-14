@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // dot_axpy_avx512.cpp: dot and axpy, AVX-512F, masked tails.
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 #if ULIE_CPU_X86_SIMD
 #include <cstddef>
 
 #include <immintrin.h>
 
-#include "kernel_variants.h"
-#include "simd_math_avx512.h"
+#include "backends/cpu/kernel_variants.h"
+#include "backends/cpu/simd/simd_math_avx512.h"
 
 namespace ulie::cpu::detail {
 

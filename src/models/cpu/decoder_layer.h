@@ -6,8 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "backends/cpu/attention/paged_kv.h"
 #include "backends/cpu/cpu_kernels.h"
-#include "backends/cpu/paged_kv.h"
 #include "models/cpu/aligned_floats.h"
 #include "models/cpu/contiguous_kv_cache.h"
 #include "models/cpu/weight_store.h"
