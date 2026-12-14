@@ -1,0 +1,7 @@
+device cuda:0: 296.581 GB/s, 9.17471 TFLOP/s (best of 3: device-to-device copy of 256 MiB and STREAM Add (3 x 256 MiB) with the add kernel (read + write bytes); FP32 GEMM 4096^3 with cublas)
+PASS kernel.add  bandwidth 283.757 GB/s  roofline 95.6759%
+PASS kernel.silu_mul  bandwidth 300.595 GB/s  roofline 101.353%
+PASS kernel.rms_norm  bandwidth 211.001 GB/s  roofline 71.1445%
+PASS decode-b1  decode_tokens_per_s 77.6444 tokens/s  time_per_token 12.8792 ms  ttft 27.0684 ms  roofline 63.5762%
+PASS prefill-512  prefill_tokens_per_s 3770.24 tokens/s  ttft 135.8 ms  roofline 38.6384%
+PASS serve-8  itl_p50 17.7634 ms  itl_p95 21.7191 ms  itl_p99 24.763 ms  throughput 409.633 tokens/s  ttft_p50 91.1113 ms  ttft_p95 210.682 ms  ttft_p99 210.682 ms
