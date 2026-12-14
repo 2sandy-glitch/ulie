@@ -8,7 +8,7 @@
 #include <memory>
 #include <span>
 
-#include "kv_cache/block_table_diff.h"
+#include "kv_cache/blocks/block_table_diff.h"
 #include "models/gpu/gpu_llama_model.h"
 #include "ulie/status.h"
 

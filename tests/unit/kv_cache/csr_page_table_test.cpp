@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // csr_page_table_test.cpp: CSR export against a hand-built example and its error paths.
 
-#include "kv_cache/csr_page_table.h"
+#include "kv_cache/page_table/csr_page_table.h"
 
 #include <limits>
 #include <vector>

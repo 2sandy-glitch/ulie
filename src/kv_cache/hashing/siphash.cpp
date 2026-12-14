@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // siphash.cpp: SipHash-2-4 (see siphash.h for the reference).
 
-#include "kv_cache/siphash.h"
+#include "kv_cache/hashing/siphash.h"
 
 #include <bit>
 

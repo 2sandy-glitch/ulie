@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // block_hash.cpp: version-1 block hash input layout and the hash chain.
 
-#include "kv_cache/block_hash.h"
+#include "kv_cache/hashing/block_hash.h"
 
 #include <cstddef>
 #include <string>
 #include <type_traits>
 
-#include "kv_cache/siphash.h"
+#include "kv_cache/hashing/siphash.h"
 
 namespace ulie::kv {
 namespace {

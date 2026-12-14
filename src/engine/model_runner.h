@@ -21,7 +21,7 @@
 
 #include "backends/cpu/paged_kv.h"
 #include "engine/state_rows.h"
-#include "kv_cache/block_table_diff.h"
+#include "kv_cache/blocks/block_table_diff.h"
 #include "kv_cache/kv_manager.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/sampler.h"

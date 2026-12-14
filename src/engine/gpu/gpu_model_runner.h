@@ -14,7 +14,7 @@
 
 #include "engine/model_runner.h"
 #include "engine/state_rows.h"
-#include "kv_cache/block_table_diff.h"
+#include "kv_cache/blocks/block_table_diff.h"
 #include "kv_cache/kv_manager.h"
 #include "models/gpu/gpu_llama_model.h"
 #include "sampler/sampler.h"
