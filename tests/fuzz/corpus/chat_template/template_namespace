@@ -1,0 +1,1 @@
+{% set ns = namespace(n=0) %}{% for i in range(10) %}{% set ns.n = ns.n + i %}{% endfor %}{{ ns.n }}{{ messages | length }}

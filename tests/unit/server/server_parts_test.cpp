@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include "loader_test_util.h"
 #include "server/api_error.h"
 #include "server/auth.h"
 #include "server/byte_codec.h"
@@ -222,23 +223,15 @@ TEST(ApiKeys, BearerHeader) {
 
 class KeyFile {
 public:
-    explicit KeyFile(const std::string& content) {
-        path_ = std::filesystem::temp_directory_path() /
-                ("ulie_keys_" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) +
-                 "_" + ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    // A per-test, per-process folder (TempDir), so two ctest runs on one machine do not share it.
+    explicit KeyFile(const std::string& content) : path_(dir_ / "keys") {
         std::ofstream(path_) << content;
     }
-
-    KeyFile(const KeyFile&) = delete;
-    KeyFile& operator=(const KeyFile&) = delete;
-    KeyFile(KeyFile&&) = delete;
-    KeyFile& operator=(KeyFile&&) = delete;
-
-    ~KeyFile() { std::filesystem::remove(path_); }
 
     [[nodiscard]] const std::filesystem::path& path() const { return path_; }
 
 private:
+    ulie::loader::testing::TempDir dir_;
     std::filesystem::path path_;
 };
 

@@ -334,8 +334,11 @@ TEST(TokenLimits, DefaultsAndContext) {
 TEST(JsonDepth, DeepNestingIsRefusedBeforeParsing) {
     EXPECT_TRUE(ulie::server::json_depth_within(R"({"a":[1,{"b":2}]})", 3));
     EXPECT_FALSE(ulie::server::json_depth_within(R"({"a":[1,{"b":2}]})", 2));
-    EXPECT_TRUE(ulie::server::json_depth_within(R"({"a":"[[[[[[["})", 1));  // inside a string
-    EXPECT_TRUE(ulie::server::json_depth_within(R"({"a":"\"[[[["})", 1));   // escaped quote
+    // Raw strings outside the macros: MSVC's preprocessor mis-reads them inside macro arguments.
+    const std::string in_string = R"({"a":"[[[[[[["})";
+    const std::string escaped_quote = R"({"a":"\"[[[["})";
+    EXPECT_TRUE(ulie::server::json_depth_within(in_string, 1));
+    EXPECT_TRUE(ulie::server::json_depth_within(escaped_quote, 1));
     EXPECT_FALSE(ulie::server::json_depth_within(std::string(10000, '['), 64));
 }
 

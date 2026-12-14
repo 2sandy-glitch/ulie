@@ -1,0 +1,1 @@
+{"messages":[{"role":"user","content":[{"type":"text","text":"Hi"}]}],"chat_template_kwargs":{"enable_thinking":false},"n":1,"stream":true}

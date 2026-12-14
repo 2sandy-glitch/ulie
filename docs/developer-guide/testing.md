@@ -26,7 +26,7 @@ test strategy parts of [ADR-0021](../adr/0021-testing-and-benchmarking-approach.
 | Kernel | `tests/kernels/` | RMSNorm GPU vs CPU twin over a shape grid, with NaN poison and canary bytes around buffers | Seconds to minutes |
 | Golden | `tests/golden/` | Qwen3-0.6B greedy tokens and per-layer diffs vs HF | Minutes |
 | Integration | `tests/integration/` | Scheduler with a fake model replays the S3 spike traces step by step; HTTP + SSE round trips | Minutes |
-| Fuzz | `tests/fuzz/` | safetensors header, JSON requests, chat template input | Short in CI, long on demand |
+| Fuzz | `tests/fuzz/` | safetensors header, KV operations, model config, JSON requests, chat templates (T32) | 60 s per target in CI (`fuzz` job), longer on demand: `make fuzz FUZZ_SECONDS=600` |
 
 ### Kernel test rules
 
@@ -68,7 +68,9 @@ Agents leave generated golden files uncommitted for step 3. They never commit th
 
 | Runs | CI (every push and PR) | Santhosh's machines |
 |---|---|---|
-| Unit, integration, fuzz (short) | Linux, Windows, macOS; x64 and arm64 | On demand |
+| Unit, integration | Linux, Windows, macOS; x64 and arm64 | On demand |
+| Fuzz (60 s per target, `scripts/run_fuzzers.sh`) | Linux x64, Clang | `make fuzz` |
+| Invariance suite (`make invariance`) | Linux, with the unit tests | `make invariance` |
 | CPU golden tests | Linux x64 at least; others when time allows | Yes |
 | Sanitizer builds (ASan/UBSan, TSan) | Linux | On demand |
 | CUDA and HIP compile + register/spill report | Yes, compile only (no GPU) | n/a |
@@ -86,6 +88,13 @@ ctest --preset cpu -L golden          # one label
 ulie selftest --suite full            # on a GPU machine
 ulie selftest --mutants               # mutation self-test
 ```
+
+Fuzz targets are libFuzzer executables, not ctest entries: `scripts/run_fuzzers.sh` runs each one
+from a copy of its seed corpus with its dictionary (`tests/fuzz/<name>.dict`) and value profiling.
+Without the dictionary and value profiling, a planted off-by-one in the token-id check was not
+found in 120 s; with them it was found in under a minute (T32). The invariance suite is a named
+set of tests (`INVARIANCE_LIST` in the Makefile), not a label, because the tests live inside the
+engine and forward test binaries.
 
 Labels: `unit`, `kernel`, `golden`, `integration`, `fuzz`, `slow`; also `smoke` (runs the `ulie`
 program), `third_party` (pinned libraries build with ULIE's flags) and `guards` (the guard scripts,
@@ -123,3 +132,40 @@ environment error).
 passes with it or with no golden change. Each case works in its own temporary folder, never in the
 repo. Without bash (Windows) the cases are reported as skipped, not passed.
 
+
+## 7. Mutation self-test and failure paths (T33)
+
+A test suite is only useful if it fails on real bugs. `ulie_mutation_self_tests`
+(`tests/integration/models/mutation_self_test.cpp`) plants one bug in each of five ops and runs the
+golden check (exact greedy ids, golden top-20 logits, every prefill layer, within
+`tests/golden/tolerances.json`). The correct kernels must pass; every mutant must fail. The model
+reads its kernel table through a pointer, so one loaded model runs all six tables.
+
+| Op | Planted bug | First tensor that fails (laptop, all four golden models) |
+|---|---|---|
+| `rms_norm` | Mean of squares over n - 1 instead of n | `hidden.layers.00` |
+| `rope` | Neighbour pairs rotated (GPT-J layout) instead of the half split | `hidden.layers.00` |
+| `silu_mul` | Gate and up swapped | `hidden.layers.00` |
+| `softmax` | Last visible key dropped (causal row one too short) | `hidden.layers.00` |
+| `gemm` | Last term of the inner dimension dropped | `hidden.layers.00` |
+
+A first rope mutant, "every position + 1", was not caught, and that is correct: attention sees
+only the distance between query and key positions, so shifting all of them changes nothing. Such
+an equivalent mutant is not a bug, so it was replaced. Like the golden tests, this test needs the
+golden files and the pinned weights (label `golden`); a model without weights is skipped.
+
+Out of memory gives a typed `kResourceExhausted` error, never a crash:
+
+| Where | What the caller gets | Test |
+|---|---|---|
+| Model load (FP32 weights) | `model load: out of memory: the FP32 weights of DIR need about N bytes` | `OutOfMemory.ModelLoadIsResourceExhausted` |
+| Paged KV cache | `paged KV: out of memory for N bytes; use fewer KV blocks` | `OutOfMemory.PagedKvCacheIsResourceExhausted` |
+| Engine step | That step's requests finish with `kError` / `kResourceExhausted`; the engine keeps serving | `TinyEngine.OutOfMemoryInAStepFailsItsRequestsAndTheEngineGoesOn` |
+| Serial engine (`ulie serve` T17 path) | The request fails with `kResourceExhausted` instead of `kInternal` | - |
+
+The first two tests lower `RLIMIT_AS` in a forked child just above what it already uses, and
+check that the same call with enough room succeeds. They run on Linux without ASan or TSan (both
+reserve terabytes of address space) and skip elsewhere. The engine test makes `gemm` throw
+`std::bad_alloc`, so it runs on every build. Client disconnect cancels the request; T17 tests
+that (`http_api_test.cpp`, `StreamClientDisconnectCancelsTheRequest` and
+`PlainClientDisconnectCancelsTheRequest`).

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -79,14 +80,14 @@ Status validate(const EngineConfig& config) {
     return {};
 }
 
-Engine::Engine(const EngineConfig& config, const models::cpu::LlamaCpuModel& model, OutputSink sink,
+Engine::Engine(const EngineConfig& config, const models::ModelConfig& model_config, OutputSink sink,
                Logger* log)
     : config_(config),
-      model_(&model),
+      model_config_(&model_config),
       sink_(std::move(sink)),
       log_(log),
       rows_(static_cast<std::size_t>(config.scheduler.max_num_seqs) + config.max_waiting) {
-    for (const int64_t id : model.config().stop_token_ids()) {
+    for (const int64_t id : model_config.stop_token_ids()) {
         model_eos_.push_back(static_cast<int32_t>(id));
     }
 }
@@ -94,11 +95,28 @@ Engine::Engine(const EngineConfig& config, const models::cpu::LlamaCpuModel& mod
 Result<std::unique_ptr<Engine>> Engine::create(const EngineConfig& config,
                                                const models::cpu::LlamaCpuModel& model,
                                                OutputSink sink, Logger* log) {
+    const RunnerFactory cpu =
+        [&model, &config](const RowTable& rows) -> Result<std::unique_ptr<ModelRunner>> {
+        ULIE_ASSIGN_OR_RETURN(
+            std::unique_ptr<CpuModelRunner> r,
+            CpuModelRunner::create(model, rows, config.num_blocks, config.block_size));
+        return std::unique_ptr<ModelRunner>(std::move(r));
+    };
+    return create(config, model.config(), cpu, std::move(sink), log);
+}
+
+Result<std::unique_ptr<Engine>> Engine::create(const EngineConfig& config,
+                                               const models::ModelConfig& model_config,
+                                               const RunnerFactory& make_runner, OutputSink sink,
+                                               Logger* log) {
     ULIE_RETURN_IF_ERROR(validate(config));
     if (!sink) {
         return Status::invalid_argument("engine: an output sink is required");
     }
-    std::unique_ptr<Engine> e(new Engine(config, model, std::move(sink), log));
+    if (!make_runner) {
+        return Status::invalid_argument("engine: a runner factory is required");
+    }
+    std::unique_ptr<Engine> e(new Engine(config, model_config, std::move(sink), log));
     ULIE_ASSIGN_OR_RETURN(
         kv::KvManager kv,
         kv::KvManager::create({.num_blocks = config.num_blocks, .block_size = config.block_size}));
@@ -106,8 +124,7 @@ Result<std::unique_ptr<Engine>> Engine::create(const EngineConfig& config,
     ULIE_ASSIGN_OR_RETURN(scheduler::Scheduler sched,
                           scheduler::Scheduler::create(config.scheduler, *e->kv_));
     e->scheduler_ = std::make_unique<scheduler::Scheduler>(std::move(sched));
-    ULIE_ASSIGN_OR_RETURN(
-        e->runner_, CpuModelRunner::create(model, e->rows_, config.num_blocks, config.block_size));
+    ULIE_ASSIGN_OR_RETURN(e->runner_, make_runner(e->rows_));
     e->stats_.max_waiting = config.max_waiting;
     e->stats_.kv_blocks_total = config.num_blocks;
     return e;
@@ -118,7 +135,7 @@ Engine::~Engine() {
 }
 
 Status Engine::submit(EngineRequest request) {
-    const int64_t vocab = model_->config().vocab_size;
+    const int64_t vocab = model_config_->vocab_size;
     if (request.prompt.empty()) {
         return Status::invalid_argument("engine: the prompt has no tokens");
     }
@@ -129,7 +146,7 @@ Status Engine::submit(EngineRequest request) {
         }
     }
     ULIE_RETURN_IF_ERROR(sampler::validate(request.params, vocab));
-    const int64_t max_pos = model_->config().max_position_embeddings;
+    const int64_t max_pos = model_config_->max_position_embeddings;
     const auto total = static_cast<int64_t>(request.prompt.size()) + request.params.max_tokens;
     if (max_pos > 0 && total > max_pos) {
         return Status::invalid_argument("engine: prompt plus max_tokens (" + std::to_string(total) +
@@ -365,7 +382,16 @@ Result<bool> Engine::step() {
                 "engine: no request can make progress (KV pool too small for the running "
                 "requests)"));
         } else {
-            Result<scheduler::StepResult> result = runner_->execute(*plan, *scheduler_, *kv_);
+            // Out of memory in the step fails this step's requests with a typed error; the
+            // engine keeps serving. Prefix-cache keys are added only after a step succeeds, so no
+            // half-written block is ever reused.
+            Result<scheduler::StepResult> result = [&]() -> Result<scheduler::StepResult> {
+                try {
+                    return runner_->execute(*plan, *scheduler_, *kv_);
+                } catch (const std::bad_alloc&) {
+                    return Status::resource_exhausted("engine: out of memory in a model step");
+                }
+            }();
             if (!result.ok()) {
                 fail_all(result.status());
             } else {

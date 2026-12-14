@@ -1,0 +1,1190 @@
+{
+  "format_version": 1,
+  "model": "tiny-llama3.2",
+  "repo": "trl-internal-testing/tiny-LlamaForCausalLM-3.2",
+  "revision": "ca56c655e3da5ec96243a4b470faf767a3085783",
+  "family": "llama3",
+  "kind": "tiny-random",
+  "config": {
+    "architectures": [
+      "LlamaForCausalLM"
+    ],
+    "model_type": "llama",
+    "num_hidden_layers": 2,
+    "hidden_size": 8,
+    "intermediate_size": 32,
+    "num_attention_heads": 4,
+    "num_key_value_heads": 2,
+    "head_dim": 8,
+    "vocab_size": 128256,
+    "rms_norm_eps": 1e-05,
+    "rope_parameters": {
+      "factor": 32.0,
+      "high_freq_factor": 4.0,
+      "low_freq_factor": 1.0,
+      "original_max_position_embeddings": 8192,
+      "rope_type": "llama3",
+      "rope_theta": 500000.0
+    },
+    "tie_word_embeddings": true,
+    "attention_bias": false,
+    "bos_token_id": 128000,
+    "eos_token_id": [
+      128001,
+      128008,
+      128009
+    ]
+  },
+  "settings": {
+    "dtype": "float32",
+    "device": "cpu",
+    "attn_implementation": "eager",
+    "torch_threads": 1,
+    "deterministic_algorithms": true,
+    "decoding": "greedy argmax, KV cache, EOS does not stop generation",
+    "new_tokens": 8,
+    "top_k": 20,
+    "full_logit_steps": 2,
+    "full_logits_prompts": [
+      "ascii",
+      "chat"
+    ],
+    "activation_positions": "all",
+    "activations_from": "prefill pass; forward hooks on embed_tokens, each decoder layer, final norm",
+    "near_tie_gap": 0.001
+  },
+  "tools": {
+    "python": "3.12.13",
+    "torch": "2.15.0+cpu",
+    "transformers": "5.24.1",
+    "tokenizers": "0.23.3",
+    "safetensors": "0.8.0",
+    "huggingface_hub": "2.5.0",
+    "numpy": "2.5.5",
+    "script": "tools/golden/make_goldens.py"
+  },
+  "generated_on": "2026-12-01",
+  "prompts": [
+    {
+      "id": "ascii",
+      "kind": "text",
+      "text": "The capital of France is",
+      "add_special_tokens": true,
+      "file": "ascii.safetensors",
+      "sha256": "c6dd15ce67c54bba180f9ba87532e3a3e1ae126ba86d27c2bde83ebc90b07afc",
+      "num_input_tokens": 6,
+      "input_ids": [
+        128000,
+        791,
+        6864,
+        315,
+        9822,
+        374
+      ],
+      "generated_ids": [
+        115999,
+        57728,
+        57728,
+        80006,
+        80006,
+        80006,
+        123817,
+        55144
+      ],
+      "generated_text": "vala forge forge_HandleTypeDef_HandleTypeDef_HandleTypeDef Kanunu.borderColor",
+      "top2_gaps": [
+        5.7e-05,
+        0.0027,
+        0.000959,
+        0.000452,
+        0.000875,
+        5.3e-05,
+        8.6e-05,
+        0.001181
+      ],
+      "near_tie_steps": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          6,
+          8
+        ],
+        "hidden.layers.00": [
+          6,
+          8
+        ],
+        "hidden.layers.01": [
+          6,
+          8
+        ],
+        "hidden.norm": [
+          6,
+          8
+        ],
+        "hidden.positions": [
+          6
+        ],
+        "input_ids": [
+          6
+        ],
+        "logits_full": [
+          2,
+          128256
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "chat",
+      "kind": "chat",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful assistant. Answer in one short sentence."
+        },
+        {
+          "role": "user",
+          "content": "Why is the sky blue?"
+        }
+      ],
+      "template_kwargs": {
+        "add_generation_prompt": true,
+        "date_string": "26 Jul 2024",
+        "enable_thinking": true
+      },
+      "chat_template_text": "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\nCutting Knowledge Date: December 2023\nToday Date: 26 Jul 2024\n\nYou are a helpful assistant. Answer in one short sentence.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nWhy is the sky blue?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n",
+      "add_special_tokens": false,
+      "file": "chat.safetensors",
+      "sha256": "71b7465c6a5d46ef8bbf172852b7f4c00a0b95e5cd0b1209b29124bc4139562c",
+      "num_input_tokens": 53,
+      "input_ids": [
+        128000,
+        128006,
+        9125,
+        128007,
+        271,
+        38766,
+        1303,
+        33025,
+        2696,
+        25,
+        6790,
+        220,
+        2366,
+        18,
+        198,
+        15724,
+        2696,
+        25,
+        220,
+        1627,
+        10263,
+        220,
+        2366,
+        19,
+        271,
+        2675,
+        527,
+        264,
+        11190,
+        18328,
+        13,
+        22559,
+        304,
+        832,
+        2875,
+        11914,
+        13,
+        128009,
+        128006,
+        882,
+        128007,
+        271,
+        10445,
+        374,
+        279,
+        13180,
+        6437,
+        30,
+        128009,
+        128006,
+        78191,
+        128007,
+        271
+      ],
+      "generated_ids": [
+        47167,
+        30941,
+        94225,
+        96871,
+        41652,
+        77496,
+        30941,
+        55144
+      ],
+      "generated_text": "recognized OPEN BlueprintReadOnly.setFillichiЂ OPEN.borderColor",
+      "top2_gaps": [
+        0.000903,
+        0.002939,
+        0.00303,
+        0.001508,
+        0.000126,
+        0.000111,
+        0.001633,
+        0.001169
+      ],
+      "near_tie_steps": [
+        0,
+        4,
+        5
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          53,
+          8
+        ],
+        "hidden.layers.00": [
+          53,
+          8
+        ],
+        "hidden.layers.01": [
+          53,
+          8
+        ],
+        "hidden.norm": [
+          53,
+          8
+        ],
+        "hidden.positions": [
+          53
+        ],
+        "input_ids": [
+          53
+        ],
+        "logits_full": [
+          2,
+          128256
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "cjk",
+      "kind": "text",
+      "text": "北京是中国的首都，东京是日本的首都。",
+      "add_special_tokens": true,
+      "file": "cjk.safetensors",
+      "sha256": "c3b2a901a0e780ba175c10f52b4adf592f4d625703c37392751e7cd9a617b7e2",
+      "num_input_tokens": 16,
+      "input_ids": [
+        128000,
+        70090,
+        21043,
+        59795,
+        9554,
+        61075,
+        72368,
+        3922,
+        68464,
+        47653,
+        21043,
+        102433,
+        9554,
+        61075,
+        72368,
+        1811
+      ],
+      "generated_ids": [
+        70598,
+        70598,
+        2131,
+        2131,
+        2131,
+        70598,
+        70598,
+        2131
+      ],
+      "generated_text": " inhabited inhabited555555 inhabited inhabited55",
+      "top2_gaps": [
+        0.001182,
+        0.000682,
+        0.000261,
+        0.001137,
+        0.000314,
+        0.000189,
+        0.000489,
+        0.000151
+      ],
+      "near_tie_steps": [
+        1,
+        2,
+        4,
+        5,
+        6,
+        7
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          16,
+          8
+        ],
+        "hidden.layers.00": [
+          16,
+          8
+        ],
+        "hidden.layers.01": [
+          16,
+          8
+        ],
+        "hidden.norm": [
+          16,
+          8
+        ],
+        "hidden.positions": [
+          16
+        ],
+        "input_ids": [
+          16
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "tamil",
+      "kind": "text",
+      "text": "தமிழ் உலகின் மிகப் பழமையான மொழிகளில் ஒன்று.",
+      "add_special_tokens": true,
+      "file": "tamil.safetensors",
+      "sha256": "41f153e1e51fac183b227bf49d8686c68b58814045cdfd08bd044b7c4df08f33",
+      "num_input_tokens": 59,
+      "input_ids": [
+        128000,
+        20627,
+        97,
+        20627,
+        106,
+        100112,
+        112,
+        47454,
+        71697,
+        231,
+        20627,
+        110,
+        20627,
+        243,
+        100112,
+        102,
+        47454,
+        71697,
+        106,
+        100112,
+        243,
+        20627,
+        103,
+        47454,
+        71697,
+        103,
+        20627,
+        112,
+        20627,
+        106,
+        32601,
+        230,
+        20627,
+        107,
+        20627,
+        122,
+        20627,
+        102,
+        71697,
+        106,
+        32601,
+        232,
+        20627,
+        112,
+        100112,
+        243,
+        20627,
+        111,
+        100112,
+        110,
+        47454,
+        71697,
+        240,
+        20627,
+        102,
+        64500,
+        109,
+        84298,
+        13
+      ],
+      "generated_ids": [
+        11678,
+        76019,
+        103290,
+        103290,
+        103290,
+        103290,
+        70598,
+        70598
+      ],
+      "generated_text": " variantingtồnồnồnồn inhabited inhabited",
+      "top2_gaps": [
+        0.000401,
+        0.000244,
+        0.001351,
+        0.001407,
+        0.001502,
+        0.000417,
+        0.000495,
+        0.001578
+      ],
+      "near_tie_steps": [
+        0,
+        1,
+        5,
+        6
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          59,
+          8
+        ],
+        "hidden.layers.00": [
+          59,
+          8
+        ],
+        "hidden.layers.01": [
+          59,
+          8
+        ],
+        "hidden.norm": [
+          59,
+          8
+        ],
+        "hidden.positions": [
+          59
+        ],
+        "input_ids": [
+          59
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "emoji",
+      "kind": "text",
+      "text": "Weather today: ☀️ then 🌧️, so take an umbrella ☂️ 👍🏽",
+      "add_special_tokens": true,
+      "file": "emoji.safetensors",
+      "sha256": "a4f215c4f8016c75a9b5dd51c34ddcba4507eeda538626cbf83147f594e14177",
+      "num_input_tokens": 25,
+      "input_ids": [
+        128000,
+        30081,
+        3432,
+        25,
+        26182,
+        222,
+        31643,
+        1243,
+        11410,
+        234,
+        100,
+        31643,
+        11,
+        779,
+        1935,
+        459,
+        48998,
+        26182,
+        224,
+        31643,
+        62904,
+        235,
+        9468,
+        237,
+        121
+      ],
+      "generated_ids": [
+        85717,
+        85717,
+        85717,
+        22893,
+        85717,
+        22893,
+        22893,
+        22893
+      ],
+      "generated_text": "DataManagerDataManagerDataManagerempoDataManagerempoempoempo",
+      "top2_gaps": [
+        0.000125,
+        0.000474,
+        0.000183,
+        1.8e-05,
+        0.000158,
+        1.2e-05,
+        0.000111,
+        0.000187
+      ],
+      "near_tie_steps": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          25,
+          8
+        ],
+        "hidden.layers.00": [
+          25,
+          8
+        ],
+        "hidden.layers.01": [
+          25,
+          8
+        ],
+        "hidden.norm": [
+          25,
+          8
+        ],
+        "hidden.positions": [
+          25
+        ],
+        "input_ids": [
+          25
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "whitespace",
+      "kind": "text",
+      "text": "a  b   c\t\td\n\n\n    e\r\n  \t f      ",
+      "add_special_tokens": true,
+      "file": "whitespace.safetensors",
+      "sha256": "bfb6c4f397d50e2bc3764d71190683e82efc8f4028e422221b87db8263ad9b0a",
+      "num_input_tokens": 15,
+      "input_ids": [
+        128000,
+        64,
+        220,
+        293,
+        256,
+        272,
+        197,
+        2765,
+        1432,
+        262,
+        384,
+        319,
+        19827,
+        282,
+        996
+      ],
+      "generated_ids": [
+        51666,
+        51666,
+        51666,
+        51666,
+        51666,
+        51666,
+        51666,
+        51666
+      ],
+      "generated_text": "shoppingshoppingshoppingshoppingshoppingshoppingshoppingshopping",
+      "top2_gaps": [
+        0.004086,
+        0.004787,
+        0.00398,
+        0.002681,
+        0.003908,
+        0.004293,
+        0.00327,
+        0.002369
+      ],
+      "near_tie_steps": [],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          15,
+          8
+        ],
+        "hidden.layers.00": [
+          15,
+          8
+        ],
+        "hidden.layers.01": [
+          15,
+          8
+        ],
+        "hidden.norm": [
+          15,
+          8
+        ],
+        "hidden.positions": [
+          15
+        ],
+        "input_ids": [
+          15
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "code",
+      "kind": "text",
+      "text": "def fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)\n",
+      "add_special_tokens": true,
+      "file": "code.safetensors",
+      "sha256": "1c206e9a87136ebbee95553982d121bf03cd7656e0345e2cb2323d040abcbb14",
+      "num_input_tokens": 31,
+      "input_ids": [
+        128000,
+        755,
+        16178,
+        1471,
+        997,
+        262,
+        422,
+        308,
+        366,
+        220,
+        17,
+        512,
+        286,
+        471,
+        308,
+        198,
+        262,
+        471,
+        16178,
+        1471,
+        482,
+        220,
+        16,
+        8,
+        489,
+        16178,
+        1471,
+        482,
+        220,
+        17,
+        340
+      ],
+      "generated_ids": [
+        111470,
+        91250,
+        74208,
+        26221,
+        66258,
+        74208,
+        49289,
+        117941
+      ],
+      "generated_text": "ลด managerial_FW ();\n\n bufferSize_FW_ylabel/|",
+      "top2_gaps": [
+        0.000768,
+        0.000241,
+        0.000685,
+        0.000233,
+        0.001132,
+        0.002563,
+        8.4e-05,
+        0.000371
+      ],
+      "near_tie_steps": [
+        0,
+        1,
+        2,
+        3,
+        6,
+        7
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          31,
+          8
+        ],
+        "hidden.layers.00": [
+          31,
+          8
+        ],
+        "hidden.layers.01": [
+          31,
+          8
+        ],
+        "hidden.norm": [
+          31,
+          8
+        ],
+        "hidden.positions": [
+          31
+        ],
+        "input_ids": [
+          31
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    },
+    {
+      "id": "long",
+      "kind": "text",
+      "text": "A small inference engine reads a model file, places the weights in memory and runs the network one step at a time. Each step takes the tokens seen so far, looks up their vectors, and passes them through a stack of identical layers. Every layer normalises its input, mixes information across positions with attention, normalises again and then applies a gated feed-forward block. Attention needs the keys and values of every earlier token, so the engine keeps them in a cache instead of computing them again. The cache grows with the length of the conversation, which is why long prompts use more memory than short ones. When many users send requests at once, the engine groups their tokens into one batch so that the hardware stays busy. A scheduler decides which requests run in each step, how many prompt tokens to process, and when to pause a request because memory is running low. After the last layer, a final normalisation and a large matrix multiplication turn the hidden vector into one score for every word piece in the vocabulary. The simplest decoding rule picks the piece with the highest score, appends it to the text and repeats. This rule is called greedy decoding. It is deterministic, which makes it ideal for testing: the same model, the same prompt and the same arithmetic must always give the same answer, token for token, on every run.",
+      "add_special_tokens": true,
+      "file": "long.safetensors",
+      "sha256": "48cbe6fbfe5f9b9c95f7317014db42b96bb5061d6064f240739967a2d780e318",
+      "num_input_tokens": 268,
+      "input_ids": [
+        128000,
+        32,
+        2678,
+        45478,
+        4817,
+        16181,
+        264,
+        1646,
+        1052,
+        11,
+        7634,
+        279,
+        14661,
+        304,
+        5044,
+        323,
+        8640,
+        279,
+        4009,
+        832,
+        3094,
+        520,
+        264,
+        892,
+        13,
+        9062,
+        3094,
+        5097,
+        279,
+        11460,
+        3970,
+        779,
+        3117,
+        11,
+        5992,
+        709,
+        872,
+        23728,
+        11,
+        323,
+        16609,
+        1124,
+        1555,
+        264,
+        5729,
+        315,
+        20086,
+        13931,
+        13,
+        7357,
+        6324,
+        4725,
+        5014,
+        1202,
+        1988,
+        11,
+        63526,
+        2038,
+        4028,
+        10093,
+        449,
+        6666,
+        11,
+        4725,
+        5014,
+        1578,
+        323,
+        1243,
+        17208,
+        264,
+        85811,
+        5510,
+        45904,
+        2565,
+        13,
+        63120,
+        3966,
+        279,
+        7039,
+        323,
+        2819,
+        315,
+        1475,
+        6931,
+        4037,
+        11,
+        779,
+        279,
+        4817,
+        13912,
+        1124,
+        304,
+        264,
+        6636,
+        4619,
+        315,
+        25213,
+        1124,
+        1578,
+        13,
+        578,
+        6636,
+        28815,
+        449,
+        279,
+        3160,
+        315,
+        279,
+        10652,
+        11,
+        902,
+        374,
+        3249,
+        1317,
+        52032,
+        1005,
+        810,
+        5044,
+        1109,
+        2875,
+        6305,
+        13,
+        3277,
+        1690,
+        3932,
+        3708,
+        7540,
+        520,
+        3131,
+        11,
+        279,
+        4817,
+        5315,
+        872,
+        11460,
+        1139,
+        832,
+        7309,
+        779,
+        430,
+        279,
+        12035,
+        27656,
+        13326,
+        13,
+        362,
+        29909,
+        28727,
+        902,
+        7540,
+        1629,
+        304,
+        1855,
+        3094,
+        11,
+        1268,
+        1690,
+        10137,
+        11460,
+        311,
+        1920,
+        11,
+        323,
+        994,
+        311,
+        18579,
+        264,
+        1715,
+        1606,
+        5044,
+        374,
+        4401,
+        3428,
+        13,
+        4740,
+        279,
+        1566,
+        6324,
+        11,
+        264,
+        1620,
+        4725,
+        8082,
+        323,
+        264,
+        3544,
+        6303,
+        47544,
+        2543,
+        279,
+        8340,
+        4724,
+        1139,
+        832,
+        5573,
+        369,
+        1475,
+        3492,
+        6710,
+        304,
+        279,
+        36018,
+        13,
+        578,
+        45648,
+        48216,
+        6037,
+        22657,
+        279,
+        6710,
+        449,
+        279,
+        8592,
+        5573,
+        11,
+        917,
+        1438,
+        433,
+        311,
+        279,
+        1495,
+        323,
+        44694,
+        13,
+        1115,
+        6037,
+        374,
+        2663,
+        57080,
+        48216,
+        13,
+        1102,
+        374,
+        73449,
+        11,
+        902,
+        3727,
+        433,
+        10728,
+        369,
+        7649,
+        25,
+        279,
+        1890,
+        1646,
+        11,
+        279,
+        1890,
+        10137,
+        323,
+        279,
+        1890,
+        35884,
+        2011,
+        2744,
+        3041,
+        279,
+        1890,
+        4320,
+        11,
+        4037,
+        369,
+        4037,
+        11,
+        389,
+        1475,
+        1629,
+        13
+      ],
+      "generated_ids": [
+        57728,
+        115999,
+        115999,
+        57728,
+        115999,
+        115999,
+        57728,
+        57728
+      ],
+      "generated_text": " forgevalavala forgevalavala forge forge",
+      "top2_gaps": [
+        0.00174,
+        0.000881,
+        0.000112,
+        8.4e-05,
+        0.000218,
+        0.000233,
+        8.4e-05,
+        0.000104
+      ],
+      "near_tie_steps": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "tensors": {
+        "generated_ids": [
+          8
+        ],
+        "hidden.embed": [
+          268,
+          8
+        ],
+        "hidden.layers.00": [
+          268,
+          8
+        ],
+        "hidden.layers.01": [
+          268,
+          8
+        ],
+        "hidden.norm": [
+          268,
+          8
+        ],
+        "hidden.positions": [
+          268
+        ],
+        "input_ids": [
+          268
+        ],
+        "top2_gap": [
+          8
+        ],
+        "topk_ids": [
+          8,
+          20
+        ],
+        "topk_values": [
+          8,
+          20
+        ]
+      }
+    }
+  ],
+  "files": {
+    "ascii.safetensors": "c6dd15ce67c54bba180f9ba87532e3a3e1ae126ba86d27c2bde83ebc90b07afc",
+    "chat.safetensors": "71b7465c6a5d46ef8bbf172852b7f4c00a0b95e5cd0b1209b29124bc4139562c",
+    "cjk.safetensors": "c3b2a901a0e780ba175c10f52b4adf592f4d625703c37392751e7cd9a617b7e2",
+    "tamil.safetensors": "41f153e1e51fac183b227bf49d8686c68b58814045cdfd08bd044b7c4df08f33",
+    "emoji.safetensors": "a4f215c4f8016c75a9b5dd51c34ddcba4507eeda538626cbf83147f594e14177",
+    "whitespace.safetensors": "bfb6c4f397d50e2bc3764d71190683e82efc8f4028e422221b87db8263ad9b0a",
+    "code.safetensors": "1c206e9a87136ebbee95553982d121bf03cd7656e0345e2cb2323d040abcbb14",
+    "long.safetensors": "48cbe6fbfe5f9b9c95f7317014db42b96bb5061d6064f240739967a2d780e318"
+  }
+}

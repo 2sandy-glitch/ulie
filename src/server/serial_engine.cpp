@@ -10,6 +10,7 @@
 #include <exception>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <utility>
 
@@ -181,6 +182,8 @@ void SerialEngine::run_one(Pending& pending) {
     Result<FinishReason> result = Status::internal("runner did not run");
     try {
         result = runner_->run(pending.request, emit);
+    } catch (const std::bad_alloc&) {
+        result = Status::resource_exhausted("engine: out of memory while running the request");
     } catch (const std::exception& e) {
         result = Status::internal(std::string("engine exception: ") + e.what());
     } catch (...) {

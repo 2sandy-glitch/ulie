@@ -40,6 +40,7 @@
 
 #include "backends/cpu/cpu_kernels.h"
 #include "engine/greedy_generate.h"
+#include "golden_files.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "ulie/dtype.h"
 #include "ulie/loader.h"
@@ -54,76 +55,12 @@ using ulie::models::cpu::TracePoint;
 
 const fs::path kGoldenDir = ULIE_GOLDEN_DIR;  // NOLINT(cert-err58-cpp): test constant
 
-json read_json(const fs::path& path) {
-    const std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        return {};
-    }
-    std::stringstream buf;
-    buf << in.rdbuf();
-    return json::parse(buf.str(), nullptr, /*allow_exceptions=*/false);
-}
-
-std::string env_or_empty(const char* name) {
-    const char* v = std::getenv(name);  // NOLINT(concurrency-mt-unsafe): tests are single-threaded
-    return v != nullptr ? std::string(v) : std::string();
-}
-
-// Hugging Face hub cache, resolved like huggingface_hub does.
-fs::path hf_hub_cache() {
-    if (auto v = env_or_empty("HF_HUB_CACHE"); !v.empty()) {
-        return v;
-    }
-    if (auto v = env_or_empty("HF_HOME"); !v.empty()) {
-        return fs::path(v) / "hub";
-    }
-    if (auto v = env_or_empty("XDG_CACHE_HOME"); !v.empty()) {
-        return fs::path(v) / "huggingface" / "hub";
-    }
-    auto home = env_or_empty("HOME");
-    if (home.empty()) {
-        home = env_or_empty("USERPROFILE");
-    }
-    return fs::path(home) / ".cache" / "huggingface" / "hub";
-}
-
-// One golden tensor, copied out of the safetensors file as float (F32) or int32 (I32).
-struct GoldenTensor {
-    std::vector<int64_t> shape;
-    std::vector<float> f32;
-    std::vector<int32_t> i32;
-};
-
-// Every tensor of one golden file.
-std::map<std::string, GoldenTensor> read_golden(const fs::path& file) {
-    std::map<std::string, GoldenTensor> out;
-    auto src = ulie::loader::WeightSource::open_safetensors(file);
-    EXPECT_TRUE(src.ok()) << src.status().to_string();
-    if (!src.ok()) {
-        return out;
-    }
-    for (const auto& info : (*src)->tensors()) {
-        GoldenTensor t;
-        t.shape = info.shape;
-        const auto bytes = (*src)->bytes(info);
-        if (info.dtype == ulie::DType::kF32) {
-            t.f32.resize(bytes.size() / sizeof(float));
-            std::memcpy(t.f32.data(), bytes.data(), bytes.size());
-        } else if (info.dtype == ulie::DType::kI32) {
-            t.i32.resize(bytes.size() / sizeof(int32_t));
-            std::memcpy(t.i32.data(), bytes.data(), bytes.size());
-        } else {
-            ADD_FAILURE() << file << ": unexpected dtype for " << info.name;
-        }
-        out.emplace(info.name, std::move(t));
-    }
-    return out;
-}
-
-struct Tolerance {
-    double rtol = 0.0;
-    double atol = 0.0;
-};
+using ulie_golden::env_or_empty;
+using ulie_golden::GoldenTensor;
+using ulie_golden::hf_hub_cache;
+using ulie_golden::read_golden;
+using ulie_golden::read_json;
+using ulie_golden::Tolerance;
 
 // Largest error of a tensor class and the limit it was judged against.
 struct ErrorStat {

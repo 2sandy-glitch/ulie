@@ -219,6 +219,9 @@ TEST(GpuKernels, EmbeddingIsBitExactAndFlagsBadIds) {
             for (int32_t& id : ids) {
                 id = id_dist(rng);
             }
+            // Not empty (n_ids >= 1); the check also tells GCC 13, which otherwise reports a
+            // false -Wnull-dereference on back() here.
+            ASSERT_FALSE(ids.empty());
             ids.back() = static_cast<int32_t>(vocab) - 1;  // the last row
             std::vector<float> want(n_ids * dim);
             ASSERT_TRUE(
