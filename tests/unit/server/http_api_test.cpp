@@ -21,10 +21,10 @@
 
 #include "prometheus_text_check.h"
 #include "server/api_server.h"
-#include "server/byte_codec.h"
-#include "server/fake_runner.h"
-#include "server/http_server.h"
-#include "server/serial_engine.h"
+#include "server/http/http_server.h"
+#include "server/runners/fake_runner.h"
+#include "server/runners/serial_engine.h"
+#include "server/text/byte_codec.h"
 #include "ulie/log.h"
 
 namespace {

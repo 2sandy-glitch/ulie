@@ -42,7 +42,8 @@ public:
         const std::scoped_lock lock(mutex_);
         std::vector<nlohmann::json> out;
         for (const nlohmann::json& j : lines_) {
-            if (j.at("msg") == msg) {
+            // A json vs std::string_view comparison is ambiguous on MSVC (C2666); compare strings.
+            if (j.at("msg").get<std::string>() == msg) {
                 out.push_back(j);
             }
         }

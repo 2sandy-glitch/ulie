@@ -1,6 +1,6 @@
 # tools/
 
-**Owner:** Santhosh · **Status:** in progress · **Last updated:** 2026-12-02 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress · **Last updated:** 2026-12-14 · **Applies to:** v0.1.0 (December 2026)
 
 Developer tools. Never needed at run time; the `ulie` binary has no Python dependency.
 
@@ -17,5 +17,6 @@ Developer tools. Never needed at run time; the `ulie` binary has no Python depen
 |---|---|---|
 | [golden/](golden/README.md) | Hugging Face golden-file script (`make goldens`), manifest hash check (`make goldens-check`), pinned requirements, model list and prompt corpus | T06 |
 | [sdk-test/](sdk-test/README.md) | Official `openai` Python SDK test against `ulie serve` (`make sdk-venv`, `ctest -L sdk`), pinned requirements | T17 |
+| [serve-bench/](serve-bench/README.md) | Same-client speed comparison of `ulie serve` and other OpenAI-compatible servers (1 user and N users) | after T34 |
 
 Layout: [repository-layout.md](../docs/developer-guide/repository-layout.md)

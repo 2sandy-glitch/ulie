@@ -98,6 +98,7 @@ ctest --preset cpu-debug
 | `ULIE_WERROR` | OFF (ON in CI) | Treat compiler warnings as errors |
 | `ULIE_SANITIZE` | empty | Sanitizer list: `address;undefined` (set by `cpu-asan`) or `thread` (set by `cpu-tsan`). GCC and Clang only |
 | `ULIE_BUILD_FUZZERS` | OFF | Build the libFuzzer targets in `tests/fuzz/` (Clang only). Adds `-fsanitize=fuzzer-no-link,address,undefined` to every target; leave `ULIE_SANITIZE` empty. Example: `cmake -S . -B build/fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DULIE_BUILD_FUZZERS=ON -DULIE_BUILD_TESTS=OFF`, then `build/fuzz/tests/fuzz/safetensors_fuzz <scratch dir> tests/fuzz/corpus/safetensors -max_total_time=60` (new inputs go to the scratch dir, not the repo) |
+| `ULIE_GPU_RESOURCE_REMARKS` | OFF | Print each GPU kernel's registers, spills and shared memory while compiling (`-Xptxas=-v` for CUDA, `-Rpass-analysis=kernel-resource-usage` for HIP); the input of the resource report (T26) |
 | `ULIE_USE_BLAS` | ON | Use a BLAS library for the CPU GEMM when one is found (T10). Not found, or OFF: the built-in blocked C++ GEMM is used. Never a configure error |
 
 Set an option on top of a preset:
@@ -211,10 +212,24 @@ cmake --build --preset cuda
 
 With the Makefile: `make build PRESET=cuda` (uses the default list; needs the toolkit installed).
 
+### Kernel resource report (T26)
+
+`make gpu-report GPU_PRESET=cuda` (or `hip`) rebuilds the GPU backend in
+`build/gpu-report-<preset>/` with `ULIE_GPU_RESOURCE_REMARKS=ON` and runs
+`scripts/gpu_resource_report.py`. It writes `gpu-resources.json` and `gpu-resources.md`: for each
+kernel and target, registers, spill bytes, shared memory and theoretical occupancy (CUDA:
+computed from the CUDA guide's per-SM limits and the launch block sizes in
+`scripts/gpu_block_sizes.json`; HIP: waves per SIMD as printed by the compiler). It exits 1 and
+names the kernel when a kernel spills more than `cmake/gpu_resource_limits.json` allows (default
+0 bytes; a raise needs a reason in the commit). Update `scripts/gpu_block_sizes.json` when a
+launch changes block size.
+
 ### In CI
 
 CI compiles the `cuda` preset in an official NVIDIA CUDA devel container and the `hip` preset in
-an official ROCm dev container. Both are compile-only. The image tags are pinned in
+an official ROCm dev container. Both are compile-only, build the full default target lists, and
+run the resource report: its table goes to the job summary, the files are kept as the
+`gpu-resources-cuda` and `gpu-resources-hip` artifacts, and a spill over the limit fails the job. The image tags are pinned in
 `.github/workflows/ci.yml` (at T01: `nvidia/cuda:13.5.0-devel-ubuntu24.04` and
 `rocm/dev-ubuntu-24.04:7.2.4`). Without a local toolkit, push the branch and ask Santhosh for the
 `run-ci` label ([workflow.md](workflow.md#5-ci-only-when-it-matters)).

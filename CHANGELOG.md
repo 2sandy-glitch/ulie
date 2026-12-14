@@ -8,6 +8,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
 ### Added
 
 - Project base structure (2026-11-30): governance, contribution, security and support files; GitHub
@@ -125,15 +127,38 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   New `prefix-caching` config key (`on`/`off`, default `on`) and `/metrics` counters
   `ulie_prefix_cache_queries_total` and `ulie_prefix_cache_hits_total`. Output with the cache on
   equals output with it off, bit for bit, on CPU.
+- GPU targets and resource report, task T26 (2026-12-11): CI builds every default CUDA and HIP
+  target and reports registers, spills, shared memory and occupancy per kernel; a spill over
+  `cmake/gpu_resource_limits.json` fails the job. `make gpu-report` runs the same locally.
+- Test kit, task T28 (2026-12-11): `ulie selftest` checks every kernel the device picks against
+  its reference and runs golden prompts (`--golden DIR`) on the CPU and every GPU, judged by the
+  locked tolerance rules, with the logit error at the golden top-k ids; `ulie doctor --output` and
+  `selftest --output` write one results file per machine (schema 1, merged, atomic write).
+- Benchmarks, task T29 (2026-12-11): `ulie bench` measures the device's bandwidth and FP32 GEMM
+  peak, then kernel bandwidth, batch-1 decode, 512-token prefill and 8 concurrent users through
+  the engine, as % of that roofline, each behind a correctness gate; results go to the bench
+  section of the results file.
 
 ### Fixed
 
+- `ulie doctor` marked a working GPU unusable (#123): it checked every device against all 10 ops,
+  while the GPU forward runs 6 through the registry (attention, softmax and sampling are their own
+  kernels). A GPU is now checked and listed against the ops its forward runs.
 - Engine admission (T15, found in the T18 load check): a burst of requests submitted together
   could fill the queue bound even while running slots were free, so 2 slots with a queue of 2
   accepted only 2 of 8 requests. Free running slots now count before the queue bound.
+- Windows build (#110, #120): the Rust tokenizer shim links with the MSVC linker and the same C
+  runtime as ULIE, and the Windows system libraries it needs are linked; MSVC builds the tests
+  with warnings as errors (#115, #117, #118, #119, #121).
+- Tokenizer: opening a directory as `tokenizer.json` gives a clear I/O error on every OS instead of
+  an OS-dependent one (#122).
+- GPU golden checks enforce the GPU FP32 logits tolerance in the tests and in `ulie selftest`
+  (#44, #112).
+- Test isolation: each test process uses its own temporary folder and the SDK test environment is
+  set up once under a lock, so parallel `ctest` runs no longer collide (#109).
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
-<!--
-Planned first release: [0.1.0] - target 2026-12-24 (go/no-go). See docs/plan/scope.md.
-Sections to use per release: Added, Changed, Deprecated, Removed, Fixed, Security.
--->
+<!-- Sections to use per release: Added, Changed, Deprecated, Removed, Fixed, Security. -->
+
+[Unreleased]: https://github.com/2sandy-glitch/ulie/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/2sandy-glitch/ulie/releases/tag/v0.1.0

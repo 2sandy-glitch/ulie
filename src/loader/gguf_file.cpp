@@ -14,8 +14,8 @@
 #include <variant>
 #include <vector>
 
+#include "common/mapped_file.h"
 #include "gguf_parser.h"
-#include "mapped_file.h"
 #include "ulie/gguf.h"
 #include "ulie/status.h"
 

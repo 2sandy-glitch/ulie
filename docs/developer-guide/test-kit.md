@@ -1,6 +1,6 @@
 # Portable test kit: `ulie doctor`, `selftest`, `bench`
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-11 · **Applies to:** v0.1.0 (December 2026)
 
 Decision: D33 and [ADR-0024](../adr/0024-portable-test-kit-and-compatibility-matrix.md) ([decisions](../decisions.md)). Module
 design: [design/modules/test-kit.md](../design/modules/test-kit.md).
@@ -10,8 +10,8 @@ results file fills one row of the [compatibility matrix](../testing/compatibilit
 
 ```sh
 ulie doctor   --output results.json
-ulie selftest --output results.json --suite full
-ulie bench    --model ./models/qwen3-0.6b --output results.json
+ulie selftest --output results.json --suite full --golden tests/golden/qwen3-0.6b
+ulie bench    --golden tests/golden/qwen3-0.6b --output results.json
 ```
 
 Each command adds its own section to the same JSON file (created if missing).
@@ -38,35 +38,77 @@ Runs correctness checks against locked golden data shipped with the test kit.
 
 | Suite | What runs | Needs |
 |---|---|---|
-| `quick` (default) | Kernel twin checks on small shapes, tiny random-weight model golden | Nothing to download |
-| `full` | Full kernel shape grid, fallback implementations, invariance checks, Qwen3-0.6B goldens | Qwen3-0.6B model folder (`--model`) |
-| `--mutants` | Runs the suite against deliberately broken kernels; every mutant must be caught | Same as chosen suite |
+| `quick` (default) | Every kernel the device picks against its reference on small shapes; the first 2 prompts of each `--golden` | Nothing to download |
+| `full` | Full kernel shape grid; every prompt of each `--golden` | The golden models in the Hugging Face cache |
+| `--mutants` | Planned: runs the suite against deliberately broken kernels; every mutant must be caught. Not built yet (the results file writes `"mutants": null`) | Same as chosen suite |
+
+Options: `--golden DIR` (a golden folder with `manifest.json`; repeatable), `--output FILE`,
+`--label TEXT` (machine label; no host name by default), `--json` (print the results section).
+The global `--cpu-simd` and `--force-impl` settings apply.
+
+Kernel checks run on the CPU and on every GPU found. A CPU op whose only kernel is the scalar
+reference reports `skipped` (nothing to compare it with). Attention is checked only through the
+golden prompts for now.
+
+Golden checks run greedy decoding on each device with the model weights at the golden's pinned
+revision, found in the Hugging Face cache (`HF_HUB_CACHE`, `HF_HOME/hub`, or `~/.cache`). The
+ids decide the result by the locked rules of `tests/golden/tolerances.json`: exact on the CPU,
+exact except at near-ties on a GPU. The check's `max_error` is the largest difference between
+ULIE's and Hugging Face's logits at the golden top-k ids over the compared steps; it is
+information only.
 
 Each check reports `pass`, `fail` or `skipped` (with reason, for example "device has no BF16").
 
 Exit codes: 0 all checks pass or are validly skipped; 7 one or more checks failed; 3 no usable
-device; 4 model files missing or invalid.
+device; 4 a golden's manifest or model files are missing or invalid; 2 usage error (for example
+an unknown `--suite`, or an `--output` file that is not a results file).
 
 ## 3. `ulie bench`
 
-Standard scenarios, same on every machine. Method and honesty rules: [benchmarking](benchmarking.md).
+Standard scenarios, same on every machine, on one device (the `device` setting: `auto` takes
+the first GPU, else the CPU). Method and honesty rules: [benchmarking](benchmarking.md).
 
-| Scenario id | What it measures |
-|---|---|
-| `decode-b1` | Batch-1 decode: tokens/s and time per token, after a 128-token prompt |
-| `serve-8` | 8 concurrent users: throughput, TTFT, inter-token latency (p50/p95/p99) |
-| `serve-32` | 32 concurrent users: same metrics |
-| `prefill-512` | Prefill of a 512-token prompt: tokens/s, TTFT |
-| `prefill-4096` | Prefill of a 4,096-token prompt: tokens/s, TTFT (skipped if it does not fit) |
-| `prefix-hit` | Repeated long shared prefix: TTFT with cache hit vs miss, hit rate |
+```sh
+ulie --device cuda:0 bench --golden tests/golden/qwen3-0.6b --output results.json
+```
 
-For each scenario, `bench` also reports the **roofline %**: measured speed divided by the
-device's measured limit (memory bandwidth for decode, compute for prefill), using byte and FLOP
-counts from the model shape. The device limits come from a short copy and GEMM probe run by
-`bench` itself, not from spec sheets.
+Options: `--golden DIR` (required: the model's correctness gate and its id), `--model DIR`
+(weights; default the golden's pinned snapshot in the Hugging Face cache), `--repetitions N`
+(measured runs per scenario after one warm-up run, default 5), `--decode-tokens N` (default 128),
+`--output FILE`, `--label TEXT`, `--json`.
 
-Exit codes: 0 all scenarios ran; 7 a scenario failed its correctness gate (speed is not reported
-for it); 4 model problem; 5 does not fit.
+| Scenario id | What it measures | Roofline % against |
+|---|---|---|
+| `kernel.add`, `kernel.silu_mul`, `kernel.rms_norm` | The op's bandwidth on 64 Mi FP32 elements | Measured bandwidth |
+| `decode-b1` | One request: 128-token prompt, then 128 new tokens: tokens/s, time per token, TTFT | Bandwidth / bytes per token |
+| `prefill-512` | One request with a 512-token prompt: tokens/s, TTFT | FP32 GEMM peak |
+| `serve-8` | 8 requests submitted together (128-token prompts, 128 new tokens): throughput, TTFT and inter-token latency p50/p95/p99 | Not computed (mixed prefill and decode) |
+| `serve-32`, `prefill-4096`, `prefix-hit` | Planned after v0.1.0 | |
+
+The model scenarios run through the engine (the `ulie serve` path), greedy, with EOS ignored so
+every request makes exactly the asked number of tokens. Prompts are random token ids from a fixed
+seed, new for every run, so no run reuses another's KV cache.
+
+**Device limits** are measured by `bench` itself, best of 3: bandwidth is the best of a
+device-to-device copy (on the CPU, `memcpy`) and STREAM Add with ULIE's own `add` kernel (a
+kernel can stream faster than the copy engine); compute is an FP32 GEMM (4096^3 on a GPU with the
+vendor BLAS, 2048^3 on the CPU with the GEMM the model uses). CPU probes run on one thread, as
+the CPU forward does.
+
+**Byte and FLOP counts** come from the model shape (`src/testkit/roofline.h`): decode reads every
+linear weight and the LM head once per token, plus the KV cache at the mean context; prefill
+counts 2 FLOPs per multiply-add of every linear layer, causal attention and one LM head row.
+Sliding windows are not taken into account.
+
+**Correctness gates**, in the same run: the model scenarios need the first 2 golden prompts to
+pass on the device (the `selftest` rules); a kernel scenario needs that op's twin checks to pass.
+A scenario whose gate fails reports no metrics and no roofline %.
+
+Not measured yet: GPU clocks, temperature, power limit and throttle reasons (written as null; a
+GPU `other_load` is true when more than 512 MiB of device memory is used outside ULIE).
+
+Exit codes: 0 every scenario ran; 7 a scenario failed its correctness gate (speed is not reported
+for it); 4 the golden or the model cannot be loaded; 3 the device is not present; 2 bad flags.
 
 ## 4. Results JSON schema (version 1)
 

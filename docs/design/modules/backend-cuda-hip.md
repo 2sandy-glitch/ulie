@@ -132,8 +132,8 @@ report inside libstdc++). HIP: the CI `hip-compile` job was reproduced on the sa
 
 | Part | Where | Notes |
 |---|---|---|
-| BLAS loader | `blas_loader.{h,cu}` | [RFC-0003](../../rfcs/0003-load-gpu-blas-at-run-time.md): cuBLAS (`libcublas.so.<runtime major>`, then `libcublas.so`; Windows `cublas64_<major>.dll`) or hipBLAS (`libhipblas.so.3`, `libhipblas.so`) opened once with `dlopen`, each name tried first in `<exe dir>/lib/` and then on the system path. Binds create, destroy, set-stream and SGEMM; no BLAS header or library at build time. `blas_note()` says what loaded or what was tried |
-| GEMM | `gpu_gemm.cu`, `gpu_ops.h` | `gemm_vendor` (row-major via swapped column-major SGEMM, one handle per device, default math mode: no TF32) and `gemm_generic` (16x16 shared-memory tiles, FP32, not tuned). Registry: `cublas`/`hipblas` rank 1 only when loaded, `generic` rank 3 always |
+| BLAS loader | `blas/blas_loader.{h,cu}` | [RFC-0003](../../rfcs/0003-load-gpu-blas-at-run-time.md): cuBLAS (`libcublas.so.<runtime major>`, then `libcublas.so`; Windows `cublas64_<major>.dll`) or hipBLAS (`libhipblas.so.3`, `libhipblas.so`) opened once with `dlopen`, each name tried first in `<exe dir>/lib/` and then on the system path. Binds create, destroy, set-stream and SGEMM; no BLAS header or library at build time. `blas_note()` says what loaded or what was tried |
+| GEMM | `blas/gpu_gemm.cu`, `gpu_ops.h` | `gemm_vendor` (row-major via swapped column-major SGEMM, one handle per device, default math mode: no TF32) and `gemm_generic` (16x16 shared-memory tiles, FP32, not tuned). Registry: `cublas`/`hipblas` rank 1 only when loaded, `generic` rank 3 always |
 | CPU-twin harness | `tests/unit/backend_gpu/twin_harness.h` | Poison NaN (`0x7FC0DEAD`) in every device buffer plus guard zones; reports unwritten outputs, reads of padding (NaN leaks) and writes outside the output. Uses only the Device API, so it serves HIP too |
 
 Checked on the RTX A4000: both GEMMs pass the grid of 1730 cases (m, n, k in {1, 3, 16, 17, 64,
@@ -142,6 +142,34 @@ Checked on the RTX A4000: both GEMMs pass the grid of 1730 cases (m, n, k in {1,
 absent and the loader note names every path tried; with cuBLAS in `<exe dir>/lib/` it loads from
 there. `readelf -d ulie` lists no CUDA, HIP or BLAS library. Full ctest 756/756; HIP compiles
 and links for gfx90a and gfx1100 in the ROCm 7.2.4 container.
+
+## As built (T25, branch feat/T25-gpu-forward)
+
+The Llama-family forward on the GPU, built from the T21-T24 ops. The model code is plain C++
+in `src/models/gpu/` and calls only `gpu_ops.h` and the Device API, so no CUDA or HIP header
+appears outside `src/backends/` (D31).
+
+| Part | Where | Notes |
+|---|---|---|
+| `GpuLlamaModel` | `models/gpu/gpu_llama_model.{h,cpp}` | `create(host model, device, limits)`: uploads the FP32 weights once (a tied lm_head reuses the embedding) and allocates the paged KV per layer, the workspace and the step inputs. Nothing is allocated per step. `forward_paged(PagedBatch, logits)` matches `LlamaCpuModel::forward_paged`, trace points included |
+| Limits | `GpuModelLimits` | max tokens per step, sequences, blocks per sequence, pool blocks and block size. A batch over a limit is refused with `kInvalidArgument`; zero limits are refused at `create` |
+| Linear + bias | `linear()` | The bias is copied into every output row with the embedding op (a 1-row table, ids all zero), then GEMM with beta = 1. Same order of operations as `cpu::linear` |
+| Attention | `layer_forward()` | Tiles are runs of up to 8 tokens of one sequence. The decode kernel runs when every tile has one token, otherwise the prefill kernel. Qwen3 q/k-norm, Qwen2 qkv bias, Llama 3 rope scaling and sliding windows come from the CPU config |
+| GEMM choice | `create` | The vendor GEMM (cuBLAS/hipBLAS, default math mode, no TF32) if a 1x1x1 probe works; else the generic GEMM, with a log line. `gemm_name()` says which. Since T27 the choice goes through the ops registry and `force-impl` ([ops-registry](ops-registry.md)) |
+| Errors | device counters | Kernel input checks count into device memory. A non-zero counter after a step gives `kInternal` |
+| `device` key | `core/config_keys.cpp`, `apps/ulie/serve_command.cpp` | `auto` (first GPU, else CPU), `cpu`, `cuda:N`, `hip:N`. A wrong backend, a missing device or a non-FP32 checkpoint on the GPU gives a clear error. The model card and `/metrics` show the device |
+
+Checked on the RTX A4000 (cuBLAS):
+
+| Check | Result |
+|---|---|
+| Twin test against `LlamaCpuModel` (4 families, mixed prefill and decode, shuffled block tables) | logits and every trace point within 5e-5 x max(1, max abs). 9/9 |
+| Goldens: model alone and through the engine | ids equal Hugging Face, 0 near-ties: qwen3-0.6b, tiny-qwen3, tiny-qwen2.5, tiny-llama3.2. 8/8 |
+| Qwen2.5-3B-Instruct, one-time reference (not a locked golden) | ids equal Hugging Face for 8/8 prompts, alone and through the engine, 0 near-ties. Top-k logit error 5.3e-5 (0.23 x the CPU FP32 limit, information only). 14.9 GB of GPU memory at peak |
+| Planted bugs | gate/up swap caught by the goldens. Dropping the q bias is caught only by the twin test, because the tiny-qwen2.5 biases are all zero |
+
+There is no GPU activation tolerance yet (the owner sets it), so logit errors are reported for
+information only. FP32 weights only; BF16 and INT4 on the GPU come later (T38, T49).
 
 ## Depends on
 

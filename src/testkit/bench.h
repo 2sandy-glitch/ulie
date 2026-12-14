@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+// testkit/bench.h: `ulie bench` without the command line (T29, docs/developer-guide/test-kit.md
+// section 3): device limits, kernel bandwidth and model scenarios on one device, as % of that
+// device's measured roofline, each behind a correctness gate run in the same session.
+#pragma once
+
+#include <filesystem>
+#include <span>
+#include <string>
+
+#include <nlohmann/json.hpp>
+
+#include "ops/device.h"
+#include "ops/ops_registry.h"
+#include "ulie/log.h"
+
+namespace ulie::testkit {
+
+struct BenchOptions {
+    std::filesystem::path golden;     // golden folder: the model's correctness gate and its id
+    std::filesystem::path model_dir;  // weights; empty: the golden's pinned snapshot (HF cache)
+    int repetitions = 5;              // measured runs per scenario, after one warm-up run
+    int decode_tokens = 128;          // new tokens per request in decode-b1 and serve-8
+    std::string simd_request{};       // cpu-simd setting
+    std::span<const ops::ForcedImpl> forced_impls{};  // force-impl setting
+    Logger* logger = nullptr;
+};
+
+struct BenchOutcome {
+    nlohmann::json section;      // the results file's "bench" object; null when setup failed
+    bool model_missing = false;  // the golden or the weights could not be loaded (exit 4)
+    int failed_gates = 0;        // scenarios whose correctness gate failed (exit 7)
+    std::string error;           // why setup failed, when it did
+};
+
+// Runs every scenario on `device`: the device limits (bandwidth: the best of a copy and STREAM
+// Add with the add kernel; FP32 GEMM peak), kernel.add, kernel.silu_mul and kernel.rms_norm
+// (bandwidth as % of that limit), then decode-b1, prefill-512 and serve-8 through the engine. A
+// scenario whose gate fails reports no speed.
+BenchOutcome run_bench(ops::Device& device, const BenchOptions& options);
+
+}  // namespace ulie::testkit

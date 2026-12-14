@@ -7,7 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "request_types.h"
+#include "server/openai/request_types.h"
 
 // The body goes through the same steps as in the server: JSON parse without exceptions, then each
 // endpoint's parser. Any body must give a request or an ApiError. An accepted completion request

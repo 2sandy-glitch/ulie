@@ -254,9 +254,11 @@ TEST(GlobalLogger, IsASingleInstance) {
 
 TEST(UlieCheckDeathTest, FailingCheckLogsAndAborts) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
+    // volatile keeps the condition a run-time value (MSVC C4127 rejects a constant one).
+    volatile int one = 1;
     EXPECT_DEATH(
-        { ULIE_CHECK(1 + 1 == 3, "maths is broken"); },
-        R"("level":"error".*"msg":"check failed: maths is broken".*"cond":"1 \+ 1 == 3")");
+        { ULIE_CHECK(one + one == 3, "maths is broken"); },
+        R"("level":"error".*"msg":"check failed: maths is broken".*"cond":"one \+ one == 3")");
 }
 
 TEST(UlieCheck, PassingCheckDoesNothing) {

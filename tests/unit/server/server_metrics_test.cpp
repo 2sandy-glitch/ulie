@@ -9,7 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "prometheus_text_check.h"
-#include "server/engine_channel.h"
+#include "server/runners/engine_channel.h"
 
 namespace {
 

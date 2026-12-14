@@ -71,13 +71,13 @@ Bookkeeping only: no tensor memory and no byte offsets (D30). One engine thread 
 | File | Job |
 |---|---|
 | `kv_types.h` | `BlockId` (int32), `kNullBlock` (-1), `RequestId`, `BlockCopy{src, dst}` |
-| `block_list.h/.cpp` | Intrusive doubly linked FIFO of block ids: O(1) push, pop and remove from the middle |
-| `block_pool.h/.cpp` | `BlockPool`: ids 0..N-1, ref counts, free list and evictable list (both LRU), keys for cached blocks, `num_blocks_for_budget` |
-| `block_table.h/.cpp` | `BlockTable`: block ids plus reserved token count; `append_slots` (all or nothing, copy-on-write), `fork`, `release` (last block first) |
-| `block_table_diff.h/.cpp` | Staged diffs (`kCreate`, `kAppend`, `kReplace`, `kDrop`) and `apply_diffs`, the host replay |
-| `csr_page_table.h/.cpp` | `build_csr`: int32 `indptr`, `indices`, `last_page_len`, with overflow checks |
-| `siphash.h/.cpp` | SipHash-2-4, written from the paper |
-| `block_hash.h/.cpp` | Version-1 block hash, hash chain, `BlockKey` |
+| `blocks/block_list.h/.cpp` | Intrusive doubly linked FIFO of block ids: O(1) push, pop and remove from the middle |
+| `blocks/block_pool.h/.cpp` | `BlockPool`: ids 0..N-1, ref counts, free list and evictable list (both LRU), keys for cached blocks, `num_blocks_for_budget` |
+| `blocks/block_table.h/.cpp` | `BlockTable`: block ids plus reserved token count; `append_slots` (all or nothing, copy-on-write), `fork`, `release` (last block first) |
+| `blocks/block_table_diff.h/.cpp` | Staged diffs (`kCreate`, `kAppend`, `kReplace`, `kDrop`) and `apply_diffs`, the host replay |
+| `page_table/csr_page_table.h/.cpp` | `build_csr`: int32 `indptr`, `indices`, `last_page_len`, with overflow checks |
+| `hashing/siphash.h/.cpp` | SipHash-2-4, written from the paper |
+| `hashing/block_hash.h/.cpp` | Version-1 block hash, hash chain, `BlockKey` |
 | `kv_manager.h/.cpp` | `KvManager`: the FR-S11 interface plus diffs, CSR export and `check_invariants` |
 
 Block states: **free** (ref 0, no key, on the free list), **used** (ref >= 1), **evictable**
@@ -121,12 +121,12 @@ still has no byte offsets; the CPU backend owns the storage and its layout
 | Piece | Where | What |
 |---|---|---|
 | Page table | `KvManager::export_csr(batch)` (T12) | One CSR row per sequence of the step, in batch order; the forward and the kernels read only `indptr` and `indices` |
-| Storage | `ulie::cpu::CpuPagedKvCache` (`backends/cpu/paged_kv.h`) | Per layer K and V `[num_blocks][block_size][kv_heads][head_dim]` FP32, allocated once; `bytes_per_block()` for pool sizing; `copy_block` runs a `BlockCopy` |
+| Storage | `ulie::cpu::CpuPagedKvCache` (`backends/cpu/attention/paged_kv.h`) | Per layer K and V `[num_blocks][block_size][kv_heads][head_dim]` FP32, allocated once; `bytes_per_block()` for pool sizing; `copy_block` runs a `BlockCopy` |
 | Slots | `LlamaCpuModel::forward_paged` | Once per step: `slot = indices[indptr[s] + pos / block_size] * block_size + pos % block_size` per token, checked against the sequence's blocks and the pool |
 | Write | `paged_kv_write` | Each new token's K/V row to its slot, every layer, before attention |
 | Read | `paged_attention` | Each token reads its sequence's keys `0..pos` through the page table |
 
-Flow of one step (`engine/greedy_generate.cpp` for one sequence, `engine/batch_generate.cpp` for
+Flow of one step (`engine/generate/greedy_generate.cpp` for one sequence, `engine/generate/batch_generate.cpp` for
 many): `allocate_slots(req, n)` per scheduled sequence, `export_csr(scheduled)`, build the
 flattened batch (`token_ids`, `positions`, `token_seq` = CSR row, `logit_tokens`), then
 `forward_paged`. Both drivers size the pool so no request is ever preempted (preemption is T13/T15)
