@@ -86,7 +86,7 @@ be in flight when a kernel on a non-blocking stream read it (fixed in T20; see i
 
 `src/backends/cuda/kernels/paged_attention.cu`, FP32, one source for CUDA and HIP; entry points
 and the `PagedKvView` / `PagedAttentionArgs` structs in `gpu_ops.h`. The KV layout is the CPU one
-(D30, `backends/cpu/paged_kv.h`), so a block can move between the two without reshaping.
+(D30, `backends/cpu/attention/paged_kv.h`), so a block can move between the two without reshaping.
 
 | Kernel | Launch | Match with the CPU twin (A4000) |
 |---|---|---|

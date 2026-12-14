@@ -14,9 +14,9 @@
 #include <utility>
 #include <vector>
 
+#include "backends/cpu/attention/paged_kv.h"
 #include "backends/cpu/cpu_features.h"
 #include "backends/cpu/cpu_kernels.h"
-#include "backends/cpu/paged_kv.h"
 #include "engine/engine.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "testkit/bench_cpu.h"

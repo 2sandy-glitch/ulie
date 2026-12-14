@@ -20,7 +20,7 @@
 
 #include <gtest/gtest.h>
 
-#include "backends/cpu/paged_kv.h"
+#include "backends/cpu/attention/paged_kv.h"
 #include "loader_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "tiny_model_util.h"

@@ -119,7 +119,7 @@ Details: [testing.md](testing.md).
 | Folders | lower case, short | `kv_cache/`, `scheduler/` |
 | Files | `snake_case.h` / `.cpp` / `.cu` | `block_pool.h` |
 | Tests | `<unit>_test.cpp` | `block_pool_test.cpp` |
-| Kernels | `<op>.cu` in `backends/cuda/kernels/`; CPU twin `<op>_ref.cpp` in `backends/cpu/` | `rms_norm.cu`, `rms_norm_ref.cpp` |
+| Kernels | `<op>.cu` in `backends/cuda/kernels/`; CPU twin `<op>_ref.cpp` in `backends/cpu/kernels/<op>/` | `rms_norm.cu`, `rms_norm_ref.cpp` |
 | Namespaces | `ulie::<module>` | `ulie::kv_cache::BlockPool` |
 | CMake targets | `ulie::<module>` | `ulie::scheduler` |
 

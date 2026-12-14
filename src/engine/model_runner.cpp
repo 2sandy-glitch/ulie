@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "backends/cpu/paged_kv.h"
+#include "backends/cpu/attention/paged_kv.h"
 #include "kv_cache/blocks/block_table_diff.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/philox.h"

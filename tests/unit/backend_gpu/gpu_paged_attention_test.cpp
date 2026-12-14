@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // gpu_paged_attention_test.cpp: the T23 kernels (paged KV write, paged decode attention) against
-// their CPU twins in backends/cpu/paged_kv.h, over a grid of head layouts and block sizes, with
-// shuffled page tables and poison-filled device buffers (twin_harness.h). The KV write must match
-// bit for bit and touch no other slot; attention must stay within an error bound derived below.
-// Skips without a GPU.
+// their CPU twins in backends/cpu/attention/paged_kv.h, over a grid of head layouts and block
+// sizes, with shuffled page tables and poison-filled device buffers (twin_harness.h). The KV write
+// must match bit for bit and touch no other slot; attention must stay within an error bound derived
+// below. Skips without a GPU.
 
 #include <algorithm>
 #include <bit>
@@ -20,7 +20,7 @@
 
 #include <gtest/gtest.h>
 
-#include "backends/cpu/paged_kv.h"
+#include "backends/cpu/attention/paged_kv.h"
 #include "gpu_device.h"
 #include "gpu_ops.h"
 #include "ops/device.h"

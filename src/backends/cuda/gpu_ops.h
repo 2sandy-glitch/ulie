@@ -56,9 +56,9 @@ Status rope(ops::Device& device, float* x, size_t n_tokens, size_t n_heads, size
 
 // ---- Kernels of T23 (kernels/paged_attention.cu): paged KV write and paged decode attention ----
 
-// One layer of paged KV storage in device memory, the CPU layout (D30, backends/cpu/paged_kv.h):
-// [num_blocks][block_size][kv_heads][head_dim] floats for k and for v; block b, offset r is row
-// b * block_size + r.
+// One layer of paged KV storage in device memory, the CPU layout (D30,
+// backends/cpu/attention/paged_kv.h): [num_blocks][block_size][kv_heads][head_dim] floats for k and
+// for v; block b, offset r is row b * block_size + r.
 struct PagedKvView {
     float* k = nullptr;
     float* v = nullptr;

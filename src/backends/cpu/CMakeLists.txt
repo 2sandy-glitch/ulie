@@ -6,35 +6,35 @@ ulie_add_module(backend_cpu SOURCES
   cpu_features.cpp
   cpu_device.cpp
   cpu_kernels.cpp
-  attention.cpp
-  paged_kv.cpp
-  embedding_ref.cpp
-  rms_norm_ref.cpp
-  rms_norm_avx2.cpp
-  rms_norm_avx512.cpp
-  rms_norm_neon.cpp
-  rope_ref.cpp
-  silu_mul_ref.cpp
-  silu_mul_avx2.cpp
-  silu_mul_avx512.cpp
-  silu_mul_neon.cpp
-  add_ref.cpp
-  add_avx2.cpp
-  add_avx512.cpp
-  add_neon.cpp
-  softmax_ref.cpp
-  softmax_avx2.cpp
-  softmax_avx512.cpp
-  softmax_neon.cpp
-  dot_axpy_ref.cpp
-  dot_axpy_avx2.cpp
-  dot_axpy_avx512.cpp
-  dot_axpy_neon.cpp
-  argmax_ref.cpp
-  convert_ref.cpp
-  gemm_ref.cpp
-  gemm_blocked.cpp
-  gemm_blas.cpp
+  attention/attention.cpp
+  attention/paged_kv.cpp
+  kernels/embedding/embedding_ref.cpp
+  kernels/rms_norm/rms_norm_ref.cpp
+  kernels/rms_norm/rms_norm_avx2.cpp
+  kernels/rms_norm/rms_norm_avx512.cpp
+  kernels/rms_norm/rms_norm_neon.cpp
+  kernels/rope/rope_ref.cpp
+  kernels/silu_mul/silu_mul_ref.cpp
+  kernels/silu_mul/silu_mul_avx2.cpp
+  kernels/silu_mul/silu_mul_avx512.cpp
+  kernels/silu_mul/silu_mul_neon.cpp
+  kernels/add/add_ref.cpp
+  kernels/add/add_avx2.cpp
+  kernels/add/add_avx512.cpp
+  kernels/add/add_neon.cpp
+  kernels/softmax/softmax_ref.cpp
+  kernels/softmax/softmax_avx2.cpp
+  kernels/softmax/softmax_avx512.cpp
+  kernels/softmax/softmax_neon.cpp
+  kernels/dot_axpy/dot_axpy_ref.cpp
+  kernels/dot_axpy/dot_axpy_avx2.cpp
+  kernels/dot_axpy/dot_axpy_avx512.cpp
+  kernels/dot_axpy/dot_axpy_neon.cpp
+  kernels/argmax/argmax_ref.cpp
+  kernels/convert/convert_ref.cpp
+  gemm/gemm_ref.cpp
+  gemm/gemm_blocked.cpp
+  gemm/gemm_blas.cpp
   DEPENDS ulie::core ulie::ops)
 # Other modules include these headers as "backends/cpu/<name>.h".
 target_include_directories(ulie_backend_cpu PUBLIC "${PROJECT_SOURCE_DIR}/src")

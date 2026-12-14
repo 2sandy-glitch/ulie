@@ -19,7 +19,7 @@
 #include <span>
 #include <vector>
 
-#include "backends/cpu/paged_kv.h"
+#include "backends/cpu/attention/paged_kv.h"
 #include "engine/state_rows.h"
 #include "kv_cache/blocks/block_table_diff.h"
 #include "kv_cache/kv_manager.h"

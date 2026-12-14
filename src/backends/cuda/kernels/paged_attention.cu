@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // paged_attention.cu: the paged KV write, paged decode attention (T23) and simple paged prefill
 // attention (T24) on the GPU, FP32, one source for CUDA and HIP (D31). The KV layout is the CPU
-// one (D30, backends/cpu/paged_kv.h): per layer [num_blocks][block_size][kv_heads][head_dim],
-// token slot s = block * block_size + offset. Checked against the CPU oracle with shuffled page
-// tables by tests/unit/backend_gpu/gpu_paged_attention_test.cpp. Warp-level work goes through
-// gpu_compat.h.
+// one (D30, backends/cpu/attention/paged_kv.h): per layer
+// [num_blocks][block_size][kv_heads][head_dim], token slot s = block * block_size + offset. Checked
+// against the CPU oracle with shuffled page tables by
+// tests/unit/backend_gpu/gpu_paged_attention_test.cpp. Warp-level work goes through gpu_compat.h.
 
 #include <cstddef>
 #include <cstdint>
