@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // batch_generate.cpp: many prompts through the paged CPU forward, one flattened batch per step.
 
-#include "engine/batch_generate.h"
+#include "engine/generate/batch_generate.h"
 
 #include <algorithm>
 #include <chrono>

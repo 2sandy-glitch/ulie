@@ -7,7 +7,7 @@
 #include <span>
 #include <utility>
 
-#include "engine/greedy_generate.h"
+#include "engine/generate/greedy_generate.h"
 #include "server/runners/engine_channel.h"
 #include "ulie/log.h"
 #include "ulie/status.h"

@@ -1,6 +1,6 @@
 # Repository layout
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-14 · **Applies to:** v0.1.0 (December 2026)
 
 Every source directory has a short `README.md` with its purpose, owner, planned build day and
 status. On 2026-11-30 all of them are "planned": no code exists yet. Module designs are in
@@ -42,14 +42,28 @@ src/
   ops/                   op registry and fallback chain
   backends/
     cpu/                 CPU device, reference kernels, BLAS, SIMD dispatch
+      kernels/<op>/      one op's reference, AVX2, AVX-512 and NEON variants
+      gemm/              reference, blocked and BLAS GEMM
+      attention/         dense and paged attention, paged KV storage
+      simd/              SIMD math and target helpers
     cuda/                GPU device layer (CUDA), cuBLAS
+      blas/              run-time vendor BLAS loader and GPU GEMM
       kernels/           own GPU kernels (.cu), also compiled by the HIP backend
     hip/                 HIP build of the GPU sources, hipBLAS, AMD specifics
   kv_cache/              paged KV block pool, block tables, prefix cache
+    blocks/              block list, pool, tables and staged diffs
+    hashing/             SipHash and the block hash
+    page_table/          CSR page table export
   scheduler/             token-budget scheduler, batching, chunked prefill, preemption
   engine/                engine loop and model runner
+    generate/            greedy, sampled and batched generation
+    gpu/                 GPU model runner
   sampler/               sampling and Philox RNG
   server/                HTTP + SSE, OpenAI endpoints
+    http/                HTTP server, auth, error envelope
+    openai/              OpenAI JSON, request parsing and types
+    text/                text codecs, stop strings
+    runners/             engine channel and the engines behind it
   observability/         metrics, logs, profiling markers
   testkit/               doctor, selftest, bench
 apps/ulie/               the ulie program
