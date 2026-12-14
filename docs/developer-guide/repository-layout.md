@@ -47,6 +47,7 @@ src/
       gemm/              reference, blocked and BLAS GEMM
       attention/         dense and paged attention, paged KV storage
       simd/              SIMD math and target helpers
+      quant/             dequantisers for quantised formats (GGUF)
     cuda/                GPU device layer (CUDA), cuBLAS
       blas/              run-time vendor BLAS loader and GPU GEMM
       kernels/           own GPU kernels (.cu), also compiled by the HIP backend

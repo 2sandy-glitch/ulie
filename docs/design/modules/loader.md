@@ -158,7 +158,7 @@ revision and SHA-256 in `src/models/manifests/`.
 
 ## As built: GGUF dequantisation on the CPU (T42)
 
-`ulie::cpu::dequantize(type, bytes, out)` (`src/backends/cpu/gguf_dequant.h`) turns ggml blocks
+`ulie::cpu::dequantize(type, bytes, out)` (`src/backends/cpu/quant/gguf_dequant.h`) turns ggml blocks
 into float32. T42 types: F32, F16, BF16 and Q8_0 (an f16 scale and 32 int8 values; each value is
 `q * d` in float32, which is exact). Sources may be unaligned, as tensors in a mapped GGUF file
 are. Other types are `kUnsupported`; wrong sizes are `kInvalidArgument`.

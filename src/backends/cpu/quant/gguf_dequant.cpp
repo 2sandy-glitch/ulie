@@ -2,7 +2,7 @@
 // gguf_dequant.cpp: scalar dequantisation of ggml blocks (T42). Source bytes may be unaligned
 // (they come straight from a mapped GGUF file), so every multi-byte read goes through memcpy.
 
-#include "backends/cpu/gguf_dequant.h"
+#include "backends/cpu/quant/gguf_dequant.h"
 
 #include <cstddef>
 #include <cstdint>

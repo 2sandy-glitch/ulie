@@ -35,7 +35,7 @@ ulie_add_module(backend_cpu SOURCES
   gemm/gemm_ref.cpp
   gemm/gemm_blocked.cpp
   gemm/gemm_blas.cpp
-  gguf_dequant.cpp
+  quant/gguf_dequant.cpp
   DEPENDS ulie::core ulie::ops)
 # Other modules include these headers as "backends/cpu/<name>.h".
 target_include_directories(ulie_backend_cpu PUBLIC "${PROJECT_SOURCE_DIR}/src")
