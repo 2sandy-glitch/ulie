@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // hf_text_codec.cpp: tokenizer + chat template behind the TextCodec interface.
 
-#include "hf_text_codec.h"
+#include "server/text/hf_text_codec.h"
 
 #include <filesystem>
 #include <memory>
@@ -13,7 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "text_codec.h"
+#include "server/text/text_codec.h"
 #include "ulie/chat_template.h"
 #include "ulie/status.h"
 #include "ulie/tokenizer.h"

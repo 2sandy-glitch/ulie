@@ -19,8 +19,8 @@
 #include <string>
 #include <string_view>
 
-#include "engine_channel.h"
 #include "observability/metrics.h"
+#include "server/runners/engine_channel.h"
 
 namespace ulie::server {
 

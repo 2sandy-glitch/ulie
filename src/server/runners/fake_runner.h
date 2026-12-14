@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/fake_runner.h: a deterministic SequenceRunner for tests and `ulie serve --fake-engine`.
-// It needs no model: token ids are the bytes of a fixed reply (pair it with ByteCodec).
-// FOR TESTS AND DEVELOPMENT ONLY.
+// server/runners/fake_runner.h: a deterministic SequenceRunner for tests and `ulie serve
+// --fake-engine`. It needs no model: token ids are the bytes of a fixed reply (pair it with
+// ByteCodec). FOR TESTS AND DEVELOPMENT ONLY.
 #pragma once
 
 #include <atomic>
@@ -11,8 +11,8 @@
 #include <mutex>
 #include <string>
 
-#include "engine_channel.h"
-#include "serial_engine.h"
+#include "server/runners/engine_channel.h"
+#include "server/runners/serial_engine.h"
 #include "ulie/status.h"
 
 namespace ulie::server {

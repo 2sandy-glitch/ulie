@@ -10,7 +10,7 @@
 
 #include <httplib.h>
 
-#include "http_server.h"
+#include "server/http/http_server.h"
 #include "ulie/status.h"
 
 namespace ulie::server {

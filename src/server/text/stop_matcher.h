@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/stop_matcher.h: stop strings matched across token boundaries. Text that could still be
-// the start of a stop string is held back; the stop string itself is never sent.
+// server/text/stop_matcher.h: stop strings matched across token boundaries. Text that could still
+// be the start of a stop string is held back; the stop string itself is never sent.
 #pragma once
 
 #include <string>

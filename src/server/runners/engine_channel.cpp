@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // engine_channel.cpp: RequestStream and the name tables of the engine channel types.
 
-#include "engine_channel.h"
+#include "server/runners/engine_channel.h"
 
 #include <chrono>
 #include <mutex>

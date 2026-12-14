@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/serial_engine.h: an EngineChannel that runs one request at a time on one engine thread,
-// with a bounded wait queue. It serves until the T15 engine loop (continuous batching) lands.
+// server/runners/serial_engine.h: an EngineChannel that runs one request at a time on one engine
+// thread, with a bounded wait queue. It serves until the T15 engine loop (continuous batching)
+// lands.
 #pragma once
 
 #include <atomic>
@@ -14,7 +15,7 @@
 #include <optional>
 #include <thread>
 
-#include "engine_channel.h"
+#include "server/runners/engine_channel.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
 

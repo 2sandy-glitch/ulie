@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/api_error.h: OpenAI-style API errors: HTTP status plus the envelope
+// server/http/api_error.h: OpenAI-style API errors: HTTP status plus the envelope
 // {"error": {"message", "type", "param", "code"}} (NFR-R18, docs/nfr.md "Error schema").
 #pragma once
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/engine_channel.h: the narrow interface between the HTTP layer and an engine (FR-A04):
-// submit a request, read its stream of output events, cancel it, read the engine state.
+// server/runners/engine_channel.h: the narrow interface between the HTTP layer and an engine
+// (FR-A04): submit a request, read its stream of output events, cancel it, read the engine state.
 //
 // Implementations: SerialEngine (one engine thread, bounded queue) with a FakeRunner (tests and
 // `ulie serve --fake-engine`) or a CpuGreedyRunner (the T11 single-sequence CPU path). The T15

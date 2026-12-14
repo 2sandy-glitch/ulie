@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/http_server.h: ULIE's own small HTTP server interface (ADR-0011), so the library behind
-// it (cpp-httplib today) can be swapped. One handler sees every request; routing is ULIE's.
+// server/http/http_server.h: ULIE's own small HTTP server interface (ADR-0011), so the library
+// behind it (cpp-httplib today) can be swapped. One handler sees every request; routing is ULIE's.
 #pragma once
 
 #include <chrono>

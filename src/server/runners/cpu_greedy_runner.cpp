@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // cpu_greedy_runner.cpp: one request at a time through engine::greedy_generate (T11).
 
-#include "cpu_greedy_runner.h"
+#include "server/runners/cpu_greedy_runner.h"
 
 #include <cstddef>
 #include <span>
 #include <utility>
 
 #include "engine/greedy_generate.h"
-#include "engine_channel.h"
+#include "server/runners/engine_channel.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
 

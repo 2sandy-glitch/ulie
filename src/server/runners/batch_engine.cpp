@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // batch_engine.cpp: the server's EngineChannel over the T15 engine loop.
 
-#include "server/batch_engine.h"
+#include "server/runners/batch_engine.h"
 
 #include <chrono>
 #include <cstdint>
@@ -11,7 +11,7 @@
 
 #include "engine/engine.h"
 #include "sampler/sampling_params.h"
-#include "server/engine_channel.h"
+#include "server/runners/engine_channel.h"
 #include "ulie/status.h"
 
 namespace ulie::server {

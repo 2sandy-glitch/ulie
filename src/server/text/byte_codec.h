@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/byte_codec.h: a TextCodec with one id per byte (vocabulary 256), for the fake engine.
+// server/text/byte_codec.h: a TextCodec with one id per byte (vocabulary 256), for the fake engine.
 // The chat "template" is "<|role|>\ncontent\n" per message, then "<|assistant|>\n".
 #pragma once
 
@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "text_codec.h"
+#include "server/text/text_codec.h"
 #include "ulie/status.h"
 
 namespace ulie::server {

@@ -14,10 +14,10 @@
 
 #include <nlohmann/json.hpp>
 
-#include "api_error.h"
-#include "engine_channel.h"
-#include "request_types.h"
-#include "text_codec.h"
+#include "server/http/api_error.h"
+#include "server/openai/request_types.h"
+#include "server/runners/engine_channel.h"
+#include "server/text/text_codec.h"
 
 namespace ulie::server {
 

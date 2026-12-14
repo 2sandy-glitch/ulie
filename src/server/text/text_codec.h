@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/text_codec.h: what the API layer needs from a tokenizer: encode a prompt, render and
+// server/text/text_codec.h: what the API layer needs from a tokenizer: encode a prompt, render and
 // encode a chat, and decode generated ids into whole-character text pieces.
 // Implementations: HfTextCodec (the model's tokenizer and chat template) and ByteCodec (one id
 // per byte, for the fake engine).
@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-#include "engine_channel.h"
+#include "server/runners/engine_channel.h"
 #include "ulie/status.h"
 
 namespace ulie::server {
