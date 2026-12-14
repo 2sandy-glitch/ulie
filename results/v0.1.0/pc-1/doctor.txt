@@ -1,0 +1,50 @@
+ULIE 0.1.0 (backends built: cpu, cuda)
+OS       Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+RAM      23.5 GiB total, 22.2 GiB available
+
+Backends
+  cpu   1 device(s)
+  cuda  1 device(s)
+
+Device cpu: usable
+  name           AMD Ryzen 9 7900X 12-Core Processor
+  arch           x86-64
+  compute units  24
+  warp size      1
+  memory         23.5 GiB total, 22.4 GiB free
+  simd levels    scalar,avx2,avx512
+  cpu features   avx,avx2,fma,f16c,avx512f
+  fp16 yes, bf16 no, int8 dot no, fp8 no, tensor cores no
+  dtype          f32
+  kernels
+    embedding scalar
+    rms_norm  avx512
+    rope      scalar
+    silu_mul  avx512
+    add       avx512
+    softmax   avx512
+    gemm      blocked
+    dot       avx512
+    axpy      avx512
+    argmax    scalar
+
+Device cuda:0: usable
+  name           NVIDIA RTX A4000
+  arch           sm_86 (Ampere)
+  compute units  48
+  warp size      32
+  memory         15.0 GiB total, 13.9 GiB free
+  compute cap.   8.6
+  smem / block   99 KiB
+  driver         13.5
+  runtime        13.5
+  pci bus        0000:01:00.0
+  fp16 yes, bf16 yes, int8 dot yes, fp8 no, tensor cores yes
+  dtype          f32
+  kernels
+    embedding generic
+    rms_norm  generic
+    rope      generic
+    silu_mul  generic
+    add       generic
+    gemm      cublas
