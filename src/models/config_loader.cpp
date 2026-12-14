@@ -9,7 +9,7 @@
 #include <system_error>
 #include <utility>
 
-#include "mapped_file.h"
+#include "common/mapped_file.h"
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"

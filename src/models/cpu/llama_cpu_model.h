@@ -10,8 +10,8 @@
 #include <span>
 #include <vector>
 
+#include "backends/cpu/attention/paged_kv.h"
 #include "backends/cpu/cpu_kernels.h"
-#include "backends/cpu/paged_kv.h"
 #include "models/cpu/contiguous_kv_cache.h"
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/weight_store.h"
@@ -96,7 +96,7 @@ public:
                    const TraceFn* trace = nullptr) const;
 
     // The CPU paged KV storage for this model: num_blocks blocks of block_size tokens, every
-    // layer (layout in backends/cpu/paged_kv.h). Errors as CpuPagedKvCache::create.
+    // layer (layout in backends/cpu/attention/paged_kv.h). Errors as CpuPagedKvCache::create.
     [[nodiscard]] Result<ulie::cpu::CpuPagedKvCache> new_paged_cache(std::size_t num_blocks,
                                                                      std::size_t block_size) const;
 

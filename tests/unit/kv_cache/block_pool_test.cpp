@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // block_pool_test.cpp: BlockPool allocation, ref counts, LRU lists, keys and error paths.
 
-#include "kv_cache/block_pool.h"
+#include "kv_cache/blocks/block_pool.h"
 
 #include <cstdint>
 #include <numeric>

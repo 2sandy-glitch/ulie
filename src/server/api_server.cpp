@@ -18,11 +18,11 @@
 
 #include <nlohmann/json.hpp>
 
-#include "api_error.h"
-#include "engine_channel.h"
-#include "http_server.h"
-#include "openai_json.h"
-#include "text_codec.h"
+#include "server/http/api_error.h"
+#include "server/http/http_server.h"
+#include "server/openai/openai_json.h"
+#include "server/runners/engine_channel.h"
+#include "server/text/text_codec.h"
 #include "ulie/log.h"
 
 namespace ulie::server {
@@ -65,7 +65,7 @@ ApiServer::ApiServer(ApiServerOptions options, EngineChannel& engine, const Text
       engine_(engine),
       codec_(codec),
       log_(log),
-      metrics_(options_.model.id, options_.model.backend, options_.model.backend) {
+      metrics_(options_.model.id, options_.model.backend, options_.model.device) {
 }
 
 std::span<const RouteInfo> ApiServer::routes() noexcept {

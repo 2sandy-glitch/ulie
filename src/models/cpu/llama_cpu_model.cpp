@@ -9,15 +9,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <new>
 #include <numeric>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "backends/cpu/attention/paged_kv.h"
 #include "backends/cpu/cpu_kernels.h"
-#include "backends/cpu/paged_kv.h"
 #include "models/attention_window.h"
 #include "models/cpu/aligned_floats.h"
 #include "models/cpu/contiguous_kv_cache.h"
@@ -102,7 +104,23 @@ Result<LlamaCpuModel> LlamaCpuModel::load(const std::filesystem::path& model_dir
     ULIE_ASSIGN_OR_RETURN(ModelConfig config, load_model_config(model_dir));
     ULIE_ASSIGN_OR_RETURN(const std::unique_ptr<loader::WeightSource> source,
                           loader::WeightSource::open_safetensors(model_dir));
-    ULIE_ASSIGN_OR_RETURN(WeightStore weights, WeightStore::load(config, *source));
+    // Out of memory while widening the weights to FP32 is a typed error, not a crash: the
+    // partly loaded store is freed by the unwind before the error is built.
+    const auto load_weights = [&]() -> Result<WeightStore> {
+        try {
+            return WeightStore::load(config, *source);
+        } catch (const std::bad_alloc&) {
+            std::size_t floats = 0;
+            for (const loader::TensorInfo& t : source->tensors()) {
+                floats += static_cast<std::size_t>(std::accumulate(
+                    t.shape.begin(), t.shape.end(), int64_t{1}, std::multiplies<>()));
+            }
+            return Status::resource_exhausted("model load: out of memory: the FP32 weights of " +
+                                              model_dir.string() + " need about " +
+                                              std::to_string(floats * sizeof(float)) + " bytes");
+        }
+    };
+    ULIE_ASSIGN_OR_RETURN(WeightStore weights, load_weights());
     const std::size_t bytes = weights.bytes();
     ULIE_ASSIGN_OR_RETURN(LlamaCpuModel model,
                           from_parts(std::move(config), std::move(weights), kernels));

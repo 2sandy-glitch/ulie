@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "backends/cpu/simd/simd_target.h"
 #include "cpu_device.h"
 #include "cpu_features.h"
 #include "kernel_variants.h"
@@ -19,7 +20,6 @@
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
 #include "ops/simd_level.h"
-#include "simd_target.h"
 #include "ulie/dtype.h"
 #include "ulie/env.h"
 #include "ulie/log.h"

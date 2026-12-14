@@ -8,8 +8,8 @@
 #include <cstdint>
 #include <string>
 
+#include "backends/cpu/attention/paged_kv.h"
 #include "backends/cpu/cpu_kernels.h"
-#include "backends/cpu/paged_kv.h"
 #include "models/cpu/linear.h"
 #include "ulie/status.h"
 

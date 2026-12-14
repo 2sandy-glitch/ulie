@@ -307,6 +307,60 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Short libFuzzer runs of every target in tests/fuzz/ (T32): 60 s each with its seed corpus,
+  # dictionary and value profiling (scripts/run_fuzzers.sh, the same script as a local run).
+  fuzz:
+    name: fuzz (60 s per target)
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned CMake and Ninja
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --disable-pip-version-check \
+            "cmake==${CMAKE_VERSION}" "ninja==${NINJA_VERSION}"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      # Fuzz builds carry ASan; newer runner kernels break its shadow mapping (see sanitizers).
+      - name: Lower mmap randomisation for sanitizers
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11-15
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Configure
+        run: |
+          clang++ --version
+          cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DULIE_BUILD_FUZZERS=ON -DULIE_WERROR=ON
+
+      - name: Build
+        run: >-
+          cmake --build build/fuzz --target safetensors_fuzz kv_ops_fuzz model_config_fuzz
+          request_json_fuzz chat_template_fuzz
+
+      - name: Fuzz
+        run: scripts/run_fuzzers.sh build/fuzz 60 build/fuzz/fuzz-artifacts
+
+      - name: Upload crash inputs and logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: build/fuzz/fuzz-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
+
   cpu-windows:
     name: cpu windows ${{ matrix.arch }}
     needs: gate
@@ -344,13 +398,23 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
+      # Git Bash puts Git's coreutils `link` ahead of MSVC link.exe on PATH (#41). CMake finds the
+      # MSVC linker next to cl.exe and hands it to cargo (cmake/UlieTokShim.cmake); the configure
+      # step fails if that linker is not the MSVC one, before a long build.
       - name: Configure
         run: |
           cmake --version
+          echo "link on PATH: $(command -v link || true)"
           cmake --preset cpu -DULIE_WERROR=ON
+          linker=$(sed -n 's/^CMAKE_LINKER:[A-Z]*=//p' build/cpu/CMakeCache.txt)
+          echo "CMAKE_LINKER: $linker"
+          case "$linker" in
+            */[Gg]it/*|/usr/*|"") echo "::error::CMAKE_LINKER is not the MSVC link.exe"; exit 1 ;;
+          esac
 
+      # -k 0: keep building after an error, so one run shows every MSVC error (the job still fails).
       - name: Build
-        run: cmake --build --preset cpu
+        run: cmake --build --preset cpu -- -k 0
 
       - name: Test
         run: ctest --preset cpu
@@ -433,8 +497,8 @@ jobs:
       CUDACXX: /usr/local/cuda/bin/nvcc
       CC: gcc
       CXX: g++
-      # sm_75 = Turing (T4, used for multi-GPU tests), sm_86 = Ampere (A4000, RTX 3050).
-      CUDA_ARCHS: "75;86"
+      # T26: no CUDA_ARCHS override, so the full default list in cmake/UlieGpuTargets.cmake is
+      # built (sm_75 to sm_120 SASS plus compute_120 PTX).
     steps:
       - name: Install build tools
         run: |
@@ -459,10 +523,35 @@ jobs:
         run: |
           cmake --version
           nvcc --version
-          cmake --preset cuda -DULIE_WERROR=ON "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHS}"
+          cmake --preset cuda -DULIE_WERROR=ON -DULIE_GPU_RESOURCE_REMARKS=ON
 
+      # The ptxas -v lines in the log carry each kernel's spill bytes for the report.
       - name: Build
-        run: cmake --build --preset cuda
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build --preset cuda 2>&1 | tee build/cuda/gpu-build.log
+
+      # Registers, spills, shared memory and occupancy per kernel and arch; fails on spills over
+      # cmake/gpu_resource_limits.json.
+      - name: GPU resource report
+        shell: bash
+        run: |
+          python3 scripts/gpu_resource_report.py cuda --build-dir build/cuda \
+            --cuobjdump /usr/local/cuda/bin/cuobjdump --log build/cuda/gpu-build.log \
+            --json build/cuda/gpu-resources.json --markdown build/cuda/gpu-resources.md
+          cat build/cuda/gpu-resources.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload GPU resource report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpu-resources-cuda
+          path: |
+            build/cuda/gpu-resources.json
+            build/cuda/gpu-resources.md
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Upload build logs
         if: failure()
@@ -490,8 +579,9 @@ jobs:
       CMAKE_PREFIX_PATH: /opt/rocm
       CC: gcc
       CXX: g++
-      # gfx90a = CDNA2 (MI200), gfx1100 = RDNA3 (RX 7900).
-      HIP_ARCHS: "gfx90a;gfx1100"
+      # T26: the full default list (cmake/UlieGpuTargets.cmake). Kept here as well because the
+      # report needs it to name the target of each remark block.
+      HIP_ARCHS: "gfx90a;gfx942;gfx1030;gfx1100;gfx1151"
     steps:
       - name: Install build tools
         run: |
@@ -517,10 +607,34 @@ jobs:
         run: |
           cmake --version
           "$HIPCXX" --version
-          cmake --preset hip -DULIE_WERROR=ON "-DCMAKE_HIP_ARCHITECTURES=${HIP_ARCHS}"
+          cmake --preset hip -DULIE_WERROR=ON -DULIE_GPU_RESOURCE_REMARKS=ON \
+            "-DCMAKE_HIP_ARCHITECTURES=${HIP_ARCHS}"
 
+      # The kernel-resource-usage remarks in the log are the input of the report.
       - name: Build
-        run: cmake --build --preset hip
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build --preset hip 2>&1 | tee build/hip/gpu-build.log
+
+      - name: GPU resource report
+        shell: bash
+        run: |
+          python3 scripts/gpu_resource_report.py hip --log build/hip/gpu-build.log \
+            --hip-archs "${HIP_ARCHS}" \
+            --json build/hip/gpu-resources.json --markdown build/hip/gpu-resources.md
+          cat build/hip/gpu-resources.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload GPU resource report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpu-resources-hip
+          path: |
+            build/hip/gpu-resources.json
+            build/hip/gpu-resources.md
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Upload build logs
         if: failure()

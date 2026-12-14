@@ -4,7 +4,7 @@
 // differs, the draw is keyed by sequence position, stop ids end with kStop and max_tokens with
 // kLength, bad params are refused.
 
-#include "engine/sample_generate.h"
+#include "engine/generate/sample_generate.h"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +15,7 @@
 
 #include <gtest/gtest.h>
 
-#include "engine/greedy_generate.h"
+#include "engine/generate/greedy_generate.h"
 #include "loader_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/sampling_params.h"

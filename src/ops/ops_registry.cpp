@@ -178,7 +178,7 @@ Result<std::vector<ForcedImpl>> parse_force_impl(std::string_view text) {
                                             "\" must be op:impl, for example gemm:blocked");
         }
         const std::string_view op_name = item.substr(0, colon);
-        const auto* const op =
+        const auto op =
             std::ranges::find_if(kAllOpKinds, [&](OpKind k) { return op_kind_name(k) == op_name; });
         if (op == kAllOpKinds.end()) {
             std::string names;

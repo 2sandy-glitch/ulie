@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: Apache-2.0
+// gpu_llama_model_test.cpp: GpuLlamaModel (T25) against its CPU twin, LlamaCpuModel, on tiny
+// random checkpoints that hold every optional tensor the family has: QK-norm (Qwen3), q/k/v bias
+// (Qwen2), q/k/v/o bias with Llama 3 RoPE scaling and tied embeddings (Llama), and the plain
+// Llama 3 shape. The golden models
+// cannot cover these: the tiny Qwen2.5 golden's biases are all zero, so a dropped bias passes it.
+//
+// Each test step mixes a long prefill chunk (several prefill tiles) of one sequence with a decode
+// token of another, the batch shape the engine builds. Logits and every traced activation must be
+// within a small bound of the CPU (the same FP32 maths in another summation order). Also: the
+// decode kernel path (every sequence one token), error codes, and the limits. Skips without a GPU.
+
+#include "models/gpu/gpu_llama_model.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "backends/cpu/attention/paged_kv.h"
+#include "gpu_device.h"
+#include "loader_test_util.h"
+#include "models/cpu/llama_cpu_model.h"
+#include "ops/device.h"
+#include "ops/ops_registry.h"
+#include "tiny_model_util.h"
+#include "ulie/model_config.h"
+#include "ulie/status.h"
+
+namespace {
+
+using ulie::loader::testing::TempDir;
+using ulie::loader::testing::write_text;
+using ulie::models::cpu::LlamaCpuModel;
+using ulie::models::cpu::PagedBatch;
+using ulie::models::cpu::TraceFn;
+using ulie::models::cpu::TracePoint;
+using ulie::models::gpu::GpuLlamaModel;
+using ulie::models::gpu::GpuModelLimits;
+
+// vocab 64, hidden 32, 2 layers, 4 heads of 8 over 2 KV heads, MLP 48.
+constexpr const char* kQwen3 = R"({
+  "architectures": ["Qwen3ForCausalLM"], "model_type": "qwen3",
+  "vocab_size": 64, "hidden_size": 32, "intermediate_size": 48, "num_hidden_layers": 2,
+  "num_attention_heads": 4, "num_key_value_heads": 2, "head_dim": 8,
+  "max_position_embeddings": 128, "rms_norm_eps": 1e-6, "rope_theta": 10000.0,
+  "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
+})";
+constexpr const char* kQwen2 = R"({
+  "architectures": ["Qwen2ForCausalLM"], "model_type": "qwen2",
+  "vocab_size": 64, "hidden_size": 32, "intermediate_size": 48, "num_hidden_layers": 2,
+  "num_attention_heads": 4, "num_key_value_heads": 2,
+  "max_position_embeddings": 128, "rms_norm_eps": 1e-6, "rope_theta": 1000000.0,
+  "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
+})";
+constexpr const char* kLlama = R"({
+  "architectures": ["LlamaForCausalLM"], "model_type": "llama",
+  "vocab_size": 64, "hidden_size": 32, "intermediate_size": 48, "num_hidden_layers": 2,
+  "num_attention_heads": 4, "num_key_value_heads": 2, "attention_bias": true,
+  "max_position_embeddings": 128, "rms_norm_eps": 1e-5, "rope_theta": 500000.0,
+  "rope_scaling": {"rope_type": "llama3", "factor": 8.0, "low_freq_factor": 1.0,
+                   "high_freq_factor": 4.0, "original_max_position_embeddings": 16},
+  "tie_word_embeddings": true, "torch_dtype": "float32", "eos_token_id": 2
+})";
+
+// The plain Llama 3 shape: no bias, no RoPE scaling, untied.
+constexpr const char* kLlamaPlain = R"({
+  "architectures": ["LlamaForCausalLM"], "model_type": "llama",
+  "vocab_size": 64, "hidden_size": 32, "intermediate_size": 48, "num_hidden_layers": 2,
+  "num_attention_heads": 4, "num_key_value_heads": 2,
+  "max_position_embeddings": 128, "rms_norm_eps": 1e-5, "rope_theta": 500000.0,
+  "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
+})";
+
+constexpr GpuModelLimits kLimits{
+    .max_tokens = 64, .max_seqs = 4, .max_blocks_per_seq = 16, .num_blocks = 32, .block_size = 4};
+
+// max |a - b| <= 5e-5 * max(1, max |b|): FP32 in another summation order. Measured on the plain
+// Llama checkpoint (residual stream near 1200 after layer 0): GPU and CPU differ by up to 1.2e-5
+// of the scale, while a double-precision recomputation of layer 0 puts both within 1e-6 of exact.
+// Any missing tensor or wrong op changes these random weights' outputs by far more (a dropped q
+// bias: errors of the same size as the values).
+::testing::AssertionResult close(std::span<const float> a, std::span<const float> b) {
+    if (a.size() != b.size()) {
+        return ::testing::AssertionFailure() << "size " << a.size() << " vs " << b.size();
+    }
+    float err = 0.0F;
+    float scale = 1.0F;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        err = std::max(err, std::fabs(a[i] - b[i]));
+        scale = std::max(scale, std::fabs(b[i]));
+    }
+    if (!(err <= 5e-5F * scale)) {
+        return ::testing::AssertionFailure() << "max error " << err << " over scale " << scale;
+    }
+    return ::testing::AssertionSuccess();
+}
+
+// One step for the CPU and the GPU: the same batch.
+struct Step {
+    std::vector<int32_t> ids;
+    std::vector<int32_t> positions;
+    std::vector<int32_t> token_seq;
+    std::vector<int32_t> indptr;
+    std::vector<int32_t> indices;
+    std::vector<int32_t> logit_tokens;
+
+    [[nodiscard]] PagedBatch batch() const {
+        return PagedBatch{.token_ids = ids,
+                          .positions = positions,
+                          .token_seq = token_seq,
+                          .indptr = indptr,
+                          .indices = indices,
+                          .logit_tokens = logit_tokens};
+    }
+};
+
+// A step with only the page table set; the test adds the tokens.
+Step with_table(const std::vector<int32_t>& indptr, const std::vector<int32_t>& indices) {
+    Step s;
+    s.indptr = indptr;
+    s.indices = indices;
+    return s;
+}
+
+// A family's config.json, and whether the fast kernels are switched off (T27: the generic GEMM
+// and the tiled attention kernel for decode, which must match the CPU just as well).
+using TwinParam = std::tuple<const char*, bool>;
+
+std::string family_name(const ::testing::TestParamInfo<TwinParam>& info) {
+    const char* config = std::get<0>(info.param);
+    std::string name = config == kQwen3   ? "qwen3_qk_norm"
+                       : config == kQwen2 ? "qwen2_qkv_bias"
+                       : config == kLlama ? "llama_bias_rope_scaling_tied"
+                                          : "llama_plain";
+    return name + (std::get<1>(info.param) ? "_generic_kernels" : "");
+}
+
+// force-impl for the generic run.
+const ulie::ops::ForcedImpl kGenericGemm[] = {{.op = ulie::ops::OpKind::kGemm, .impl = "generic"}};
+
+class GpuTwin : public ::testing::TestWithParam<TwinParam> {
+protected:
+    void SetUp() override {
+        auto probe = ulie::gpu::device_probe().probe();
+        if (!probe.ok() || probe->devices.empty()) {
+            GTEST_SKIP() << "no GPU";
+        }
+        device_ = std::move(probe->devices.front());
+        write_text(dir_ / "config.json", std::get<0>(GetParam()));
+        auto config = ulie::models::parse_model_config(std::get<0>(GetParam()));
+        ASSERT_TRUE(config.ok()) << config.status().to_string();
+        ulie::models::cpu::testing::write_model(*config, dir_ / "model.safetensors",
+                                                !config->tie_word_embeddings);
+        auto cpu = LlamaCpuModel::load(dir_.path(), nullptr);
+        ASSERT_TRUE(cpu.ok()) << cpu.status().to_string();
+        cpu_ = std::make_unique<LlamaCpuModel>(std::move(cpu).value());
+        auto cache = cpu_->new_paged_cache(kLimits.num_blocks, kLimits.block_size);
+        ASSERT_TRUE(cache.ok());
+        cache_ = std::make_unique<ulie::cpu::CpuPagedKvCache>(std::move(cache).value());
+        const bool generic = std::get<1>(GetParam());
+        ulie::models::gpu::GpuKernelOptions kernels;
+        if (generic) {
+            kernels.forced_impls = kGenericGemm;
+            kernels.decode_kernel = false;
+        }
+        auto gpu = GpuLlamaModel::create(*cpu_, *device_, kLimits, nullptr, kernels);
+        ASSERT_TRUE(gpu.ok()) << gpu.status().to_string();
+        gpu_ = std::move(gpu).value();
+        if (generic) {
+            ASSERT_EQ(gpu_->gemm_name(), "generic");
+        }
+        ASSERT_EQ(gpu_->decode_kernel(), !generic);
+        vocab_ = static_cast<std::size_t>(cpu_->config().vocab_size);
+    }
+
+    // Runs `step` on both and checks the logits and every traced activation.
+    void run_both(const Step& step) {
+        std::vector<std::vector<float>> cpu_trace;
+        std::vector<std::vector<float>> gpu_trace;
+        const TraceFn cpu_fn = [&](TracePoint, int, std::span<const float> rows, std::size_t) {
+            cpu_trace.emplace_back(rows.begin(), rows.end());
+        };
+        const TraceFn gpu_fn = [&](TracePoint, int, std::span<const float> rows, std::size_t) {
+            gpu_trace.emplace_back(rows.begin(), rows.end());
+        };
+        std::vector<float> cpu_logits(step.logit_tokens.size() * vocab_);
+        std::vector<float> gpu_logits(cpu_logits.size());
+        ASSERT_TRUE(cpu_->forward_paged(step.batch(), *cache_, cpu_logits, &cpu_fn).ok());
+        const ulie::Status s = gpu_->forward_paged(step.batch(), gpu_logits, &gpu_fn);
+        ASSERT_TRUE(s.ok()) << s.to_string();
+        EXPECT_TRUE(close(gpu_logits, cpu_logits)) << "logits";
+        ASSERT_EQ(gpu_trace.size(), cpu_trace.size());
+        for (std::size_t i = 0; i < cpu_trace.size(); ++i) {
+            EXPECT_TRUE(close(gpu_trace[i], cpu_trace[i])) << "trace point " << i;
+        }
+    }
+
+    std::unique_ptr<ulie::ops::Device> device_;
+    TempDir dir_;
+    std::unique_ptr<LlamaCpuModel> cpu_;
+    std::unique_ptr<ulie::cpu::CpuPagedKvCache> cache_;
+    std::unique_ptr<GpuLlamaModel> gpu_;
+    std::size_t vocab_ = 0;
+};
+
+// Sequence 0 owns blocks 0..7 and sequence 1 blocks 8..15 (out of order, to catch a table that
+// is ignored). Step 1: 21 prompt tokens of sequence 0 (three prefill tiles). Step 2: one decode
+// token of sequence 0 plus 13 prompt tokens of sequence 1. Steps 3-6: one decode token of each
+// (the decode kernel).
+TEST_P(GpuTwin, MixedPrefillAndDecodeStepsEqualTheCpu) {
+    const std::vector<int32_t> table0{3, 0, 7, 1, 6, 2, 5, 4};
+    const std::vector<int32_t> table1{15, 8, 14, 9, 13, 10, 12, 11};
+    std::vector<int32_t> indices = table0;
+    indices.insert(indices.end(), table1.begin(), table1.end());
+    const std::vector<int32_t> indptr{0, 8, 16};
+
+    Step s1 = with_table(indptr, indices);
+    for (int32_t p = 0; p < 21; ++p) {
+        s1.ids.push_back((p * 7 + 3) % 64);
+        s1.positions.push_back(p);
+        s1.token_seq.push_back(0);
+    }
+    s1.logit_tokens = {20};
+    run_both(s1);
+
+    Step s2 = with_table(indptr, indices);
+    s2.ids.push_back(11);
+    s2.positions.push_back(21);
+    s2.token_seq.push_back(0);
+    for (int32_t p = 0; p < 13; ++p) {
+        s2.ids.push_back((p * 5 + 1) % 64);
+        s2.positions.push_back(p);
+        s2.token_seq.push_back(1);
+    }
+    s2.logit_tokens = {0, 13};
+    run_both(s2);
+
+    for (int32_t i = 0; i < 4; ++i) {
+        Step d = with_table(indptr, indices);
+        d.ids = {(i * 9 + 4) % 64, (i * 13 + 6) % 64};
+        d.positions = {22 + i, 13 + i};
+        d.token_seq = {0, 1};
+        d.logit_tokens = {1, 0};  // order follows logit_tokens, not the batch
+        run_both(d);
+    }
+}
+
+TEST_P(GpuTwin, BadInputsGiveTypedErrors) {
+    std::vector<float> logits(vocab_);
+    const std::vector<int32_t> indptr{0, 1};
+    const std::vector<int32_t> indices{0};
+    Step bad_id{.ids = {64},
+                .positions = {0},
+                .token_seq = {0},
+                .indptr = indptr,
+                .indices = indices,
+                .logit_tokens = {0}};
+    EXPECT_EQ(gpu_->forward_paged(bad_id.batch(), logits).code(), ulie::ErrorCode::kOutOfRange);
+    Step past_blocks = bad_id;
+    past_blocks.ids = {1};
+    past_blocks.positions = {static_cast<int32_t>(kLimits.block_size)};  // block 1 not owned
+    EXPECT_EQ(gpu_->forward_paged(past_blocks.batch(), logits).code(),
+              ulie::ErrorCode::kOutOfRange);
+    Step bad_logit = past_blocks;
+    bad_logit.positions = {0};
+    bad_logit.logit_tokens = {1};
+    EXPECT_EQ(gpu_->forward_paged(bad_logit.batch(), logits).code(), ulie::ErrorCode::kOutOfRange);
+    std::vector<float> wrong_size(vocab_ + 1);
+    bad_logit.logit_tokens = {0};
+    EXPECT_EQ(gpu_->forward_paged(bad_logit.batch(), wrong_size).code(),
+              ulie::ErrorCode::kInvalidArgument);
+    Step too_many = bad_logit;
+    too_many.ids.assign(kLimits.max_tokens + 1, 1);
+    too_many.positions.assign(kLimits.max_tokens + 1, 0);
+    too_many.token_seq.assign(kLimits.max_tokens + 1, 0);
+    EXPECT_EQ(gpu_->forward_paged(too_many.batch(), logits).code(),
+              ulie::ErrorCode::kInvalidArgument);
+    // A good step still runs after the refusals.
+    EXPECT_TRUE(gpu_->forward_paged(bad_logit.batch(), logits).ok());
+}
+
+INSTANTIATE_TEST_SUITE_P(Families, GpuTwin,
+                         ::testing::Combine(::testing::Values(kQwen3, kQwen2, kLlama, kLlamaPlain),
+                                            ::testing::Bool()),
+                         family_name);
+
+TEST(GpuLlamaModel, ZeroLimitIsRefused) {
+    auto probe = ulie::gpu::device_probe().probe();
+    if (!probe.ok() || probe->devices.empty()) {
+        GTEST_SKIP() << "no GPU";
+    }
+    const TempDir dir;
+    write_text(dir / "config.json", kQwen3);
+    auto config = ulie::models::parse_model_config(kQwen3);
+    ASSERT_TRUE(config.ok());
+    ulie::models::cpu::testing::write_model(*config, dir / "model.safetensors", true);
+    auto cpu = LlamaCpuModel::load(dir.path(), nullptr);
+    ASSERT_TRUE(cpu.ok());
+    GpuModelLimits limits = kLimits;
+    limits.max_seqs = 0;
+    EXPECT_EQ(GpuLlamaModel::create(*cpu, *probe->devices.front(), limits, nullptr).status().code(),
+              ulie::ErrorCode::kInvalidArgument);
+}
+
+}  // namespace

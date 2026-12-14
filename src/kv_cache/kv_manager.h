@@ -8,12 +8,12 @@
 #include <unordered_map>
 #include <vector>
 
-#include "kv_cache/block_hash.h"
-#include "kv_cache/block_pool.h"
-#include "kv_cache/block_table.h"
-#include "kv_cache/block_table_diff.h"
-#include "kv_cache/csr_page_table.h"
+#include "kv_cache/blocks/block_pool.h"
+#include "kv_cache/blocks/block_table.h"
+#include "kv_cache/blocks/block_table_diff.h"
+#include "kv_cache/hashing/block_hash.h"
 #include "kv_cache/kv_types.h"
+#include "kv_cache/page_table/csr_page_table.h"
 #include "ulie/status.h"
 
 // FR-S11: the scheduler only calls can_allocate, allocate_slots, free and prefix_hit; it never

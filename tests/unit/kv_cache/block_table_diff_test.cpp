@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // block_table_diff_test.cpp: replay of staged diffs and its error paths.
 
-#include "kv_cache/block_table_diff.h"
+#include "kv_cache/blocks/block_table_diff.h"
 
 #include <vector>
 

@@ -19,8 +19,8 @@
 
 #include <gtest/gtest.h>
 
+#include "backends/cpu/attention/paged_kv.h"
 #include "backends/cpu/cpu_kernels.h"
-#include "backends/cpu/paged_kv.h"
 #include "kernel_test_util.h"
 #include "ops/simd_level.h"
 #include "ulie/status.h"

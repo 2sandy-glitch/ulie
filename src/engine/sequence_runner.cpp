@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "backends/cpu/paged_kv.h"
+#include "backends/cpu/attention/paged_kv.h"
 #include "kv_cache/kv_manager.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "ulie/status.h"

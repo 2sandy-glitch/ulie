@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // safetensors_parser_test.cpp: the strict header parser on valid files and a malformed corpus.
 
-#include "safetensors_parser.h"
+#include "safetensors/safetensors_parser.h"
 
 #include <cstddef>
 #include <cstdint>

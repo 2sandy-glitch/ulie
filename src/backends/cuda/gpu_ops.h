@@ -4,11 +4,13 @@
 // work is queued on `stream` and is done when the stream is synchronized.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
 #include "ops/device.h"
 #include "ops/gemm_args.h"
+#include "ops/op_kind.h"
 #include "ops/ops_registry.h"
 #include "ulie/status.h"
 
@@ -34,6 +36,11 @@ Status embedding(ops::Device& device, const float* table, size_t vocab, size_t d
 Status rms_norm(ops::Device& device, const float* x, const float* w, float* y, size_t rows,
                 size_t n, float eps, ops::Stream& stream);
 
+// Copies `bytes` from device memory `src` to device memory `dst` on `stream` (the vendor copy, no
+// ULIE kernel). The device-to-device bandwidth probe of `ulie bench` (T29).
+Status copy_device(ops::Device& device, void* dst, const void* src, size_t bytes,
+                   ops::Stream& stream);
+
 // out = a + b.
 Status add(ops::Device& device, const float* a, const float* b, float* out, size_t n,
            ops::Stream& stream);
@@ -47,8 +54,113 @@ Status silu_mul(ops::Device& device, const float* gate, const float* up, float* 
 Status rope(ops::Device& device, float* x, size_t n_tokens, size_t n_heads, size_t head_dim,
             const int32_t* positions, const float* inv_freq, ops::Stream& stream);
 
+// ---- Kernels of T23 (kernels/paged_attention.cu): paged KV write and paged decode attention ----
+
+// One layer of paged KV storage in device memory, the CPU layout (D30,
+// backends/cpu/attention/paged_kv.h): [num_blocks][block_size][kv_heads][head_dim] floats for k and
+// for v; block b, offset r is row b * block_size + r.
+struct PagedKvView {
+    float* k = nullptr;
+    float* v = nullptr;
+    size_t num_blocks = 0;
+    size_t block_size = 0;
+    size_t kv_heads = 0;
+    size_t head_dim = 0;
+};
+
+// The largest head_dim paged_attention takes (every supported model family is at or under it).
+inline constexpr size_t kMaxPagedHeadDim = 256;
+
+// Copies row t of k and v ([n, kv_heads, head_dim]) into slot slots[t]. A slot outside the layer
+// is skipped and adds 1 to *bad_slots (device memory; may be null). Unlike the CPU twin, which
+// stops at the first bad slot, the other rows are still written.
+Status paged_kv_write(ops::Device& device, const PagedKvView& kv, const int64_t* slots, size_t n,
+                      const float* k, const float* v, unsigned* bad_slots, ops::Stream& stream);
+
+// The arguments of cpu::PagedAttentionArgs, every pointer in device memory.
+struct PagedAttentionArgs {
+    size_t n_tokens = 0;
+    size_t n_heads = 0;
+    size_t n_kv_heads = 0;
+    size_t head_dim = 0;
+    float scale = 0.0F;
+    const float* q = nullptr;            // [n_tokens, n_heads, head_dim]
+    float* out = nullptr;                // [n_tokens, n_heads, head_dim]
+    const int32_t* positions = nullptr;  // [n_tokens]
+    const int32_t* token_seq = nullptr;  // [n_tokens], each < n_seqs
+    size_t n_seqs = 0;
+    const int32_t* indptr = nullptr;   // [n_seqs + 1], CSR page table
+    const int32_t* indices = nullptr;  // block ids
+};
+
+// Paged causal grouped-query attention, the GPU form of cpu::paged_attention: token t sees its
+// sequence's keys at positions 0 .. positions[t]. One block per (token, head), online softmax over
+// the keys, so it serves decode (one token per sequence) at any context length; long contexts are
+// not split over blocks yet. A token whose page-table row, position or block ids are invalid gets
+// a zero output and adds 1 to *bad_tokens (device memory; may be null). kInvalidArgument for bad
+// shapes, head_dim over kMaxPagedHeadDim, or null buffers.
+Status paged_attention(ops::Device& device, const PagedAttentionArgs& args, const PagedKvView& kv,
+                       unsigned* bad_tokens, ops::Stream& stream);
+
+// ---- Simple paged prefill attention of T24 (kernels/paged_attention.cu) -------------------------
+
+// Query tokens per prefill tile.
+inline constexpr int32_t kPrefillTile = 8;
+
+// Tokens [first_token, first_token + n_tokens) of the flattened batch, all of one sequence;
+// n_tokens in [1, kPrefillTile] (more are ignored).
+struct PrefillTile {
+    int32_t first_token = 0;
+    int32_t n_tokens = 0;
+};
+
+// The same attention as paged_attention, for prefill: the tiles (built on the host from the
+// scheduled chunks) let up to kPrefillTile tokens of one sequence share every key read. Tokens no
+// tile covers are not written. A token that is invalid, or not of its tile's first token's
+// sequence, gets a zero output and adds 1 to *bad_tokens. Correct first, not fast (no tensor
+// cores, no split-KV); the FlashAttention-style kernel is T54.
+Status paged_prefill_attention(ops::Device& device, const PagedAttentionArgs& args,
+                               const PagedKvView& kv, const PrefillTile* tiles, size_t n_tiles,
+                               unsigned* bad_tokens, ops::Stream& stream);
+
+// ---- The GPU sampler of T24 (kernels/sampler.cu) ------------------------------------------------
+
+// One row's sampling settings, from a validated sampler::SamplingParams and its DrawKey.
+struct SampleRow {
+    float temperature = 1.0F;  // used when greedy == 0
+    int32_t top_k = 0;         // <= 0: off
+    float top_p = 1.0F;        // >= 1: off
+    float min_p = 0.0F;        // <= 0: off
+    uint8_t greedy = 0;        // non-zero: arg-max, ties to the lowest id
+    double u = 0.0;            // sampler::uniform_double(key), in [0, 1)
+    int32_t bias_begin = 0;    // this row's logit-bias entries: [bias_begin, bias_end)
+    int32_t bias_end = 0;
+};
+
+// Sampler results that are not token ids (the request ends, as with the CPU sampler's errors).
+inline constexpr int32_t kSampleNonFinite = -1;    // a NaN or infinite logit
+inline constexpr int32_t kSampleNoneAllowed = -2;  // the mask allows no token
+
+// Picks one token per row of logits ([n_rows, vocab], FP32) with the CPU sampler's chain
+// (sampler/sampler.h): mask and logit bias, then greedy arg-max, or temperature -> top-k ->
+// top-p -> min-p -> inverse-CDF draw with rows[r].u. allowed is [n_rows, vocab] bytes or null
+// (every token allowed); bias_ids / bias_values hold every row's bias entries (null when none).
+// work is [n_rows, vocab] floats of scratch; out[r] gets the token id or a kSample* code. Ties
+// and cuts follow the CPU rules exactly; probability sums are in double but in another order, so
+// a draw can differ only when u * total lands within rounding of a boundary.
+Status sample(ops::Device& device, const float* logits, size_t n_rows, size_t vocab,
+              const SampleRow* rows, const int32_t* bias_ids, const float* bias_values,
+              const uint8_t* allowed, float* work, int32_t* out, ops::Stream& stream);
+
 // Adds this backend's entries to `registry`: gemm "cublas" / "hipblas" at rank 1 when the vendor
 // BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope.
 void register_gpu_ops(ops::OpsRegistry& registry);
+
+// The ops the GPU forward (models/gpu) selects from the registry. Attention and its softmax run in
+// the paged-attention kernel and sampling in the GPU sampler, so softmax, dot, axpy and argmax have
+// no GPU entry and are not needed; `ulie doctor` checks a GPU against this list.
+inline constexpr std::array<ops::OpKind, 6> kForwardOps = {
+    ops::OpKind::kEmbedding, ops::OpKind::kRmsNorm, ops::OpKind::kRope,
+    ops::OpKind::kSiluMul,   ops::OpKind::kAdd,     ops::OpKind::kGemm};
 
 }  // namespace ulie::gpu

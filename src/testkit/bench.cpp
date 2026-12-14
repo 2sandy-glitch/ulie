@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: Apache-2.0
+// testkit/bench.cpp: the `ulie bench` scenarios, their correctness gates and the bench section.
+
+#include "testkit/bench.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "backends/cpu/attention/paged_kv.h"
+#include "backends/cpu/cpu_features.h"
+#include "backends/cpu/cpu_kernels.h"
+#include "engine/engine.h"
+#include "models/cpu/llama_cpu_model.h"
+#include "testkit/bench_cpu.h"
+#include "testkit/bench_engine.h"
+#include "testkit/checks.h"
+#include "testkit/cpu_checks.h"
+#include "testkit/golden_check.h"
+#include "testkit/roofline.h"
+
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+#include "testkit/bench_gpu.h"
+#include "testkit/gpu_checks.h"
+#endif
+
+namespace ulie::testkit {
+
+namespace {
+
+using nlohmann::json;
+using Clock = BenchClock;
+using Seconds = std::chrono::duration<double>;
+
+constexpr int kPromptTokens = 128;   // decode-b1 and serve-8 prompts
+constexpr int kPrefillTokens = 512;  // prefill-512
+constexpr int kUsers = 8;            // serve-8
+constexpr int kBlock = 16;           // KV block size
+constexpr int kProbeRuns = 3;        // device-limit probe measurements; the best is the limit
+
+json metric(const std::vector<double>& values, const char* unit) {
+    const Summary s = summarize(values);
+    return {{"median", s.median}, {"min", s.min}, {"max", s.max}, {"unit", unit}};
+}
+
+json scenario(const std::string& id, const std::string& device, int repetitions, json metrics,
+              json roofline, bool gate, const std::string& note) {
+    json s = {{"id", id},
+              {"device", device},
+              {"repetitions", repetitions},
+              {"metrics", gate ? std::move(metrics) : json::object()},
+              {"roofline_pct", gate ? std::move(roofline) : json(nullptr)},
+              {"correctness_gate", gate ? "pass" : "fail"}};
+    if (!note.empty()) {
+        s["note"] = note;
+    }
+    return s;
+}
+
+bool kernel_gate(const std::vector<Check>& checks, const std::string& op, std::string* why) {
+    const std::string prefix = "kernel." + op + ".";
+    bool seen = false;
+    for (const Check& c : checks) {
+        if (c.name.rfind(prefix, 0) == 0) {
+            seen = true;
+            if (c.status == "fail") {
+                *why = c.name + ": " + c.detail;
+                return false;
+            }
+        }
+    }
+    if (!seen) {
+        *why = "no kernel check ran for " + op;
+    }
+    return seen;
+}
+
+bool other_cpu_load() {
+    std::ifstream in("/proc/loadavg");
+    double load1 = 0.0;
+    return (in >> load1) && load1 > 1.0;
+}
+
+}  // namespace
+
+BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
+    BenchOutcome out;
+    out.section = nullptr;
+    const bool gpu = device.kind() != ops::DeviceKind::kCpu;
+#if !(defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP))
+    if (gpu) {
+        out.error = "this build has no GPU backend";
+        return out;
+    }
+#endif
+    const int reps = std::max(options.repetitions, 1);
+    const cpu::CpuKernels kernels = cpu::select_cpu_kernels(
+        cpu::detect_cpu_features(), cpu::CpuKernelOptions{.simd_request = options.simd_request,
+                                                          .forced_impls = options.forced_impls,
+                                                          .logger = nullptr});
+
+    // Environment first, before ULIE takes any memory.
+    json environment = {{"gpu_clocks_mhz", nullptr},
+                        {"temperature_c", nullptr},
+                        {"throttle_reasons", json::array()},
+                        {"power_limit_w", nullptr},
+                        {"other_load", gpu ? false : other_cpu_load()}};
+    if (gpu) {
+        const ops::MemoryStats m = device.memory_stats();
+        constexpr uint64_t kOtherBytes = uint64_t{512} << 20;
+        environment["other_load"] = m.total - m.free > m.allocated + kOtherBytes;
+    }
+
+    // ---- the golden and the model ----------------------------------------------------------
+    auto set = load_golden(options.golden);
+    if (!set.ok()) {
+        out.model_missing = true;
+        out.error = set.status().to_string();
+        return out;
+    }
+    const std::filesystem::path weights =
+        options.model_dir.empty() ? hf_snapshot(*set) : options.model_dir;
+    auto host = models::cpu::LlamaCpuModel::load(weights, options.logger, kernels);
+    if (!host.ok()) {
+        out.model_missing = true;
+        out.error = host.status().to_string() + " (weights at " + weights.string() + ")";
+        return out;
+    }
+    const models::ModelConfig& config = host->config();
+    const ModelShape shape = model_shape(config);
+
+    // ---- device limits ---------------------------------------------------------------------
+    double bandwidth = 0;
+    double tflops = 0;
+    std::string method;
+    std::vector<Check> kernel_checks;
+    std::function<Result<double>(const std::string&)> kernel_bw;
+    if (!gpu) {
+        // The bandwidth limit is the best streaming rate measured: memcpy, or STREAM Add with the
+        // add kernel the model uses (empirical roofline: a kernel may stream faster than memcpy).
+        for (int i = 0; i < kProbeRuns; ++i) {
+            bandwidth =
+                std::max({bandwidth, cpu_copy_bandwidth(), cpu_kernel_bandwidth(kernels, "add")});
+            tflops = std::max(tflops, cpu_gemm_tflops(kernels));
+        }
+        method = "best of " + std::to_string(kProbeRuns) +
+                 " on one thread: memcpy of 256 MiB and STREAM Add (3 x 256 MiB) with the add "
+                 "kernel (read + write bytes); FP32 GEMM 2048^3 with the CPU GEMM the model uses";
+        kernel_checks = cpu_kernel_checks(kernels, false);
+        kernel_bw = [&](const std::string& op) -> Result<double> {
+            return cpu_kernel_bandwidth(kernels, op);
+        };
+    }
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+    if (gpu) {
+        std::string which;
+        for (int i = 0; i < kProbeRuns; ++i) {
+            auto bw = gpu_copy_bandwidth(device);
+            auto add = gpu_kernel_bandwidth(device, "add");
+            auto tf = gpu_gemm_tflops(device, &which);
+            for (const Result<double>* r : {&bw, &add, &tf}) {
+                if (!r->ok()) {
+                    out.error = r->status().to_string();
+                    return out;
+                }
+            }
+            bandwidth = std::max({bandwidth, *bw, *add});
+            tflops = std::max(tflops, *tf);
+        }
+        method = "best of " + std::to_string(kProbeRuns) +
+                 ": device-to-device copy of 256 MiB and STREAM Add (3 x 256 MiB) with the add "
+                 "kernel (read + write bytes); FP32 GEMM 4096^3 with " +
+                 which;
+        kernel_checks = gpu_kernel_checks(device, false);
+        kernel_bw = [&](const std::string& op) {
+            return gpu_kernel_bandwidth(device, op);
+        };
+    }
+#endif
+
+    json scenarios = json::array();
+    auto add = [&](json s) {
+        if (s["correctness_gate"] == "fail") {
+            ++out.failed_gates;
+        }
+        scenarios.push_back(std::move(s));
+    };
+
+    // ---- kernel bandwidth ------------------------------------------------------------------
+    for (const std::string op : {"add", "silu_mul", "rms_norm"}) {
+        std::string why;
+        const bool gate = kernel_gate(kernel_checks, op, &why);
+        std::vector<double> gbps;
+        for (int r = 0; gate && r < reps; ++r) {
+            auto v = kernel_bw(op);
+            if (!v.ok()) {
+                why = v.status().to_string();
+                break;
+            }
+            gbps.push_back(*v);
+        }
+        const bool ok = gate && static_cast<int>(gbps.size()) == reps;
+        const double pct = ok ? summarize(gbps).median / bandwidth * 100.0 : 0.0;
+        add(scenario("kernel." + op, device.id(), reps, {{"bandwidth", metric(gbps, "GB/s")}}, pct,
+                     ok, ok ? "" : why));
+    }
+
+    // ---- the model gate: golden prompts on this device, as selftest checks them -------------
+    std::vector<Check> golden;
+    constexpr std::size_t kGatePrompts = 2;
+    if (!gpu) {
+        std::size_t longest = 0;
+        for (const GoldenPrompt& p : set->prompts) {
+            longest = std::max(longest, p.input.size() + p.want.size());
+        }
+        const std::size_t blocks = (longest + kBlock - 1) / kBlock;
+        std::unique_ptr<cpu::CpuPagedKvCache> cache;
+        run_golden(
+            *set, kGatePrompts, static_cast<std::size_t>(config.vocab_size), kBlock,
+            [&]() -> Status {
+                ULIE_ASSIGN_OR_RETURN(cpu::CpuPagedKvCache c,
+                                      host->new_paged_cache(blocks, kBlock));
+                cache = std::make_unique<cpu::CpuPagedKvCache>(std::move(c));
+                return {};
+            },
+            [&](const models::cpu::PagedBatch& batch, std::span<float> logits) {
+                return host->forward_paged(batch, *cache, logits);
+            },
+            device.id(), /*allow_near_ties=*/false, golden);
+    }
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+    if (gpu) {
+        gpu_golden_checks(*set, *host, device, kGatePrompts, golden);
+    }
+#endif
+    std::string gate_why;
+    bool model_gate = !golden.empty();
+    for (const Check& c : golden) {
+        if (c.status != "pass") {
+            model_gate = false;
+            gate_why = c.name + ": " + c.detail;
+        }
+    }
+
+    // ---- the engine on this device ---------------------------------------------------------
+    const int decode = std::max(options.decode_tokens, 2);
+    engine::EngineConfig ec;
+    ec.scheduler.max_num_batched_tokens = kPrefillTokens;
+    ec.scheduler.max_num_seqs = kUsers;
+    ec.block_size = kBlock;
+    const int per_user = (kPromptTokens + decode + kBlock) / kBlock;
+    const int prefill_blocks = (kPrefillTokens + 2 + kBlock) / kBlock;
+    ec.num_blocks = std::max(kUsers * per_user, prefill_blocks) + kUsers;
+    const auto max_model_len =
+        static_cast<std::size_t>(std::max(kPrefillTokens + 2, kPromptTokens + decode + 1));
+    EngineMaker make = [&](engine::OutputSink sink) {
+        return engine::Engine::create(ec, *host, std::move(sink), options.logger);
+    };
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+    GpuBenchModel gpu_model;
+    if (gpu) {
+        auto m = make_gpu_bench_model(*host, device, ec, max_model_len, options.forced_impls,
+                                      options.logger);
+        if (!m.ok()) {
+            out.error = m.status().to_string();
+            return out;
+        }
+        gpu_model = std::move(m).value();
+        make = [&](engine::OutputSink sink) {
+            return engine::Engine::create(ec, config, gpu_model.factory, std::move(sink),
+                                          options.logger);
+        };
+    }
+#endif
+    static_cast<void>(max_model_len);
+
+    // Runs a scenario reps + 1 times (the first is the warm-up) with fresh prompts each time, so
+    // nothing is reused from an earlier run; `measure` turns one run into metric values.
+    auto run_scenario = [&](const std::string& id, int users, int prompt_len, int max_tokens,
+                            const std::function<void(const std::vector<Timeline>&)>& measure,
+                            std::string* why) {
+        for (int r = 0; r <= reps; ++r) {
+            std::vector<std::vector<int32_t>> prompts;
+            for (int u = 0; u < users; ++u) {
+                const auto seed = static_cast<uint32_t>((std::hash<std::string>{}(id) & 0xffffU) +
+                                                        (1000U * static_cast<uint32_t>(r)) +
+                                                        static_cast<uint32_t>(u));
+                prompts.push_back(prompt_ids(seed, prompt_len, config.vocab_size));
+            }
+            auto lines = run_engine(make, prompts, max_tokens);
+            if (!lines.ok()) {
+                *why = lines.status().to_string();
+                return false;
+            }
+            if (!all_ok(*lines, max_tokens, why)) {
+                return false;
+            }
+            if (r > 0) {
+                measure(*lines);
+            }
+        }
+        return true;
+    };
+
+    // decode-b1: one request, a 128-token prompt, then `decode` new tokens.
+    {
+        std::vector<double> tps;
+        std::vector<double> itl;
+        std::vector<double> ttft;
+        std::string why = gate_why;
+        const bool ok =
+            model_gate &&
+            run_scenario(
+                "decode-b1", 1, kPromptTokens, decode,
+                [&](const std::vector<Timeline>& l) {
+                    const Timeline& t = l[0];
+                    const double span = Seconds(t.tokens.back() - t.tokens.front()).count();
+                    tps.push_back(static_cast<double>(t.tokens.size() - 1) / span);
+                    itl.push_back(span / static_cast<double>(t.tokens.size() - 1) * 1e3);
+                    ttft.push_back(Seconds(t.tokens.front() - t.submitted).count() * 1e3);
+                },
+                &why);
+        const double limit =
+            bandwidth * 1e9 / decode_bytes_per_token(shape, kPromptTokens + (decode / 2.0), 4.0);
+        add(scenario("decode-b1", device.id(), reps,
+                     {{"decode_tokens_per_s", metric(tps, "tokens/s")},
+                      {"time_per_token", metric(itl, "ms")},
+                      {"ttft", metric(ttft, "ms")}},
+                     ok ? summarize(tps).median / limit * 100.0 : 0.0, ok, ok ? "" : why));
+    }
+
+    // prefill-512: one request, a 512-token prompt, one new token.
+    {
+        std::vector<double> tps;
+        std::vector<double> ttft;
+        std::string why = gate_why;
+        const bool ok =
+            model_gate && run_scenario(
+                              "prefill-512", 1, kPrefillTokens, 1,
+                              [&](const std::vector<Timeline>& l) {
+                                  const double s =
+                                      Seconds(l[0].tokens.front() - l[0].submitted).count();
+                                  tps.push_back(kPrefillTokens / s);
+                                  ttft.push_back(s * 1e3);
+                              },
+                              &why);
+        const double achieved =
+            ok ? prefill_flops(shape, kPrefillTokens) / (summarize(ttft).median / 1e3) : 0.0;
+        add(scenario(
+            "prefill-512", device.id(), reps,
+            {{"prefill_tokens_per_s", metric(tps, "tokens/s")}, {"ttft", metric(ttft, "ms")}},
+            ok ? achieved / (tflops * 1e12) * 100.0 : 0.0, ok, ok ? "" : why));
+    }
+
+    // serve-8: 8 requests of 128-token prompts submitted together, `decode` new tokens each.
+    {
+        std::vector<double> throughput;
+        std::vector<double> ttft50, ttft95, ttft99, itl50, itl95, itl99;
+        std::string why = gate_why;
+        const bool ok =
+            model_gate &&
+            run_scenario(
+                "serve-8", kUsers, kPromptTokens, decode,
+                [&](const std::vector<Timeline>& l) {
+                    std::vector<double> ttft;
+                    std::vector<double> itl;
+                    Clock::time_point start = l[0].submitted;
+                    Clock::time_point end = l[0].tokens.back();
+                    double tokens = 0;
+                    for (const Timeline& t : l) {
+                        start = std::min(start, t.submitted);
+                        end = std::max(end, t.tokens.back());
+                        tokens += static_cast<double>(t.tokens.size());
+                        ttft.push_back(Seconds(t.tokens.front() - t.submitted).count() * 1e3);
+                        for (std::size_t i = 1; i < t.tokens.size(); ++i) {
+                            itl.push_back(Seconds(t.tokens[i] - t.tokens[i - 1]).count() * 1e3);
+                        }
+                    }
+                    throughput.push_back(tokens / Seconds(end - start).count());
+                    ttft50.push_back(percentile(ttft, 50));
+                    ttft95.push_back(percentile(ttft, 95));
+                    ttft99.push_back(percentile(ttft, 99));
+                    itl50.push_back(percentile(itl, 50));
+                    itl95.push_back(percentile(itl, 95));
+                    itl99.push_back(percentile(itl, 99));
+                },
+                &why);
+        add(scenario("serve-8", device.id(), reps,
+                     {{"throughput", metric(throughput, "tokens/s")},
+                      {"ttft_p50", metric(ttft50, "ms")},
+                      {"ttft_p95", metric(ttft95, "ms")},
+                      {"ttft_p99", metric(ttft99, "ms")},
+                      {"itl_p50", metric(itl50, "ms")},
+                      {"itl_p95", metric(itl95, "ms")},
+                      {"itl_p99", metric(itl99, "ms")}},
+                     nullptr, ok, ok ? "" : why));
+    }
+
+    out.section = {
+        {"model", set->repo + "@" + set->revision},
+        {"dtype", "f32"},
+        {"environment", environment},
+        {"device_limits",
+         {{"measured_bandwidth_gbps", bandwidth}, {"measured_tflops", tflops}, {"method", method}}},
+        {"scenarios", scenarios}};
+    return out;
+}
+
+}  // namespace ulie::testkit

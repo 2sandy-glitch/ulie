@@ -18,8 +18,8 @@
 #include <gtest/gtest.h>
 
 #include "backends/cpu/cpu_kernels.h"
-#include "engine/batch_generate.h"
-#include "engine/greedy_generate.h"
+#include "engine/generate/batch_generate.h"
+#include "engine/generate/greedy_generate.h"
 #include "loader_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "tiny_model_util.h"

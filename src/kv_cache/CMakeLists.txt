@@ -3,13 +3,13 @@
 # table export. Device-neutral: no tensor memory and no byte offsets here (D30).
 # Design: docs/design/modules/kv-cache.md.
 ulie_add_module(kv_cache SOURCES
-  siphash.cpp
-  block_hash.cpp
-  block_list.cpp
-  block_pool.cpp
-  block_table.cpp
-  block_table_diff.cpp
-  csr_page_table.cpp
+  hashing/siphash.cpp
+  hashing/block_hash.cpp
+  blocks/block_list.cpp
+  blocks/block_pool.cpp
+  blocks/block_table.cpp
+  blocks/block_table_diff.cpp
+  page_table/csr_page_table.cpp
   kv_manager.cpp
   DEPENDS ulie::core)
 # Other modules include these headers as "kv_cache/<name>.h".

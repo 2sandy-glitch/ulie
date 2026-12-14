@@ -6,7 +6,9 @@
 // - the same with recompute preemption under a small KV pool;
 // - a sampled stop id finishes with "stop"; cancels at random steps always give back every
 //   block and row; the threaded engine serves concurrent submitters (ThreadSanitizer target);
-// - bad configs and requests are refused, a full queue is kResourceExhausted, draining refuses.
+// - bad configs and requests are refused, a full queue is kResourceExhausted, draining refuses;
+// - out of memory inside a step fails that step's requests with kResourceExhausted and the
+//   engine goes on serving (T33).
 // Invariants (scheduler, KV, rows, diff-built page table == KV manager) hold after every step.
 
 #include "engine/engine.h"
@@ -19,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <random>
 #include <string>
 #include <thread>
@@ -27,7 +30,7 @@
 #include <gtest/gtest.h>
 
 #include "backends/cpu/cpu_kernels.h"
-#include "engine/sample_generate.h"
+#include "engine/generate/sample_generate.h"
 #include "loader_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/sampling_params.h"
@@ -404,6 +407,43 @@ TEST_F(TinyEngine, RecomputePreemptionStillEqualsAlone) {
     EXPECT_GT(e->stats().preemptions, 0U) << "the pool was meant to force a preemption";
     expect_equal_alone(reqs);
     EXPECT_EQ(e->stats().kv_blocks_used, 0);
+}
+
+// Stands in for an allocation failure inside the forward pass (BLAS or a workspace).
+void gemm_out_of_memory(const ulie::cpu::GemmArgs& /*args*/) {
+    throw std::bad_alloc();
+}
+
+TEST_F(TinyEngine, OutOfMemoryInAStepFailsItsRequestsAndTheEngineGoesOn) {
+    std::vector<EngineOutput> finals;
+    auto created = Engine::create(
+        small_config(), *model_,
+        [&finals](EngineOutput o) {
+            if (o.finish != FinishReason::kNone) {
+                finals.push_back(std::move(o));
+            }
+        },
+        nullptr);
+    ASSERT_TRUE(created.ok()) << created.status().to_string();
+    Engine& e = **created;
+    EngineRequest r = requests(1, 5)[0];
+
+    kernels_.gemm = gemm_out_of_memory;  // the model reads its table through a pointer
+    ASSERT_TRUE(e.submit(r).ok());
+    run_to_idle(e);  // every step must still return OK
+    ASSERT_EQ(finals.size(), 1U);
+    EXPECT_EQ(finals[0].finish, FinishReason::kError);
+    EXPECT_EQ(finals[0].error.code(), ErrorCode::kResourceExhausted) << finals[0].error.to_string();
+    EXPECT_EQ(e.stats().kv_blocks_used, 0);
+
+    kernels_.gemm = ulie::cpu::gemm_blocked;  // memory is back: the same request now runs
+    r.id += 1;
+    ASSERT_TRUE(e.submit(r).ok());
+    run_to_idle(e);
+    ASSERT_EQ(finals.size(), 2U);
+    EXPECT_NE(finals[1].finish, FinishReason::kError) << finals[1].error.to_string();
+    EXPECT_EQ(finals[1].completion_tokens, static_cast<int64_t>(alone(r.prompt, r.params).size()));
+    EXPECT_EQ(e.stats().kv_blocks_used, 0);
 }
 
 TEST_F(TinyEngine, StopIdFinishesWithStop) {
