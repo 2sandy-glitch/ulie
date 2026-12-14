@@ -9,7 +9,7 @@
 
 #include <gtest/gtest.h>
 
-#include "blas_loader.h"
+#include "blas/blas_loader.h"
 
 namespace {
 

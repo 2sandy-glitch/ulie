@@ -8,7 +8,7 @@
 #include <string>
 #include <unordered_map>
 
-#include "blas_loader.h"
+#include "blas/blas_loader.h"
 #include "gpu_device.h"
 #include "gpu_errors.h"
 #include "gpu_ops.h"
