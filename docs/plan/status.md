@@ -49,7 +49,7 @@ Gates: [scope.md §4](scope.md#4-versions). Santhosh tags each version in order 
 
 | Version | Theme | Tracks | Gate task | Target | Status | Tagged on | Notes |
 |---|---|---|---|---|---|---|---|
-| v0.1.0 | First release | A | T34 | 2026-12-11..12 | not started | | |
+| v0.1.0 | First release | A | T34 | 2026-12-11..12 | gate passed 2026-12-13 | | [results/v0.1.0](../../results/v0.1.0/README.md); tag by Santhosh |
 | v0.2.0 | Serving basics | A, B, C | T69 | 2026-12-14..15 | not started | | |
 | v0.3.0 | Big models on small cards | B, A | T70 | 2026-12-14 | not started | | FP8 KV experimental on Ampere |
 | v0.4.0 | Speed | A | T71 | 2026-12-16 | not started | | |

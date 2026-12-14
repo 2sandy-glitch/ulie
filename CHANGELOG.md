@@ -8,6 +8,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
 ### Added
 
 - Project base structure (2026-11-30): governance, contribution, security and support files; GitHub
@@ -145,9 +147,18 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - Engine admission (T15, found in the T18 load check): a burst of requests submitted together
   could fill the queue bound even while running slots were free, so 2 slots with a queue of 2
   accepted only 2 of 8 requests. Free running slots now count before the queue bound.
+- Windows build (#110, #120): the Rust tokenizer shim links with the MSVC linker and the same C
+  runtime as ULIE, and the Windows system libraries it needs are linked; MSVC builds the tests
+  with warnings as errors (#115, #117, #118, #119, #121).
+- Tokenizer: opening a directory as `tokenizer.json` gives a clear I/O error on every OS instead of
+  an OS-dependent one (#122).
+- GPU golden checks enforce the GPU FP32 logits tolerance in the tests and in `ulie selftest`
+  (#44, #112).
+- Test isolation: each test process uses its own temporary folder and the SDK test environment is
+  set up once under a lock, so parallel `ctest` runs no longer collide (#109).
 - Phase 0 research, PRD, NFRs, decisions D1-D37 and ADR-0001 to ADR-0025 (2026-11-23 to 2026-11-30).
 
-<!--
-Planned first release: [0.1.0] - target 2026-12-24 (go/no-go). See docs/plan/scope.md.
-Sections to use per release: Added, Changed, Deprecated, Removed, Fixed, Security.
--->
+<!-- Sections to use per release: Added, Changed, Deprecated, Removed, Fixed, Security. -->
+
+[Unreleased]: https://github.com/2sandy-glitch/ulie/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/2sandy-glitch/ulie/releases/tag/v0.1.0
