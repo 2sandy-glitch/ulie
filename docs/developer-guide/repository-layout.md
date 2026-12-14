@@ -34,6 +34,9 @@ include/ulie/            public API
 src/
   core/                  dtypes, tensor view, errors, logs, config
   loader/                safetensors reader
+    common/              mapped files, strict JSON, header handler, weight source
+    integrity/           SHA-256, file integrity, manifests, pickle refusal
+    safetensors/         safetensors parser, weights, shard index
   models/                model registry and forward pass
   tokenizer/             tokenizer shim wrapper, chat template
   ops/                   op registry and fallback chain
@@ -81,6 +84,21 @@ Dependency rule: dependencies only point down this table, except `engine`, `serv
 which sit on top. A module never includes another module's private headers. Vendor headers (CUDA,
 HIP, BLAS) appear only under `src/backends/` (D31). The HIP backend compiles the CUDA kernel sources
 through one `vendor.h`, as llama.cpp does with its CUDA and HIP backends.
+
+### Subfolders inside a module (#49)
+
+Split a module into subfolders once it holds more than one format or concern, or about 15 files.
+Each format or concern gets its own folder (for example `loader/safetensors/`, `loader/integrity/`),
+so related code lives together. Small modules stay flat until they grow.
+
+- File names keep their prefix inside a folder (`loader/safetensors/safetensors_parser.h`), so a
+  file name alone still says what it is.
+- Move files with `git mv` in a commit of their own and fix paths in the next commit, so history and
+  blame follow each file.
+- Include a module's private headers by their path from the module's include root: from `src/` for
+  modules that publish it (`"kv_cache/blocks/block_pool.h"`), from the module folder for the ones
+  that publish their own folder (`"safetensors/safetensors_parser.h"` in `loader`, `"blas/..."` in
+  `backends/cuda`).
 
 ## 3. `tests/`
 

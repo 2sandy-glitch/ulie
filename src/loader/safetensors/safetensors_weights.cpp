@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // safetensors_weights.cpp: resolves a model path, opens single or sharded files, checks the index.
 
-#include "safetensors_weights.h"
+#include "safetensors/safetensors_weights.h"
 
 #include <algorithm>
 #include <chrono>
@@ -18,10 +18,10 @@
 #include <vector>
 
 #include "checked_math.h"
-#include "mapped_file.h"
-#include "pickle_guard.h"
-#include "safetensors_parser.h"
-#include "shard_index.h"
+#include "common/mapped_file.h"
+#include "integrity/pickle_guard.h"
+#include "safetensors/safetensors_parser.h"
+#include "safetensors/shard_index.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
 #include "ulie/tensor_view.h"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // pickle_guard.cpp: pickle checkpoint detection by extension and magic bytes (ADR-0010).
 
-#include "pickle_guard.h"
+#include "integrity/pickle_guard.h"
 
 #include <algorithm>
 #include <array>

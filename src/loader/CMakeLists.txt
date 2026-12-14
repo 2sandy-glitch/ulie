@@ -1,17 +1,17 @@
 # ulie::loader: strict safetensors reader (mmap, sharded index), pickle refusal, SHA-256 integrity
 # and pinned-revision manifests (T07). Design: docs/design/modules/loader.md.
 ulie_add_module(loader SOURCES
-  mapped_file.cpp
-  header_handler.cpp
-  safetensors_parser.cpp
-  pickle_guard.cpp
-  strict_json.cpp
-  shard_index.cpp
-  safetensors_weights.cpp
-  weight_source.cpp
-  sha256.cpp
-  file_integrity.cpp
-  model_manifest.cpp
+  common/mapped_file.cpp
+  common/header_handler.cpp
+  safetensors/safetensors_parser.cpp
+  integrity/pickle_guard.cpp
+  common/strict_json.cpp
+  safetensors/shard_index.cpp
+  safetensors/safetensors_weights.cpp
+  common/weight_source.cpp
+  integrity/sha256.cpp
+  integrity/file_integrity.cpp
+  integrity/model_manifest.cpp
   DEPENDS ulie::core)
 # nlohmann/json parses the header (SAX), the shard index and manifests. checked_math.h is
 # header-only and private to src/core; the loader needs the same overflow checks (ADR-0020).

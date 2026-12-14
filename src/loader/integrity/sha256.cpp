@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // sha256.cpp: SHA-256 compression function and padding, written from FIPS 180-4 sections 4-6.
 
-#include "sha256.h"
+#include "integrity/sha256.h"
 
 #include <algorithm>
 #include <array>

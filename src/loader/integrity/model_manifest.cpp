@@ -13,8 +13,8 @@
 
 #include <nlohmann/json.hpp>
 
-#include "mapped_file.h"
-#include "strict_json.h"
+#include "common/mapped_file.h"
+#include "common/strict_json.h"
 #include "ulie/loader.h"
 #include "ulie/status.h"
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // strict_json.cpp: JSON parse with caps and duplicate-key detection through the parser callback.
 
-#include "strict_json.h"
+#include "common/strict_json.h"
 
 #include <cstddef>
 #include <exception>

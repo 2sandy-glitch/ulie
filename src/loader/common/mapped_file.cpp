@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // mapped_file.cpp: MappedFile on POSIX (mmap) and Windows (MapViewOfFile), with a read fallback.
 
-#include "mapped_file.h"
+#include "common/mapped_file.h"
 
 #include <cstddef>
 #include <cstdint>
