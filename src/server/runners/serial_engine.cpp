@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // serial_engine.cpp: one engine thread, a bounded wait queue, cancel and drain.
 
-#include "serial_engine.h"
+#include "server/runners/serial_engine.h"
 
 #include <algorithm>
 #include <chrono>
@@ -14,7 +14,7 @@
 #include <string>
 #include <utility>
 
-#include "engine_channel.h"
+#include "server/runners/engine_channel.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
 

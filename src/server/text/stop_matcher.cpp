@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // stop_matcher.cpp: earliest stop-string match plus prefix hold-back.
 
-#include "stop_matcher.h"
+#include "server/text/stop_matcher.h"
 
 #include <algorithm>
 #include <cstddef>

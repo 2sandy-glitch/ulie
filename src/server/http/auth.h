@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/auth.h: static bearer API keys (ADR-0020 point 5, NFR-S13). Keys come from the
+// server/http/auth.h: static bearer API keys (ADR-0020 point 5, NFR-S13). Keys come from the
 // ULIE_API_KEY environment variable and/or a key file; they are compared in constant time and
 // never logged.
 #pragma once

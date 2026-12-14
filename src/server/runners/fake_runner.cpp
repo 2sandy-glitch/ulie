@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // fake_runner.cpp: deterministic fake generation (tests and --fake-engine only).
 
-#include "fake_runner.h"
+#include "server/runners/fake_runner.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <thread>
 
-#include "engine_channel.h"
+#include "server/runners/engine_channel.h"
 #include "ulie/status.h"
 
 namespace ulie::server {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // byte_codec.cpp: one id per byte, for the fake engine (tests and --fake-engine only).
 
-#include "byte_codec.h"
+#include "server/text/byte_codec.h"
 
 #include <cstddef>
 #include <memory>
@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "text_codec.h"
+#include "server/text/text_codec.h"
 #include "ulie/status.h"
 
 namespace ulie::server {

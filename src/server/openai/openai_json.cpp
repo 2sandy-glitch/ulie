@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // openai_json.cpp: response objects and SSE framing.
 
-#include "openai_json.h"
+#include "server/openai/openai_json.h"
 
 #include <string>
 #include <string_view>

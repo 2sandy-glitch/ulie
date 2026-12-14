@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/hf_text_codec.h: the TextCodec of a real model: its tokenizer.json and chat template.
+// server/text/hf_text_codec.h: the TextCodec of a real model: its tokenizer.json and chat template.
 #pragma once
 
 #include <cstdint>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "text_codec.h"
+#include "server/text/text_codec.h"
 #include "ulie/chat_template.h"
 #include "ulie/status.h"
 #include "ulie/tokenizer.h"

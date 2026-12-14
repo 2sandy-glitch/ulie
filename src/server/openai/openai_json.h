@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/openai_json.h: the OpenAI response objects (chat.completion, text_completion, their
+// server/openai/openai_json.h: the OpenAI response objects (chat.completion, text_completion, their
 // stream chunks, the model list) and the SSE framing (FR-A20).
 #pragma once
 

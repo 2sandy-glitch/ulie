@@ -12,11 +12,11 @@
 #include <nlohmann/json.hpp>
 
 #include "loader_test_util.h"
-#include "server/api_error.h"
-#include "server/auth.h"
-#include "server/byte_codec.h"
-#include "server/openai_json.h"
-#include "server/stop_matcher.h"
+#include "server/http/api_error.h"
+#include "server/http/auth.h"
+#include "server/openai/openai_json.h"
+#include "server/text/byte_codec.h"
+#include "server/text/stop_matcher.h"
 
 namespace {
 

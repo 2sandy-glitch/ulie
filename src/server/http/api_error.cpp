@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // api_error.cpp: the OpenAI error envelope and the status-code table.
 
-#include "api_error.h"
+#include "server/http/api_error.h"
 
 #include <string>
 #include <string_view>

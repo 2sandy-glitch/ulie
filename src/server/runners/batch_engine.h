@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/batch_engine.h: BatchEngine, the EngineChannel over the T15 engine loop (continuous
-// batching on the CPU). It maps the server's request and events to the engine's and keeps one
-// RequestStream per live request; the engine thread pushes into the streams through the sink.
+// server/runners/batch_engine.h: BatchEngine, the EngineChannel over the T15 engine loop
+// (continuous batching on the CPU). It maps the server's request and events to the engine's and
+// keeps one RequestStream per live request; the engine thread pushes into the streams through the
+// sink.
 #pragma once
 
 #include <atomic>
@@ -13,7 +14,7 @@
 
 #include "engine/engine.h"
 #include "models/cpu/llama_cpu_model.h"
-#include "server/engine_channel.h"
+#include "server/runners/engine_channel.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
 

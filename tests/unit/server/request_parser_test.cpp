@@ -11,8 +11,8 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
-#include "server/api_error.h"
-#include "server/request_types.h"
+#include "server/http/api_error.h"
+#include "server/openai/request_types.h"
 
 namespace {
 

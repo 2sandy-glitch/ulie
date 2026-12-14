@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // auth.cpp: constant-time key compare and key loading.
 
-#include "auth.h"
+#include "server/http/auth.h"
 
 #include <cstddef>
 #include <cstdint>

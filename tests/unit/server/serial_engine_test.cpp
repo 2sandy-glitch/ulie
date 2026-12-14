@@ -2,7 +2,7 @@
 // serial_engine_test.cpp: the one-thread engine behind EngineChannel with the fake runner:
 // ordered events, bounded queue, cancel (queued and running), errors, drain and shutdown.
 
-#include "server/serial_engine.h"
+#include "server/runners/serial_engine.h"
 
 #include <chrono>
 #include <cstdint>
@@ -14,8 +14,8 @@
 
 #include <gtest/gtest.h>
 
-#include "server/engine_channel.h"
-#include "server/fake_runner.h"
+#include "server/runners/engine_channel.h"
+#include "server/runners/fake_runner.h"
 
 namespace {
 

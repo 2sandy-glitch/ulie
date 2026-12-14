@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/cpu_greedy_runner.h: a SequenceRunner over the T11 single-sequence CPU path
+// server/runners/cpu_greedy_runner.h: a SequenceRunner over the T11 single-sequence CPU path
 // (engine::greedy_generate). Greedy only: sampling settings are accepted by the API but this
 // runner always takes the arg-max token until the T16 sampler and T15 engine loop replace it.
 #pragma once
@@ -7,9 +7,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "engine_channel.h"
 #include "models/cpu/llama_cpu_model.h"
-#include "serial_engine.h"
+#include "server/runners/engine_channel.h"
+#include "server/runners/serial_engine.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
 

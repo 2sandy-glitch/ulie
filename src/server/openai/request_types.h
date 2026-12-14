@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/request_types.h: parsed chat and completion requests, the input limits, and the strict
-// parsers that turn request JSON into them (FR-A15 to FR-A19, NFR-S19). The parsers never throw
-// and never assert on input: every problem is an ApiError naming the field.
+// server/openai/request_types.h: parsed chat and completion requests, the input limits, and the
+// strict parsers that turn request JSON into them (FR-A15 to FR-A19, NFR-S19). The parsers never
+// throw and never assert on input: every problem is an ApiError naming the field.
 #pragma once
 
 #include <cstdint>
@@ -11,9 +11,9 @@
 
 #include <nlohmann/json.hpp>
 
-#include "api_error.h"
-#include "engine_channel.h"
-#include "text_codec.h"
+#include "server/http/api_error.h"
+#include "server/runners/engine_channel.h"
+#include "server/text/text_codec.h"
 
 namespace ulie::server {
 
