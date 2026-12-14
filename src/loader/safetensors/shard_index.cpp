@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // shard_index.cpp: strict parse of model.safetensors.index.json.
 
-#include "shard_index.h"
+#include "safetensors/shard_index.h"
 
 #include <set>
 #include <string>
@@ -10,7 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "strict_json.h"
+#include "common/strict_json.h"
 #include "ulie/status.h"
 
 namespace ulie::loader::detail {

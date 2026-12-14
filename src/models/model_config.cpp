@@ -11,9 +11,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "common/strict_json.h"
 #include "config_fields.h"
 #include "llama_layout_normaliser.h"
-#include "strict_json.h"
 #include "ulie/log.h"
 #include "ulie/model_registry.h"
 #include "ulie/status.h"

@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <memory>
 
-#include "safetensors_weights.h"
+#include "safetensors/safetensors_weights.h"
 #include "ulie/loader.h"
 #include "ulie/status.h"
 

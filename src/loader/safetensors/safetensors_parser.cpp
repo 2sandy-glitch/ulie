@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // safetensors_parser.cpp: length prefix, JSON header (via HeaderHandler) and data layout checks.
 
-#include "safetensors_parser.h"
+#include "safetensors/safetensors_parser.h"
 
 #include <algorithm>
 #include <bit>
@@ -15,7 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "header_handler.h"
+#include "common/header_handler.h"
 #include "ulie/status.h"
 
 namespace ulie::loader::detail {

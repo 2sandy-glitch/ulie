@@ -7,8 +7,8 @@
 #include <string>
 #include <string_view>
 
-#include "mapped_file.h"
-#include "sha256.h"
+#include "common/mapped_file.h"
+#include "integrity/sha256.h"
 #include "ulie/loader.h"
 #include "ulie/status.h"
 

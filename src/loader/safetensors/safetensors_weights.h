@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "mapped_file.h"
+#include "common/mapped_file.h"
 #include "ulie/loader.h"
 #include "ulie/status.h"
 #include "ulie/tensor_view.h"

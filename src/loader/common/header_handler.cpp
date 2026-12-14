@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // header_handler.cpp: schema checks for each SAX event of a safetensors header.
 
-#include "header_handler.h"
+#include "common/header_handler.h"
 
 #include <array>
 #include <cstddef>
@@ -13,7 +13,7 @@
 #include <utility>
 
 #include "checked_math.h"
-#include "safetensors_parser.h"
+#include "safetensors/safetensors_parser.h"
 #include "ulie/dtype.h"
 #include "ulie/status.h"
 
