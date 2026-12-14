@@ -11,7 +11,7 @@
 
 #include <gtest/gtest.h>
 
-#include "gguf_parser.h"
+#include "gguf/gguf_parser.h"
 #include "gguf_test_util.h"
 #include "loader_test_util.h"
 #include "ulie/gguf.h"

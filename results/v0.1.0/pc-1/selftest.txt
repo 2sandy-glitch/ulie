@@ -1,0 +1,50 @@
+SKIP cpu  kernel.embedding.scalar  the scalar reference is the only CPU kernel for this op
+SKIP cpu  kernel.rope.scalar  the scalar reference is the only CPU kernel for this op
+SKIP cpu  kernel.argmax.scalar  the scalar reference is the only CPU kernel for this op
+PASS cpu  kernel.add.avx512  9 cases (n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}); worst error/bound 0
+PASS cpu  kernel.axpy.avx512  9 cases (n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}); worst error/bound 0.0927842
+PASS cpu  kernel.dot.avx512  9 cases (n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}); worst error/bound 0.00283961
+PASS cpu  kernel.rms_norm.avx512  9 cases (3 rows, n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}); worst error/bound 0.0202419
+PASS cpu  kernel.silu_mul.avx512  9 cases (n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}); worst error/bound 0.0139772
+PASS cpu  kernel.softmax.avx512  9 cases (n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}, the last 2 positions hidden); worst error/bound 0.0169487
+PASS cpu  kernel.gemm.blocked  5 cases (m x n x k: 1x64x64, 3x17x100, 17x33x65, 64x64x256, 128x96x512); worst error/bound 0
+PASS cuda:0  kernel.embedding.generic  7 cases (vocab 50, n in {1, 7, 32, 33, 255, 1031, 4099} rows of 33); worst error/bound 0
+PASS cuda:0  kernel.add.generic  7 cases (n in {1, 7, 32, 33, 255, 1031, 4099}); worst error/bound 0
+PASS cuda:0  kernel.silu_mul.generic  7 cases (n in {1, 7, 32, 33, 255, 1031, 4099}); worst error/bound 0.644693
+PASS cuda:0  kernel.rms_norm.generic  7 cases (3 rows, n in {1, 7, 32, 33, 255, 1031, 4099}); worst error/bound 0.00814929
+PASS cuda:0  kernel.rope.generic  3 cases (4 heads of 64, tokens in {1, 9, 40}); worst error/bound 0
+PASS cuda:0  kernel.gemm.vendor  5 cases (m x n x k: 1x64x64, 3x17x100, 17x33x65, 64x64x256, 128x96x512); worst error/bound 0.0147173
+PASS cuda:0  kernel.gemm.generic  5 cases (m x n x k: 1x64x64, 3x17x100, 17x33x65, 64x64x256, 128x96x512); worst error/bound 0.0175334
+PASS cpu  golden.tiny-qwen3.ascii  8/8 ids compared, 0 near-tie(s)
+PASS cpu  golden.tiny-qwen3.chat  8/8 ids compared, 0 near-tie(s)
+PASS cpu  golden.tiny-qwen3.cjk  8/8 ids compared, 0 near-tie(s)
+PASS cpu  golden.tiny-qwen3.tamil  8/8 ids compared, 0 near-tie(s)
+PASS cpu  golden.tiny-qwen3.emoji  8/8 ids compared, 0 near-tie(s)
+PASS cpu  golden.tiny-qwen3.whitespace  8/8 ids compared, 0 near-tie(s)
+PASS cpu  golden.tiny-qwen3.code  8/8 ids compared, 0 near-tie(s)
+PASS cpu  golden.tiny-qwen3.long  8/8 ids compared, 0 near-tie(s)
+PASS cuda:0  golden.tiny-qwen3.ascii  8/8 ids compared, 0 near-tie(s); top-k logit error 2.23517e-08 at step 6 = 0.0160424 x the GPU FP32 limit 1.39329e-06
+PASS cuda:0  golden.tiny-qwen3.chat  8/8 ids compared, 0 near-tie(s); top-k logit error 7.45058e-09 at step 0 = 0.00530542 x the GPU FP32 limit 1.40433e-06
+PASS cuda:0  golden.tiny-qwen3.cjk  8/8 ids compared, 0 near-tie(s); top-k logit error 1.11759e-08 at step 0 = 0.00810343 x the GPU FP32 limit 1.37915e-06
+PASS cuda:0  golden.tiny-qwen3.tamil  8/8 ids compared, 0 near-tie(s); top-k logit error 7.45058e-09 at step 2 = 0.00557652 x the GPU FP32 limit 1.33606e-06
+PASS cuda:0  golden.tiny-qwen3.emoji  8/8 ids compared, 0 near-tie(s); top-k logit error 1.30385e-08 at step 5 = 0.00954139 x the GPU FP32 limit 1.36652e-06
+PASS cuda:0  golden.tiny-qwen3.whitespace  8/8 ids compared, 0 near-tie(s); top-k logit error 1.49012e-08 at step 1 = 0.0107949 x the GPU FP32 limit 1.38038e-06
+PASS cuda:0  golden.tiny-qwen3.code  8/8 ids compared, 0 near-tie(s); top-k logit error 1.11759e-08 at step 3 = 0.00805667 x the GPU FP32 limit 1.38716e-06
+PASS cuda:0  golden.tiny-qwen3.long  8/8 ids compared, 0 near-tie(s); top-k logit error 1.30385e-08 at step 0 = 0.00938547 x the GPU FP32 limit 1.38922e-06
+PASS cpu  golden.qwen3-0.6b.ascii  16/16 ids compared, 0 near-tie(s)
+PASS cpu  golden.qwen3-0.6b.chat  16/16 ids compared, 0 near-tie(s)
+PASS cpu  golden.qwen3-0.6b.cjk  16/16 ids compared, 0 near-tie(s)
+PASS cpu  golden.qwen3-0.6b.tamil  16/16 ids compared, 0 near-tie(s)
+PASS cpu  golden.qwen3-0.6b.emoji  16/16 ids compared, 0 near-tie(s)
+PASS cpu  golden.qwen3-0.6b.whitespace  16/16 ids compared, 0 near-tie(s)
+PASS cpu  golden.qwen3-0.6b.code  16/16 ids compared, 0 near-tie(s)
+PASS cpu  golden.qwen3-0.6b.long  16/16 ids compared, 0 near-tie(s)
+PASS cuda:0  golden.qwen3-0.6b.ascii  16/16 ids compared, 0 near-tie(s); top-k logit error 1.62125e-05 at step 10 = 0.0723494 x the GPU FP32 limit 0.000224086
+PASS cuda:0  golden.qwen3-0.6b.chat  16/16 ids compared, 0 near-tie(s); top-k logit error 2.86102e-05 at step 0 = 0.0816981 x the GPU FP32 limit 0.000350195
+PASS cuda:0  golden.qwen3-0.6b.cjk  16/16 ids compared, 0 near-tie(s); top-k logit error 1.23978e-05 at step 8 = 0.0596906 x the GPU FP32 limit 0.0002077
+PASS cuda:0  golden.qwen3-0.6b.tamil  16/16 ids compared, 0 near-tie(s); top-k logit error 1.04904e-05 at step 8 = 0.0491575 x the GPU FP32 limit 0.000213404
+PASS cuda:0  golden.qwen3-0.6b.emoji  16/16 ids compared, 0 near-tie(s); top-k logit error 1.04904e-05 at step 0 = 0.0478117 x the GPU FP32 limit 0.000219411
+PASS cuda:0  golden.qwen3-0.6b.whitespace  16/16 ids compared, 0 near-tie(s); top-k logit error 2.09808e-05 at step 14 = 0.0805369 x the GPU FP32 limit 0.000260512
+PASS cuda:0  golden.qwen3-0.6b.code  16/16 ids compared, 0 near-tie(s); top-k logit error 1.33514e-05 at step 6 = 0.04429 x the GPU FP32 limit 0.000301455
+PASS cuda:0  golden.qwen3-0.6b.long  16/16 ids compared, 0 near-tie(s); top-k logit error 1.14441e-05 at step 13 = 0.0569146 x the GPU FP32 limit 0.000201075
+selftest full: 46 passed, 0 failed, 3 skipped

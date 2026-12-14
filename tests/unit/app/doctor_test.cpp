@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // doctor_test.cpp: `ulie doctor --json` through run_cli(): one JSON object with the build, OS,
 // memory, backends and devices; the CPU is always there and usable; every op has a kernel; a
-// forced kernel and a forced fallback show up per op.
+// forced kernel and a forced fallback show up per op; a GPU is checked against its forward's ops.
 
 #include <sstream>
 #include <string>
@@ -76,6 +76,38 @@ TEST(Doctor, ForcedKernelsAreReported) {
             EXPECT_TRUE(k.at("fell_back").get<bool>());
             EXPECT_NE(k.at("reason").get<std::string>().find("does not exist"), std::string::npos);
         }
+    }
+}
+
+// A GPU is checked against the ops the GPU forward runs (#123), not every CPU op: before, a working
+// GPU was unusable because softmax had no GPU entry. Skipped on a machine without a GPU.
+TEST(Doctor, GpuIsCheckedAgainstTheOpsItsForwardRuns) {
+    int code = -1;
+    const json r = run_doctor_json({}, &code);
+    const std::vector<std::string> forward_ops = {"embedding", "rms_norm", "rope",
+                                                  "silu_mul",  "add",      "gemm"};
+    bool any_gpu = false;
+    for (const json& d : r.at("devices")) {
+        if (d.at("id") == "cpu") {
+            continue;
+        }
+        any_gpu = true;
+        const std::string reason = d.at("verdict_reason").get<std::string>();
+        EXPECT_EQ(reason.find("implementation that runs on this device"), std::string::npos)
+            << d.dump();
+        if (d.at("verdict") == "unusable") {
+            continue;  // for example no code built for this GPU's architecture
+        }
+        EXPECT_EQ(d.at("dtype"), "f32");
+        std::vector<std::string> ops;
+        for (const json& k : d.at("kernels")) {
+            ops.push_back(k.at("op").get<std::string>());
+            EXPECT_FALSE(k.at("impl").is_null()) << k.dump();
+        }
+        EXPECT_EQ(ops, forward_ops);
+    }
+    if (!any_gpu) {
+        GTEST_SKIP() << "no GPU device on this machine";
     }
 }
 

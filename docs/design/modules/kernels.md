@@ -82,6 +82,46 @@ and 32-lane masks outside `gpu_compat.h` and `vendor.h`. HIP compiles for gfx90a
 The embedding test found a T20 bug once: a synchronous upload from pageable memory could still
 be in flight when a kernel on a non-blocking stream read it (fixed in T20; see its commit).
 
+## As built (T23, branch feat/T23-paged-attention)
+
+`src/backends/cuda/kernels/paged_attention.cu`, FP32, one source for CUDA and HIP; entry points
+and the `PagedKvView` / `PagedAttentionArgs` structs in `gpu_ops.h`. The KV layout is the CPU one
+(D30, `backends/cpu/attention/paged_kv.h`), so a block can move between the two without reshaping.
+
+| Kernel | Launch | Match with the CPU twin (A4000) |
+|---|---|---|
+| Paged KV write | one block per token | bit for bit, and no slot outside the written ones changes. A bad slot is skipped and counted; the CPU twin stops at the first one instead |
+| Paged attention | one block per (token, query head); each warp walks every n-th key with an online softmax; the warps merge through shared memory | within a bound derived from FP32 rounding (score error (d + 2)uS, weight error 2e_s + (2n + 16)u, output (2r + nu)·max\|v\|), against the double oracle `paged_attention_ref` |
+
+The attention takes any flattened batch, so it serves decode (one token per sequence) and is
+correct, not fast, for prefill. head_dim up to 256 (`kMaxPagedHeadDim`). A token whose
+page-table row, position or block ids are invalid gets a zero output and adds to an optional
+device counter. Long contexts are not split over blocks yet (split-KV): one block reads all of a
+sequence's keys. Not in the ops registry yet; the CPU paged ops are not either (T25 wires both).
+
+Tests: `tests/unit/backend_gpu/gpu_paged_attention_test.cpp`: 6 head layouts (MHA, GQA, MQA,
+head_dim 1 to 256, block sizes 1 to 16), page tables shuffled over a pool with spare blocks,
+decode batches and shuffled mixed batches, bad tokens and bad slots, refused shapes. 20 repeated
+runs pass. Two deliberate bugs (wrong KV head, last key dropped) both fail the grid. HIP compiles
+for gfx90a (wave64) and gfx1100 (wave32).
+
+## As built (T24, branch feat/T24-prefill-sampler)
+
+Simple paged prefill attention, in `kernels/paged_attention.cu`: `paged_prefill_attention` takes
+the T23 arguments plus host-built tiles (`PrefillTile`: up to `kPrefillTile` = 8 consecutive
+tokens of one sequence). One block of 512 threads per (tile, query head) stages 16 keys and values
+at a time in shared memory; warp w runs the online softmax of token w over them, skipping keys past
+its position. So a tile reads each key once instead of once per token. It matches the double
+oracle within the T23 bound, in prefill layout and in shuffled (chunked, mixed) batches; a token
+of another sequence in a tile gets zeros and is counted; a malformed tile writes nothing. No
+tensor cores and no split-KV: correct first; the FlashAttention-style kernel is T54.
+
+The GPU sampler (`kernels/sampler.cu`) is described in [sampler.md](sampler.md#gpu-sampler-t24).
+
+Checks: two planted bugs (no causal mask, wrong KV head) both fail the prefill grid; 36/36 GPU
+tests, 20 repeats of the paged and sampler tests without a failure; HIP compiles for gfx90a and
+gfx1100.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md). Built into [backend-cpu](backend-cpu.md) and
@@ -106,6 +146,24 @@ be in flight when a kernel on a non-blocking stream read it (fixed in T20; see i
 
 Fused `add_rmsnorm` and `qknorm_rope_kvwrite` (after a profile), int8 KV (v0.2), INT4 GEMM,
 own FlashAttention-style prefill, tensor-core variants.
+
+## As built: T26 resource report (2026-12-11)
+
+`make gpu-report` and the CI GPU jobs report every kernel on every target (see
+[building.md](../../developer-guide/building.md#kernel-resource-report-t26)). First run, CUDA 13.5
+and ROCm 7.2.4, all 12 kernels: no spills on any of the 7 CUDA targets (sm_75 to sm_120, plus
+sm_120 PTX) or the 5 AMD targets. On sm_86 (RTX A4000):
+
+| Kernel | Registers | Shared memory (bytes) | Theoretical occupancy |
+|---|---|---|---|
+| embedding, add, silu_mul, rms_norm, rope | 14-36 | 0-256 | 100% (warp-limited) |
+| gemm_generic | 38 | 2,176 | 100% |
+| paged_kv_write | 20 | 0 | 100% |
+| paged_attention (decode) | 48 | 5,156 | 83% (register-limited) |
+| paged_prefill | 56 | 40,996 | 67% (register-limited, 2 blocks of 512) |
+| sample | 40 | 11,312 | 100% |
+
+The two attention kernels are the first candidates if a profile asks for more occupancy.
 
 ## Decisions
 

@@ -2,7 +2,7 @@
 // gguf_dequant_test.cpp: CPU dequantisation of ggml blocks (T42): hand-checked values, unaligned
 // sources and refused sizes and types. Bit equality with llama.cpp is gguf_dequant_golden_test.
 
-#include "backends/cpu/gguf_dequant.h"
+#include "backends/cpu/quant/gguf_dequant.h"
 
 #include <cstddef>
 #include <cstdint>

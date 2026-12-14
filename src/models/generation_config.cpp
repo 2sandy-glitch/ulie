@@ -7,8 +7,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "common/strict_json.h"
 #include "config_fields.h"
-#include "strict_json.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
 

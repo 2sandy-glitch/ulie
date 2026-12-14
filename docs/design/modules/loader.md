@@ -54,19 +54,19 @@ Branch `feat/T07-safetensors-reader`. Public header: [include/ulie/loader.h](../
 The design sketch's `bytes(const TensorInfo&)` and `tensors()` are kept; `find`, `view` and
 `files` were added. Placement and upload are later tasks (not in T07).
 
-### Files (`src/loader/`, one job per file)
+### Files (`src/loader/`, one job per file, grouped in `common/`, `integrity/` and `safetensors/` since #49)
 
 | File | Job |
 |---|---|
-| `mapped_file.{h,cpp}` | `MappedFile`: read-only mmap (POSIX) / `CreateFileMappingW` + `MapViewOfFile` (Windows), read fallback |
-| `header_handler.{h,cpp}` | `HeaderHandler`: nlohmann SAX handler that checks the header schema as it streams (no DOM) |
-| `safetensors_parser.{h,cpp}` | `parse_safetensors(bytes)`: length prefix, caps, NUL refusal, SAX parse, layout checks. I/O-free; the fuzz target calls it |
-| `pickle_guard.{h,cpp}` | Pickle refusal by extension and magic bytes |
-| `strict_json.{h,cpp}` | Size-, depth- and duplicate-key-checked JSON parse for the index and manifests |
-| `shard_index.{h,cpp}` | Strict `model.safetensors.index.json` parse |
-| `safetensors_weights.{h,cpp}` | `SafetensorsWeights`, the `WeightSource` implementation: path resolution, shards, index cross-checks |
-| `weight_source.cpp` | `WeightSource::open_safetensors` factory |
-| `sha256.{h,cpp}`, `file_integrity.cpp`, `model_manifest.cpp` | Integrity |
+| `common/mapped_file.{h,cpp}` | `MappedFile`: read-only mmap (POSIX) / `CreateFileMappingW` + `MapViewOfFile` (Windows), read fallback |
+| `common/header_handler.{h,cpp}` | `HeaderHandler`: nlohmann SAX handler that checks the header schema as it streams (no DOM) |
+| `safetensors/safetensors_parser.{h,cpp}` | `parse_safetensors(bytes)`: length prefix, caps, NUL refusal, SAX parse, layout checks. I/O-free; the fuzz target calls it |
+| `integrity/pickle_guard.{h,cpp}` | Pickle refusal by extension and magic bytes |
+| `common/strict_json.{h,cpp}` | Size-, depth- and duplicate-key-checked JSON parse for the index and manifests |
+| `safetensors/shard_index.{h,cpp}` | Strict `model.safetensors.index.json` parse |
+| `safetensors/safetensors_weights.{h,cpp}` | `SafetensorsWeights`, the `WeightSource` implementation: path resolution, shards, index cross-checks |
+| `common/weight_source.cpp` | `WeightSource::open_safetensors` factory |
+| `integrity/sha256.{h,cpp}`, `integrity/file_integrity.cpp`, `integrity/model_manifest.cpp` | Integrity |
 
 `checked_math.h` (private to `src/core`) is reached through a private include path, like the core
 unit tests do. The OS wrapper lives in `src/loader/` rather than `core/` (coding standards section 5)
@@ -138,9 +138,9 @@ Measured on the laptop (2026-12-01, GCC 15 Release, warm page cache): opening Qw
 
 `ulie::loader::GgufFile` (`include/ulie/gguf.h`) opens a GGUF v2 or v3 file made by llama.cpp:
 header, metadata and tensor index, checked in full before anything is handed out. Files:
-`gguf_cursor.h` (bounds-checked reads), `gguf_metadata.cpp` (key-value section),
-`gguf_parser.cpp` (tensor index and data section), `gguf_types.cpp` (ggml block layouts),
-`gguf_file.cpp` (mapping and lookups).
+`gguf/gguf_cursor.h` (bounds-checked reads), `gguf/gguf_metadata.cpp` (key-value section),
+`gguf/gguf_parser.cpp` (tensor index and data section), `gguf/gguf_types.cpp` (ggml block layouts),
+`gguf/gguf_file.cpp` (mapping and lookups).
 
 | Rule | Value |
 |---|---|
@@ -158,7 +158,7 @@ revision and SHA-256 in `src/models/manifests/`.
 
 ## As built: GGUF dequantisation on the CPU (T42)
 
-`ulie::cpu::dequantize(type, bytes, out)` (`src/backends/cpu/gguf_dequant.h`) turns ggml blocks
+`ulie::cpu::dequantize(type, bytes, out)` (`src/backends/cpu/quant/gguf_dequant.h`) turns ggml blocks
 into float32. T42 types: F32, F16, BF16 and Q8_0 (an f16 scale and 32 int8 values; each value is
 `q * d` in float32, which is exact). Sources may be unaligned, as tensors in a mapped GGUF file
 are. Other types are `kUnsupported`; wrong sizes are `kInvalidArgument`.

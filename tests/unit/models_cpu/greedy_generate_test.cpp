@@ -3,7 +3,7 @@
 // checkpoint written to a temp folder: prefill + KV-cache decode equals recomputing the whole
 // sequence every step; stop ids; argument and data errors; the trace hook.
 
-#include "engine/greedy_generate.h"
+#include "engine/generate/greedy_generate.h"
 
 #include <algorithm>
 #include <cmath>

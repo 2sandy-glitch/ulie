@@ -3,11 +3,12 @@
 
 #include "config_file.h"
 
+#include <array>
 #include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <ios>
 #include <set>
 #include <sstream>
 #include <string>
@@ -64,7 +65,13 @@ Result<std::string> read_text(const std::string& path, const std::string& where)
     if (!in) {
         return Status::io_error(where + " cannot be opened");
     }
-    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    // Read in blocks with istream::read, not std::istreambuf_iterator: GCC 13 at -O3 inlines the
+    // iterator's sbumpc() and reports a false -Wnull-dereference inside libstdc++'s <streambuf>.
+    std::string text;
+    std::array<char, 4096> block{};
+    while (in.read(block.data(), static_cast<std::streamsize>(block.size())) || in.gcount() > 0) {
+        text.append(block.data(), static_cast<size_t>(in.gcount()));
+    }
     if (in.bad()) {
         return Status::io_error(where + " cannot be read");
     }

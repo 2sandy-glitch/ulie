@@ -79,7 +79,7 @@ Library `ulie::engine`, folder `src/engine/`.
 
 | Item | What it does |
 |---|---|
-| `greedy_generate(model, prompt, options, on_step)` (`engine/greedy_generate.h`) | One prefill `forward`, then one `forward` per new token on a `ContiguousKvCache` sized `prompt + max_new_tokens - 1`; `argmax` of the logits each step (first id on ties) |
+| `greedy_generate(model, prompt, options, on_step)` (`engine/generate/greedy_generate.h`) | One prefill `forward`, then one `forward` per new token on a `ContiguousKvCache` sized `prompt + max_new_tokens - 1`; `argmax` of the logits each step (first id on ties) |
 | `GreedyOptions` | `max_new_tokens`; `stop_ids` (empty = never stop, the golden mode; `ulie generate` passes the model's `stop_token_ids()` unless `--ignore-eos`); `prefill_trace` for activations |
 | `GreedyStep` callback | Step index, token and the logits it came from; a non-OK `Status` stops generation |
 | `GreedyResult` | Tokens, `stopped`, prefill and decode wall time, decode forward count |
@@ -94,7 +94,7 @@ Still not the engine loop. Two additions for the paged CPU path:
 | Item | What it does |
 |---|---|
 | `GreedyOptions::kv_cache`, `block_size` | `KvCacheKind::kPaged` (default; a one-request `KvManager` plus `CpuPagedKvCache`, 16-token blocks) or `kContiguous` (the T11 cache). Same tokens, bit-identical logits; `ulie generate --kv-cache` |
-| `greedy_generate_batch` (`engine/batch_generate.h`) | Many prompts, one flattened batch per step through `forward_paged`: decode tokens first, then prefill chunks, in admission order; options for admission order and rate, prefill chunk size, step token budget, block size. A fixed schedule to test batch invariance and measure throughput, not the T13 scheduler. No stop ids, no preemption |
+| `greedy_generate_batch` (`engine/generate/batch_generate.h`) | Many prompts, one flattened batch per step through `forward_paged`: decode tokens first, then prefill chunks, in admission order; options for admission order and rate, prefill chunk size, step token budget, block size. A fixed schedule to test batch invariance and measure throughput, not the T13 scheduler. No stop ids, no preemption |
 
 ## As built (T15, 2026-12-07)
 
@@ -123,6 +123,29 @@ and the diff-built page table equals the KV manager's.
 Not yet: the staging ring and fixed-address `StepInputs` (D29) and "no allocation during decode"
 are GPU concerns and come with the GPU loop (T25); on the CPU the step buffers are reused vectors.
 Output placeholders matter only at depth 2 (T55).
+
+## As built (T25, branch feat/T25-gpu-forward)
+
+The same engine loop drives a GPU model. `ulie serve --device cuda:N` (or `hip:N`) uses it.
+
+| Item | What it does |
+|---|---|
+| `ModelRunner` (`engine/model_runner.h`) | The runner interface: `scheduler::Executor` plus `apply_diffs` and `mirror`. `CpuModelRunner` and `GpuModelRunner` implement it |
+| `StepBatch` | Host code shared by both runners: flattens the plan into one `PagedBatch`, builds the page table from the diff-built mirror (D28), keeps the logit rows, and samples each completed item with `DrawKey{seed, 0, position}` |
+| `Engine::RunnerFactory` | `Engine::create(config, model_config, factory, sink, log)` builds the runner from the engine's `RowTable`. The old CPU `create` wraps it; its behaviour is unchanged |
+| `GpuModelRunner` (`engine/gpu/`) | `create` checks that the model's KV pool has the engine's block count and size. `execute`: `StepBatch::build`, then `GpuLlamaModel::forward_paged`, then `StepBatch::sample` |
+| Sampling | On the host with the CPU sampler, over logits copied back once per step. The T24 GPU sampler is not wired in yet |
+| `server::BatchEngine` | New `create` overload that takes a `RunnerFactory` |
+
+Fixed addresses (D29): `GpuLlamaModel` allocates its step inputs (ids, positions, page table,
+slots, tiles) once, at fixed device addresses, and fills them with one copy from pinned staging per
+step. Nothing is allocated during a step. The ring at depth 2 is still T55.
+
+Tests (`tests/integration/models/gpu_golden_forward_test.cpp`, RTX A4000): through the engine,
+8 prompts at once, chunked prefill with a 64-token budget, greedy: every request's ids equal the
+Hugging Face goldens. That holds for qwen3-0.6b, tiny-qwen3, tiny-qwen2.5 and tiny-llama3.2, plus
+a one-time run on Qwen2.5-3B-Instruct, with 0 near-ties. The `openai` SDK test passes against
+`ulie serve --device cuda:0` (`sdk.openai_tiny_qwen3_gpu`).
 
 ## Decisions
 
