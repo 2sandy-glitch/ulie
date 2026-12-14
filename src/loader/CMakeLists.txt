@@ -8,10 +8,10 @@ ulie_add_module(loader SOURCES
   common/strict_json.cpp
   safetensors/shard_index.cpp
   safetensors/safetensors_weights.cpp
-  gguf_types.cpp
-  gguf_metadata.cpp
-  gguf_parser.cpp
-  gguf_file.cpp
+  gguf/gguf_types.cpp
+  gguf/gguf_metadata.cpp
+  gguf/gguf_parser.cpp
+  gguf/gguf_file.cpp
   common/weight_source.cpp
   integrity/sha256.cpp
   integrity/file_integrity.cpp

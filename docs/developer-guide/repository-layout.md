@@ -37,6 +37,7 @@ src/
     common/              mapped files, strict JSON, header handler, weight source
     integrity/           SHA-256, file integrity, manifests, pickle refusal
     safetensors/         safetensors parser, weights, shard index
+    gguf/                GGUF reader: cursor, metadata, parser, file
   models/                model registry and forward pass
   tokenizer/             tokenizer shim wrapper, chat template
   ops/                   op registry and fallback chain

@@ -2,7 +2,7 @@
 // gguf_metadata.cpp: the GGUF key-value section. A value is a u32 type and the value: a scalar,
 // a string (u64 length and bytes) or an array (u32 item type, u64 count, items).
 
-#include "gguf_metadata.h"
+#include "gguf/gguf_metadata.h"
 
 #include <algorithm>
 #include <bit>
@@ -15,8 +15,8 @@
 #include <variant>
 #include <vector>
 
-#include "gguf_cursor.h"
-#include "gguf_parser.h"
+#include "gguf/gguf_cursor.h"
+#include "gguf/gguf_parser.h"
 #include "ulie/gguf.h"
 #include "ulie/status.h"
 

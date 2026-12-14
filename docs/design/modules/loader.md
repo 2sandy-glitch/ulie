@@ -138,9 +138,9 @@ Measured on the laptop (2026-12-01, GCC 15 Release, warm page cache): opening Qw
 
 `ulie::loader::GgufFile` (`include/ulie/gguf.h`) opens a GGUF v2 or v3 file made by llama.cpp:
 header, metadata and tensor index, checked in full before anything is handed out. Files:
-`gguf_cursor.h` (bounds-checked reads), `gguf_metadata.cpp` (key-value section),
-`gguf_parser.cpp` (tensor index and data section), `gguf_types.cpp` (ggml block layouts),
-`gguf_file.cpp` (mapping and lookups).
+`gguf/gguf_cursor.h` (bounds-checked reads), `gguf/gguf_metadata.cpp` (key-value section),
+`gguf/gguf_parser.cpp` (tensor index and data section), `gguf/gguf_types.cpp` (ggml block layouts),
+`gguf/gguf_file.cpp` (mapping and lookups).
 
 | Rule | Value |
 |---|---|

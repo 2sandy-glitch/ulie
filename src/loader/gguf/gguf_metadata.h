@@ -4,8 +4,8 @@
 
 #include <cstdint>
 
-#include "gguf_cursor.h"
-#include "gguf_parser.h"
+#include "gguf/gguf_cursor.h"
+#include "gguf/gguf_parser.h"
 #include "ulie/status.h"
 
 namespace ulie::loader::detail {

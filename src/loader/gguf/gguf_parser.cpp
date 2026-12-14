@@ -7,7 +7,7 @@
 // A string is a u64 length and that many bytes. An array is a u32 item type, a u64 count and
 // the items. ne[0] is the innermost (contiguous) dimension.
 
-#include "gguf_parser.h"
+#include "gguf/gguf_parser.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -20,8 +20,8 @@
 #include <vector>
 
 #include "checked_math.h"
-#include "gguf_cursor.h"
-#include "gguf_metadata.h"
+#include "gguf/gguf_cursor.h"
+#include "gguf/gguf_metadata.h"
 #include "ulie/gguf.h"
 #include "ulie/status.h"
 
