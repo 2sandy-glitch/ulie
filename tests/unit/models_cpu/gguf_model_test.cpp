@@ -19,7 +19,7 @@
 #include <gtest/gtest.h>
 
 #include "backends/cpu/cpu_kernels.h"
-#include "backends/cpu/gguf_dequant.h"
+#include "backends/cpu/quant/gguf_dequant.h"
 #include "gguf_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/cpu/weight_store.h"

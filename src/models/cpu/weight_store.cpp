@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "backends/cpu/cpu_kernels.h"
-#include "backends/cpu/gguf_dequant.h"
+#include "backends/cpu/quant/gguf_dequant.h"
 #include "models/gguf_model.h"
 #include "ulie/dtype.h"
 #include "ulie/gguf.h"
