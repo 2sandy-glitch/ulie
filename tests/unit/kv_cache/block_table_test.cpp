@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // block_table_test.cpp: append, fork with copy-on-write, release order.
 
-#include "kv_cache/block_table.h"
+#include "kv_cache/blocks/block_table.h"
 
 #include <vector>
 

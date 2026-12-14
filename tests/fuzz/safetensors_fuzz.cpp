@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-#include "safetensors_parser.h"
+#include "safetensors/safetensors_parser.h"
 
 // Any input must give OK or an error Status; ASan/UBSan turn any memory or arithmetic bug into a
 // crash. For accepted files, every tensor range must lie inside the input.

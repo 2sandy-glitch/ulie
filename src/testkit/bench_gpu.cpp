@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: Apache-2.0
+// testkit/bench_gpu.cpp: GPU probes, kernel timings and the GPU engine runner for `ulie bench`.
+
+#include "testkit/bench_gpu.h"
+
+#include <chrono>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+#include "engine/gpu/gpu_model_runner.h"
+#include "gpu_ops.h"
+#include "ops/gemm_args.h"
+
+namespace ulie::testkit {
+
+namespace {
+
+using Seconds = std::chrono::duration<double>;
+
+// Runs `launch` once to warm up, then `iterations` times, and returns the seconds per run.
+template <typename Launch>
+Result<double> time_runs(ops::Stream& stream, int iterations, Launch launch) {
+    ULIE_RETURN_IF_ERROR(launch());
+    ULIE_RETURN_IF_ERROR(stream.synchronize());
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < iterations; ++i) {
+        ULIE_RETURN_IF_ERROR(launch());
+    }
+    ULIE_RETURN_IF_ERROR(stream.synchronize());
+    const Seconds elapsed = std::chrono::steady_clock::now() - start;
+    return elapsed.count() / iterations;
+}
+
+// Device buffers of `count` floats each, set to 0.5 (finite inputs for every op).
+Result<std::vector<ops::Buffer>> filled(ops::Device& device, std::size_t buffers,
+                                        std::size_t count) {
+    std::vector<float> host(count, 0.5F);
+    std::vector<ops::Buffer> out;
+    for (std::size_t i = 0; i < buffers; ++i) {
+        ULIE_ASSIGN_OR_RETURN(ops::Buffer b, device.alloc(count * sizeof(float)));
+        ULIE_RETURN_IF_ERROR(
+            device.copy_to_device(b, 0, host.data(), count * sizeof(float), nullptr));
+        out.push_back(std::move(b));
+    }
+    return out;
+}
+
+float* f(const ops::Buffer& b) {
+    return static_cast<float*>(b.data());
+}
+
+}  // namespace
+
+Result<double> gpu_copy_bandwidth(ops::Device& device) {
+    constexpr std::size_t kBytes = std::size_t{256} << 20;
+    ULIE_ASSIGN_OR_RETURN(ops::Buffer src, device.alloc(kBytes));
+    ULIE_ASSIGN_OR_RETURN(ops::Buffer dst, device.alloc(kBytes));
+    ULIE_ASSIGN_OR_RETURN(std::unique_ptr<ops::Stream> stream, device.create_stream());
+    ULIE_ASSIGN_OR_RETURN(const double seconds, time_runs(*stream, 3, [&] {
+                              return gpu::copy_device(device, dst.data(), src.data(), kBytes,
+                                                      *stream);
+                          }));
+    return 2.0 * static_cast<double>(kBytes) / seconds / 1e9;
+}
+
+Result<double> gpu_gemm_tflops(ops::Device& device, std::string* which) {
+    constexpr std::size_t kN = 4096;
+    ULIE_ASSIGN_OR_RETURN(std::vector<ops::Buffer> m, filled(device, 3, kN * kN));
+    ULIE_ASSIGN_OR_RETURN(std::unique_ptr<ops::Stream> stream, device.create_stream());
+    const ops::GemmArgs g{.m = kN,
+                          .n = kN,
+                          .k = kN,
+                          .alpha = 1.0F,
+                          .a = f(m[0]),
+                          .lda = kN,
+                          .b = f(m[1]),
+                          .ldb = kN,
+                          .beta = 0.0F,
+                          .c = f(m[2]),
+                          .ldc = kN};
+    // The vendor GEMM when it loaded (kUnsupported otherwise), as the model picks it (T21).
+    bool vendor = gpu::gemm_vendor(device, g, *stream).ok();
+    ULIE_RETURN_IF_ERROR(stream->synchronize());
+    *which = vendor ? (device.kind() == ops::DeviceKind::kHip ? "hipblas" : "cublas") : "generic";
+    ULIE_ASSIGN_OR_RETURN(const double seconds, time_runs(*stream, 5, [&] {
+                              return vendor ? gpu::gemm_vendor(device, g, *stream)
+                                            : gpu::gemm_generic(device, g, *stream);
+                          }));
+    const double flops = 2.0 * static_cast<double>(kN) * kN * kN;
+    return flops / seconds / 1e12;
+}
+
+Result<double> gpu_kernel_bandwidth(ops::Device& device, std::string_view op) {
+    constexpr std::size_t kCount = std::size_t{64} << 20;
+    constexpr std::size_t kRow = 4096;
+    ULIE_ASSIGN_OR_RETURN(std::vector<ops::Buffer> b, filled(device, 3, kCount));
+    ULIE_ASSIGN_OR_RETURN(std::unique_ptr<ops::Stream> stream, device.create_stream());
+    double bytes = 0;
+    Result<double> seconds = Status::invalid_argument("unknown op for the kernel bench");
+    if (op == "add") {
+        bytes = 3.0 * kCount * sizeof(float);
+        seconds = time_runs(*stream, 10, [&] {
+            return gpu::add(device, f(b[0]), f(b[1]), f(b[2]), kCount, *stream);
+        });
+    } else if (op == "silu_mul") {
+        bytes = 3.0 * kCount * sizeof(float);
+        seconds = time_runs(*stream, 10, [&] {
+            return gpu::silu_mul(device, f(b[0]), f(b[1]), f(b[2]), kCount, *stream);
+        });
+    } else if (op == "rms_norm") {
+        bytes = 2.0 * kCount * sizeof(float);  // the weight row stays in cache
+        seconds = time_runs(*stream, 10, [&] {
+            return gpu::rms_norm(device, f(b[0]), f(b[1]), f(b[2]), kCount / kRow, kRow, 1e-6F,
+                                 *stream);
+        });
+    }
+    ULIE_RETURN_IF_ERROR(seconds.status());
+    return bytes / *seconds / 1e9;
+}
+
+Result<GpuBenchModel> make_gpu_bench_model(const models::cpu::LlamaCpuModel& host,
+                                           ops::Device& device, const engine::EngineConfig& config,
+                                           std::size_t max_model_len,
+                                           std::span<const ops::ForcedImpl> forced_impls,
+                                           Logger* log) {
+    const auto bs = static_cast<std::size_t>(config.block_size);
+    const models::gpu::GpuModelLimits limits{
+        .max_tokens = static_cast<std::size_t>(config.scheduler.max_num_batched_tokens),
+        .max_seqs = static_cast<std::size_t>(config.scheduler.max_num_seqs),
+        .max_blocks_per_seq = ((max_model_len + bs - 1) / bs) + 1,
+        .num_blocks = static_cast<std::size_t>(config.num_blocks),
+        .block_size = bs};
+    ULIE_ASSIGN_OR_RETURN(std::unique_ptr<models::gpu::GpuLlamaModel> model,
+                          models::gpu::GpuLlamaModel::create(
+                              host, device, limits, log,
+                              models::gpu::GpuKernelOptions{.forced_impls = forced_impls}));
+    GpuBenchModel out{.model = std::move(model), .factory = {}};
+    models::gpu::GpuLlamaModel* m = out.model.get();
+    const int32_t num_blocks = config.num_blocks;
+    const int32_t block_size = config.block_size;
+    out.factory =
+        [m, num_blocks,
+         block_size](const engine::RowTable& rows) -> Result<std::unique_ptr<engine::ModelRunner>> {
+        ULIE_ASSIGN_OR_RETURN(std::unique_ptr<engine::GpuModelRunner> r,
+                              engine::GpuModelRunner::create(*m, rows, num_blocks, block_size));
+        return std::unique_ptr<engine::ModelRunner>(std::move(r));
+    };
+    return out;
+}
+
+}  // namespace ulie::testkit

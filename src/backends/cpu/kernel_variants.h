@@ -5,7 +5,7 @@
 
 #include <cstddef>
 
-#include "simd_target.h"
+#include "backends/cpu/simd/simd_target.h"
 
 namespace ulie::cpu::detail {
 

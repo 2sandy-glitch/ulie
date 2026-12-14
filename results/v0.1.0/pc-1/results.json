@@ -1,0 +1,697 @@
+{
+  "bench": {
+    "device_limits": {
+      "measured_bandwidth_gbps": 296.58137444658433,
+      "measured_tflops": 9.174712289205475,
+      "method": "best of 3: device-to-device copy of 256 MiB and STREAM Add (3 x 256 MiB) with the add kernel (read + write bytes); FP32 GEMM 4096^3 with cublas"
+    },
+    "dtype": "f32",
+    "environment": {
+      "gpu_clocks_mhz": null,
+      "other_load": true,
+      "power_limit_w": null,
+      "temperature_c": null,
+      "throttle_reasons": []
+    },
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "scenarios": [
+      {
+        "correctness_gate": "pass",
+        "device": "cuda:0",
+        "id": "kernel.add",
+        "metrics": {
+          "bandwidth": {
+            "max": 285.09217541629215,
+            "median": 283.75686038360254,
+            "min": 282.75154365743407,
+            "unit": "GB/s"
+          }
+        },
+        "repetitions": 5,
+        "roofline_pct": 95.67588690054724
+      },
+      {
+        "correctness_gate": "pass",
+        "device": "cuda:0",
+        "id": "kernel.silu_mul",
+        "metrics": {
+          "bandwidth": {
+            "max": 300.83015016733617,
+            "median": 300.5953397975191,
+            "min": 299.4330998755242,
+            "unit": "GB/s"
+          }
+        },
+        "repetitions": 5,
+        "roofline_pct": 101.35341113663148
+      },
+      {
+        "correctness_gate": "pass",
+        "device": "cuda:0",
+        "id": "kernel.rms_norm",
+        "metrics": {
+          "bandwidth": {
+            "max": 211.575427357046,
+            "median": 211.00134385543885,
+            "min": 172.0886157261039,
+            "unit": "GB/s"
+          }
+        },
+        "repetitions": 5,
+        "roofline_pct": 71.1445026678306
+      },
+      {
+        "correctness_gate": "pass",
+        "device": "cuda:0",
+        "id": "decode-b1",
+        "metrics": {
+          "decode_tokens_per_s": {
+            "max": 78.3042066624747,
+            "median": 77.6444098566382,
+            "min": 77.00420918286072,
+            "unit": "tokens/s"
+          },
+          "time_per_token": {
+            "max": 12.98630309448819,
+            "median": 12.879227259842521,
+            "min": 12.770705976377952,
+            "unit": "ms"
+          },
+          "ttft": {
+            "max": 30.602598,
+            "median": 27.068358,
+            "min": 26.940184,
+            "unit": "ms"
+          }
+        },
+        "repetitions": 5,
+        "roofline_pct": 63.576195160191006
+      },
+      {
+        "correctness_gate": "pass",
+        "device": "cuda:0",
+        "id": "prefill-512",
+        "metrics": {
+          "prefill_tokens_per_s": {
+            "max": 3789.751850749742,
+            "median": 3770.2430387027816,
+            "min": 3751.5387811914343,
+            "unit": "tokens/s"
+          },
+          "ttft": {
+            "max": 136.47733100000002,
+            "median": 135.800264,
+            "min": 135.10119400000002,
+            "unit": "ms"
+          }
+        },
+        "repetitions": 5,
+        "roofline_pct": 38.638355243327766
+      },
+      {
+        "correctness_gate": "pass",
+        "device": "cuda:0",
+        "id": "serve-8",
+        "metrics": {
+          "itl_p50": {
+            "max": 17.857878,
+            "median": 17.763385,
+            "min": 17.566228,
+            "unit": "ms"
+          },
+          "itl_p95": {
+            "max": 22.661113,
+            "median": 21.719113,
+            "min": 20.842798,
+            "unit": "ms"
+          },
+          "itl_p99": {
+            "max": 31.146861,
+            "median": 24.762994,
+            "min": 24.479935,
+            "unit": "ms"
+          },
+          "throughput": {
+            "max": 411.34190363600396,
+            "median": 409.63293874845795,
+            "min": 400.87645702477795,
+            "unit": "tokens/s"
+          },
+          "ttft_p50": {
+            "max": 93.964405,
+            "median": 91.11127099999999,
+            "min": 86.325153,
+            "unit": "ms"
+          },
+          "ttft_p95": {
+            "max": 226.42268099999998,
+            "median": 210.682348,
+            "min": 208.548599,
+            "unit": "ms"
+          },
+          "ttft_p99": {
+            "max": 226.42268099999998,
+            "median": 210.682348,
+            "min": 208.548599,
+            "unit": "ms"
+          }
+        },
+        "repetitions": 5,
+        "roofline_pct": null
+      }
+    ]
+  },
+  "cpu": {
+    "arch": "x86-64",
+    "cores": 12,
+    "model": "AMD Ryzen 9 7900X 12-Core Processor",
+    "simd_chosen": "avx512",
+    "simd_detected": [
+      "avx",
+      "avx2",
+      "fma",
+      "f16c",
+      "avx512f"
+    ],
+    "threads": 24
+  },
+  "created_at": "2026-12-13T00:07:39Z",
+  "devices": [
+    {
+      "arch": "x86-64",
+      "compute_units": 24,
+      "driver_version": "",
+      "features": {
+        "bf16": false,
+        "fp16": true,
+        "fp8": false,
+        "int8": false,
+        "tensor_cores": false
+      },
+      "id": "cpu",
+      "kernels": [
+        {
+          "chosen": "scalar",
+          "fallbacks": [],
+          "op": "embedding"
+        },
+        {
+          "chosen": "avx512",
+          "fallbacks": [],
+          "op": "rms_norm"
+        },
+        {
+          "chosen": "scalar",
+          "fallbacks": [],
+          "op": "rope"
+        },
+        {
+          "chosen": "avx512",
+          "fallbacks": [],
+          "op": "silu_mul"
+        },
+        {
+          "chosen": "avx512",
+          "fallbacks": [],
+          "op": "add"
+        },
+        {
+          "chosen": "avx512",
+          "fallbacks": [],
+          "op": "softmax"
+        },
+        {
+          "chosen": "blocked",
+          "fallbacks": [],
+          "op": "gemm"
+        },
+        {
+          "chosen": "avx512",
+          "fallbacks": [],
+          "op": "dot"
+        },
+        {
+          "chosen": "avx512",
+          "fallbacks": [],
+          "op": "axpy"
+        },
+        {
+          "chosen": "scalar",
+          "fallbacks": [],
+          "op": "argmax"
+        }
+      ],
+      "memory_free_bytes": 24063598592,
+      "memory_total_bytes": 25198288896,
+      "name": "AMD Ryzen 9 7900X 12-Core Processor",
+      "runtime_version": "",
+      "shared_mem_per_block_bytes": 0,
+      "vendor": "",
+      "verdict": "usable",
+      "verdict_reason": "",
+      "warp_size": 1
+    },
+    {
+      "arch": "sm_86",
+      "compute_units": 48,
+      "driver_version": "13.5",
+      "features": {
+        "bf16": true,
+        "fp16": true,
+        "fp8": false,
+        "int8": true,
+        "tensor_cores": true
+      },
+      "id": "cuda:0",
+      "kernels": [
+        {
+          "chosen": "generic",
+          "fallbacks": [],
+          "op": "embedding"
+        },
+        {
+          "chosen": "generic",
+          "fallbacks": [],
+          "op": "rms_norm"
+        },
+        {
+          "chosen": "generic",
+          "fallbacks": [],
+          "op": "rope"
+        },
+        {
+          "chosen": "generic",
+          "fallbacks": [],
+          "op": "silu_mul"
+        },
+        {
+          "chosen": "generic",
+          "fallbacks": [],
+          "op": "add"
+        },
+        {
+          "chosen": "cublas",
+          "fallbacks": [],
+          "op": "gemm"
+        }
+      ],
+      "memory_free_bytes": 14920904704,
+      "memory_total_bytes": 16097214464,
+      "name": "NVIDIA RTX A4000",
+      "runtime_version": "13.5",
+      "shared_mem_per_block_bytes": 101376,
+      "vendor": "NVIDIA",
+      "verdict": "usable",
+      "verdict_reason": "",
+      "warp_size": 32
+    }
+  ],
+  "machine_label": "pc-1",
+  "memory": {
+    "ram_free_bytes": 23759581184,
+    "ram_total_bytes": 25198288896
+  },
+  "os": {
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "name": "Ubuntu",
+    "version": "24.04",
+    "wsl2": true
+  },
+  "run_id": "cf5528b7-10d9-4560-963e-ed6aae1c7f85",
+  "schema_version": 1,
+  "selftest": {
+    "checks": [
+      {
+        "detail": "the scalar reference is the only CPU kernel for this op",
+        "device": "cpu",
+        "max_error": null,
+        "name": "kernel.embedding.scalar",
+        "status": "skipped"
+      },
+      {
+        "detail": "the scalar reference is the only CPU kernel for this op",
+        "device": "cpu",
+        "max_error": null,
+        "name": "kernel.rope.scalar",
+        "status": "skipped"
+      },
+      {
+        "detail": "the scalar reference is the only CPU kernel for this op",
+        "device": "cpu",
+        "max_error": null,
+        "name": "kernel.argmax.scalar",
+        "status": "skipped"
+      },
+      {
+        "detail": "9 cases (n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}); worst error/bound 0",
+        "device": "cpu",
+        "max_error": 0.0,
+        "name": "kernel.add.avx512",
+        "status": "pass"
+      },
+      {
+        "detail": "9 cases (n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}); worst error/bound 0.0927842",
+        "device": "cpu",
+        "max_error": 4.76837158203125e-07,
+        "name": "kernel.axpy.avx512",
+        "status": "pass"
+      },
+      {
+        "detail": "9 cases (n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}); worst error/bound 0.00283961",
+        "device": "cpu",
+        "max_error": 7.62939453125e-06,
+        "name": "kernel.dot.avx512",
+        "status": "pass"
+      },
+      {
+        "detail": "9 cases (3 rows, n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}); worst error/bound 0.0202419",
+        "device": "cpu",
+        "max_error": 2.384185791015625e-07,
+        "name": "kernel.rms_norm.avx512",
+        "status": "pass"
+      },
+      {
+        "detail": "9 cases (n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}); worst error/bound 0.0139772",
+        "device": "cpu",
+        "max_error": 1.1920928955078125e-07,
+        "name": "kernel.silu_mul.avx512",
+        "status": "pass"
+      },
+      {
+        "detail": "9 cases (n in {1, 7, 8, 15, 16, 33, 255, 1031, 4099}, the last 2 positions hidden); worst error/bound 0.0169487",
+        "device": "cpu",
+        "max_error": 5.960464477539063e-08,
+        "name": "kernel.softmax.avx512",
+        "status": "pass"
+      },
+      {
+        "detail": "5 cases (m x n x k: 1x64x64, 3x17x100, 17x33x65, 64x64x256, 128x96x512); worst error/bound 0",
+        "device": "cpu",
+        "max_error": 0.0,
+        "name": "kernel.gemm.blocked",
+        "status": "pass"
+      },
+      {
+        "detail": "7 cases (vocab 50, n in {1, 7, 32, 33, 255, 1031, 4099} rows of 33); worst error/bound 0",
+        "device": "cuda:0",
+        "max_error": 0.0,
+        "name": "kernel.embedding.generic",
+        "status": "pass"
+      },
+      {
+        "detail": "7 cases (n in {1, 7, 32, 33, 255, 1031, 4099}); worst error/bound 0",
+        "device": "cuda:0",
+        "max_error": 0.0,
+        "name": "kernel.add.generic",
+        "status": "pass"
+      },
+      {
+        "detail": "7 cases (n in {1, 7, 32, 33, 255, 1031, 4099}); worst error/bound 0.644693",
+        "device": "cuda:0",
+        "max_error": 9.5367431640625e-07,
+        "name": "kernel.silu_mul.generic",
+        "status": "pass"
+      },
+      {
+        "detail": "7 cases (3 rows, n in {1, 7, 32, 33, 255, 1031, 4099}); worst error/bound 0.00814929",
+        "device": "cuda:0",
+        "max_error": 4.76837158203125e-07,
+        "name": "kernel.rms_norm.generic",
+        "status": "pass"
+      },
+      {
+        "detail": "3 cases (4 heads of 64, tokens in {1, 9, 40}); worst error/bound 0",
+        "device": "cuda:0",
+        "max_error": 0.0,
+        "name": "kernel.rope.generic",
+        "status": "pass"
+      },
+      {
+        "detail": "5 cases (m x n x k: 1x64x64, 3x17x100, 17x33x65, 64x64x256, 128x96x512); worst error/bound 0.0147173",
+        "device": "cuda:0",
+        "max_error": 4.0531158447265625e-06,
+        "name": "kernel.gemm.vendor",
+        "status": "pass"
+      },
+      {
+        "detail": "5 cases (m x n x k: 1x64x64, 3x17x100, 17x33x65, 64x64x256, 128x96x512); worst error/bound 0.0175334",
+        "device": "cuda:0",
+        "max_error": 2.47955322265625e-05,
+        "name": "kernel.gemm.generic",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.862645149230957e-08,
+        "name": "golden.tiny-qwen3.ascii",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.1175870895385742e-08,
+        "name": "golden.tiny-qwen3.chat",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 2.2351741790771484e-08,
+        "name": "golden.tiny-qwen3.cjk",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.1175870895385742e-08,
+        "name": "golden.tiny-qwen3.tamil",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.4901161193847656e-08,
+        "name": "golden.tiny-qwen3.emoji",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.4901161193847656e-08,
+        "name": "golden.tiny-qwen3.whitespace",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.1175870895385742e-08,
+        "name": "golden.tiny-qwen3.code",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.1175870895385742e-08,
+        "name": "golden.tiny-qwen3.long",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s); top-k logit error 2.23517e-08 at step 6 = 0.0160424 x the GPU FP32 limit 1.39329e-06",
+        "device": "cuda:0",
+        "max_error": 2.2351741790771484e-08,
+        "name": "golden.tiny-qwen3.ascii",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s); top-k logit error 7.45058e-09 at step 0 = 0.00530542 x the GPU FP32 limit 1.40433e-06",
+        "device": "cuda:0",
+        "max_error": 7.450580596923828e-09,
+        "name": "golden.tiny-qwen3.chat",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s); top-k logit error 1.11759e-08 at step 0 = 0.00810343 x the GPU FP32 limit 1.37915e-06",
+        "device": "cuda:0",
+        "max_error": 1.1175870895385742e-08,
+        "name": "golden.tiny-qwen3.cjk",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s); top-k logit error 7.45058e-09 at step 2 = 0.00557652 x the GPU FP32 limit 1.33606e-06",
+        "device": "cuda:0",
+        "max_error": 7.450580596923828e-09,
+        "name": "golden.tiny-qwen3.tamil",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s); top-k logit error 1.30385e-08 at step 5 = 0.00954139 x the GPU FP32 limit 1.36652e-06",
+        "device": "cuda:0",
+        "max_error": 1.30385160446167e-08,
+        "name": "golden.tiny-qwen3.emoji",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s); top-k logit error 1.49012e-08 at step 1 = 0.0107949 x the GPU FP32 limit 1.38038e-06",
+        "device": "cuda:0",
+        "max_error": 1.4901161193847656e-08,
+        "name": "golden.tiny-qwen3.whitespace",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s); top-k logit error 1.11759e-08 at step 3 = 0.00805667 x the GPU FP32 limit 1.38716e-06",
+        "device": "cuda:0",
+        "max_error": 1.1175870895385742e-08,
+        "name": "golden.tiny-qwen3.code",
+        "status": "pass"
+      },
+      {
+        "detail": "8/8 ids compared, 0 near-tie(s); top-k logit error 1.30385e-08 at step 0 = 0.00938547 x the GPU FP32 limit 1.38922e-06",
+        "device": "cuda:0",
+        "max_error": 1.30385160446167e-08,
+        "name": "golden.tiny-qwen3.long",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.33514404296875e-05,
+        "name": "golden.qwen3-0.6b.ascii",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 2.86102294921875e-05,
+        "name": "golden.qwen3-0.6b.chat",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.1444091796875e-05,
+        "name": "golden.qwen3-0.6b.cjk",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.1444091796875e-05,
+        "name": "golden.qwen3-0.6b.tamil",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.33514404296875e-05,
+        "name": "golden.qwen3-0.6b.emoji",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.71661376953125e-05,
+        "name": "golden.qwen3-0.6b.whitespace",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.811981201171875e-05,
+        "name": "golden.qwen3-0.6b.code",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s)",
+        "device": "cpu",
+        "max_error": 1.71661376953125e-05,
+        "name": "golden.qwen3-0.6b.long",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s); top-k logit error 1.62125e-05 at step 10 = 0.0723494 x the GPU FP32 limit 0.000224086",
+        "device": "cuda:0",
+        "max_error": 1.621246337890625e-05,
+        "name": "golden.qwen3-0.6b.ascii",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s); top-k logit error 2.86102e-05 at step 0 = 0.0816981 x the GPU FP32 limit 0.000350195",
+        "device": "cuda:0",
+        "max_error": 2.86102294921875e-05,
+        "name": "golden.qwen3-0.6b.chat",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s); top-k logit error 1.23978e-05 at step 8 = 0.0596906 x the GPU FP32 limit 0.0002077",
+        "device": "cuda:0",
+        "max_error": 1.239776611328125e-05,
+        "name": "golden.qwen3-0.6b.cjk",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s); top-k logit error 1.04904e-05 at step 8 = 0.0491575 x the GPU FP32 limit 0.000213404",
+        "device": "cuda:0",
+        "max_error": 1.049041748046875e-05,
+        "name": "golden.qwen3-0.6b.tamil",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s); top-k logit error 1.04904e-05 at step 0 = 0.0478117 x the GPU FP32 limit 0.000219411",
+        "device": "cuda:0",
+        "max_error": 1.049041748046875e-05,
+        "name": "golden.qwen3-0.6b.emoji",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s); top-k logit error 2.09808e-05 at step 14 = 0.0805369 x the GPU FP32 limit 0.000260512",
+        "device": "cuda:0",
+        "max_error": 2.09808349609375e-05,
+        "name": "golden.qwen3-0.6b.whitespace",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s); top-k logit error 1.33514e-05 at step 6 = 0.04429 x the GPU FP32 limit 0.000301455",
+        "device": "cuda:0",
+        "max_error": 1.33514404296875e-05,
+        "name": "golden.qwen3-0.6b.code",
+        "status": "pass"
+      },
+      {
+        "detail": "16/16 ids compared, 0 near-tie(s); top-k logit error 1.14441e-05 at step 13 = 0.0569146 x the GPU FP32 limit 0.000201075",
+        "device": "cuda:0",
+        "max_error": 1.1444091796875e-05,
+        "name": "golden.qwen3-0.6b.long",
+        "status": "pass"
+      }
+    ],
+    "failed": 0,
+    "model": "trl-internal-testing/tiny-Qwen3ForCausalLM@92ee0a3c801d3ffbec16626c3b9f5fe60e778253, Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "mutants": null,
+    "passed": 46,
+    "skipped": 3,
+    "suite": "full"
+  },
+  "ulie": {
+    "build": {
+      "backends": [
+        "cpu",
+        "cuda"
+      ],
+      "compiler": "gcc 13.3",
+      "gpu_targets": [
+        "75-real",
+        "80-real",
+        "86-real",
+        "89-real",
+        "90-real",
+        "100-real",
+        "120-real",
+        "120-virtual"
+      ],
+      "type": "Release"
+    },
+    "git_commit": "f29a402f0b9cfc64cac4f36d8fcbfd5cd7337541",
+    "version": "0.1.0"
+  }
+}

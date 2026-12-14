@@ -50,7 +50,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 25> kKeys{{
+constexpr std::array<ConfigKeySpec, 26> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -145,6 +145,29 @@ constexpr std::array<ConfigKeySpec, 25> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return c.force_impl; }},
+    {.name = "device",
+     .env = "ULIE_DEVICE",
+     .type = ConfigValueType::kString,
+     .default_value = "auto",
+     .help = "Where the model runs: auto (the first GPU when this build has a GPU backend and one "
+             "is present, else cpu), cpu, cuda:N or hip:N",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         const auto numbered = [t](std::string_view prefix) {
+             if (!t.starts_with(prefix) || t.size() == prefix.size() ||
+                 t.size() > prefix.size() + 3) {
+                 return false;
+             }
+             return std::all_of(t.begin() + static_cast<long>(prefix.size()), t.end(),
+                                [](char ch) { return ch >= '0' && ch <= '9'; });
+         };
+         if (t != "auto" && t != "cpu" && !numbered("cuda:") && !numbered("hip:")) {
+             return Status::invalid_argument("must be auto, cpu, cuda:N or hip:N; got \"" +
+                                             std::string(t) + "\"");
+         }
+         c.device = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.device; }},
     {.name = "max-num-seqs",
      .env = "ULIE_MAX_NUM_SEQS",
      .type = ConfigValueType::kInt,

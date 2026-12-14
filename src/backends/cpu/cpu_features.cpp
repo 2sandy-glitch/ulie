@@ -6,8 +6,8 @@
 #include <cstdint>
 #include <string>
 
+#include "backends/cpu/simd/simd_target.h"
 #include "ops/simd_level.h"
-#include "simd_target.h"
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
 #define ULIE_X86 1  // NOLINT(cppcoreguidelines-macro-usage): used in #if

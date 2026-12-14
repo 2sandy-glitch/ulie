@@ -1,6 +1,6 @@
 # Repository layout
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-14 · **Applies to:** v0.1.0 (December 2026)
 
 Every source directory has a short `README.md` with its purpose, owner, planned build day and
 status. On 2026-11-30 all of them are "planned": no code exists yet. Module designs are in
@@ -34,19 +34,38 @@ include/ulie/            public API
 src/
   core/                  dtypes, tensor view, errors, logs, config
   loader/                safetensors reader
+    common/              mapped files, strict JSON, header handler, weight source
+    integrity/           SHA-256, file integrity, manifests, pickle refusal
+    safetensors/         safetensors parser, weights, shard index
+    gguf/                GGUF reader: cursor, metadata, parser, file
   models/                model registry and forward pass
   tokenizer/             tokenizer shim wrapper, chat template
   ops/                   op registry and fallback chain
   backends/
     cpu/                 CPU device, reference kernels, BLAS, SIMD dispatch
+      kernels/<op>/      one op's reference, AVX2, AVX-512 and NEON variants
+      gemm/              reference, blocked and BLAS GEMM
+      attention/         dense and paged attention, paged KV storage
+      simd/              SIMD math and target helpers
+      quant/             dequantisers for quantised formats (GGUF)
     cuda/                GPU device layer (CUDA), cuBLAS
+      blas/              run-time vendor BLAS loader and GPU GEMM
       kernels/           own GPU kernels (.cu), also compiled by the HIP backend
     hip/                 HIP build of the GPU sources, hipBLAS, AMD specifics
   kv_cache/              paged KV block pool, block tables, prefix cache
+    blocks/              block list, pool, tables and staged diffs
+    hashing/             SipHash and the block hash
+    page_table/          CSR page table export
   scheduler/             token-budget scheduler, batching, chunked prefill, preemption
   engine/                engine loop and model runner
+    generate/            greedy, sampled and batched generation
+    gpu/                 GPU model runner
   sampler/               sampling and Philox RNG
   server/                HTTP + SSE, OpenAI endpoints
+    http/                HTTP server, auth, error envelope
+    openai/              OpenAI JSON, request parsing and types
+    text/                text codecs, stop strings
+    runners/             engine channel and the engines behind it
   observability/         metrics, logs, profiling markers
   testkit/               doctor, selftest, bench
 apps/ulie/               the ulie program
@@ -82,6 +101,21 @@ which sit on top. A module never includes another module's private headers. Vend
 HIP, BLAS) appear only under `src/backends/` (D31). The HIP backend compiles the CUDA kernel sources
 through one `vendor.h`, as llama.cpp does with its CUDA and HIP backends.
 
+### Subfolders inside a module (#49)
+
+Split a module into subfolders once it holds more than one format or concern, or about 15 files.
+Each format or concern gets its own folder (for example `loader/safetensors/`, `loader/integrity/`),
+so related code lives together. Small modules stay flat until they grow.
+
+- File names keep their prefix inside a folder (`loader/safetensors/safetensors_parser.h`), so a
+  file name alone still says what it is.
+- Move files with `git mv` in a commit of their own and fix paths in the next commit, so history and
+  blame follow each file.
+- Include a module's private headers by their path from the module's include root: from `src/` for
+  modules that publish it (`"kv_cache/blocks/block_pool.h"`), from the module folder for the ones
+  that publish their own folder (`"safetensors/safetensors_parser.h"` in `loader`, `"blas/..."` in
+  `backends/cuda`).
+
 ## 3. `tests/`
 
 | Folder | Level | Runs in CI |
@@ -101,7 +135,7 @@ Details: [testing.md](testing.md).
 | Folders | lower case, short | `kv_cache/`, `scheduler/` |
 | Files | `snake_case.h` / `.cpp` / `.cu` | `block_pool.h` |
 | Tests | `<unit>_test.cpp` | `block_pool_test.cpp` |
-| Kernels | `<op>.cu` in `backends/cuda/kernels/`; CPU twin `<op>_ref.cpp` in `backends/cpu/` | `rms_norm.cu`, `rms_norm_ref.cpp` |
+| Kernels | `<op>.cu` in `backends/cuda/kernels/`; CPU twin `<op>_ref.cpp` in `backends/cpu/kernels/<op>/` | `rms_norm.cu`, `rms_norm_ref.cpp` |
 | Namespaces | `ulie::<module>` | `ulie::kv_cache::BlockPool` |
 | CMake targets | `ulie::<module>` | `ulie::scheduler` |
 

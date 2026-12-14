@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-#include "gguf_parser.h"
+#include "gguf/gguf_parser.h"
 #include "ulie/gguf.h"
 
 // Any input must give OK or an error Status; ASan/UBSan turn any memory or arithmetic bug into a

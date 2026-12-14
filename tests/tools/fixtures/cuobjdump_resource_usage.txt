@@ -1,0 +1,35 @@
+member build/cuda/src/backends/cuda/libulie_backend_cuda.a:basic_ops.cu.o:
+
+Fatbin elf code:
+================
+arch = sm_75
+code version = [1,8]
+host = linux
+compile_size = 64bit
+
+Resource usage:
+ Common:
+  GLOBAL:272 CONSTANT[4]:16
+ Function _ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd215rms_norm_kernelEPKfS3_Pfmf:
+  REG:18 STACK:0 SHARED:256 LOCAL:0 CONSTANT[0]:388 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function _ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd211rope_kernelEPfmmPKiPKf:
+  REG:36 STACK:40 SHARED:0 LOCAL:40 CONSTANT[0]:392 TEXTURE:0 SURFACE:0 SAMPLER:0
+
+Fatbin elf code:
+================
+arch = sm_86
+code version = [1,8]
+host = linux
+compile_size = 64bit
+
+Resource usage:
+ Common:
+  GLOBAL:272 CONSTANT[4]:16
+ Function _ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd215rms_norm_kernelEPKfS3_Pfmf:
+  REG:18 STACK:0 SHARED:256 LOCAL:0 CONSTANT[0]:388 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function _ZN4ulie3gpu45_GLOBAL__N__6ea9fa9e_12_basic_ops_cu_b3d62bd211rope_kernelEPfmmPKiPKf:
+  REG:36 STACK:40 SHARED:0 LOCAL:40 CONSTANT[0]:392 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function _ZN4ulie3gpu12probe_kernelEv:
+  REG:4 STACK:0 SHARED:0 LOCAL:0 CONSTANT[0]:352 TEXTURE:0 SURFACE:0 SAMPLER:0
+ Function _Z10big_kernelPf:
+  REG:128 STACK:16 SHARED:40960 LOCAL:16 CONSTANT[0]:360 TEXTURE:0 SURFACE:0 SAMPLER:0

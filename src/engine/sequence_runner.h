@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-#include "backends/cpu/paged_kv.h"
+#include "backends/cpu/attention/paged_kv.h"
 #include "kv_cache/kv_manager.h"
 #include "models/cpu/contiguous_kv_cache.h"
 #include "models/cpu/llama_cpu_model.h"

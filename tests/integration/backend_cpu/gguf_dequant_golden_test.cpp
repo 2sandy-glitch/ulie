@@ -15,7 +15,7 @@
 
 #include <gtest/gtest.h>
 
-#include "backends/cpu/gguf_dequant.h"
+#include "backends/cpu/quant/gguf_dequant.h"
 #include "ulie/gguf.h"
 #include "ulie/loader.h"
 #include "ulie/status.h"

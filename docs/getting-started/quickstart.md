@@ -1,9 +1,9 @@
 # Quickstart
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-14 · **Applies to:** v0.1.0 (December 2026)
 
-> **Available from v0.1.0.** No engine code exists yet. The commands show the planned interface.
-> They will be tested and updated as each part lands ([plan](../plan/README.md)).
+> Tested with v0.1.0 on Linux with an NVIDIA RTX A4000 and Qwen3-0.6B. v0.1.0 is built from source
+> ([installation](installation.md)) and loads safetensors weights in FP32.
 
 ## 1. What you will do
 
@@ -39,10 +39,14 @@ and which kernel ULIE will use for each operation. See [test kit](../developer-g
 ## 4. Generate text without a server
 
 ```sh
-ulie generate --model ./models/qwen3-0.6b --prompt "Explain paged KV cache in one sentence."
+ulie generate --model ./models/qwen3-0.6b --chat --max-new-tokens 64 \
+  --prompt "Explain paged KV cache in one sentence."
 ```
 
-Text goes to stdout. Logs go to stderr as JSON lines.
+`--chat` wraps the prompt in the model's chat template; leave it out for plain text completion.
+Text goes to stdout, then one JSON line with timings. Logs go to stderr as JSON lines.
+`ulie generate` runs on the CPU; build with OpenBLAS for usable speed
+([building](../developer-guide/building.md)). `ulie serve` uses the GPU when the build has one.
 
 ## 5. Start the server
 
@@ -50,14 +54,16 @@ Text goes to stdout. Logs go to stderr as JSON lines.
 ulie serve --model ./models/qwen3-0.6b --port 8000
 ```
 
-The server is ready when `GET /ready` returns 200.
+The server is ready when `GET /ready` returns 200. It runs on the first GPU when the build has a
+GPU backend, otherwise on the CPU (`--device` chooses). The model id is the one in the model's
+folder, here `Qwen/Qwen3-0.6B` (`GET /v1/models` lists it); `--served-model-name` sets another.
 
 ## 6. Send a request
 
 ```sh
 curl http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model": "qwen3-0.6b",
+  -d '{"model": "Qwen/Qwen3-0.6B",
        "messages": [{"role": "user", "content": "Hello"}],
        "stream": true}'
 ```
