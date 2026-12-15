@@ -52,6 +52,7 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D37 | Scope: v0.1 to v0.6 by 2026-12-24 with parallel tracks | Accepted (owner direction); amends D26 | - |
 | D38 | Integration branch `dev/dec-2026` for task pull requests | Accepted (owner direction); amends D36 | - |
 | D39 | AI assistance disclosed with `Co-Authored-By:` after T19 | Accepted (owner direction); settles OPEN-1 | - |
+| D40 | v0.1.0 interface sign-off: minijinja templates (RFC-0001), TOML config and exit codes, T17 server interfaces | Accepted (owner, 2026-12-15) | - |
 | OPEN-2 | When to make the repo public | Open; default applies | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -178,7 +179,7 @@ followed, and that is said below. Any of these can be overturned at review; the 
   errors; `version:` key from day one; secrets only from env or files.
 - **Format:** **YAML**, following the owner's brief (the research found no evidence either way
   between TOML and YAML).
-- **Amendment 2026-12-01 (pending Santhosh's review):** v0.1.0 reads a **TOML** file through
+- **Amendment 2026-12-01 (accepted by Santhosh 2026-12-15, D40):** v0.1.0 reads a **TOML** file through
   CLI11 (no new dependency); YAML may follow. Keys and precedence unchanged. See ADR-0013.
 
 ## D19. Deployment: Docker first, Kubernetes example later (settles R11)
@@ -457,6 +458,16 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 - **Why:** 2026 norms in public projects expect AI help to be disclosed, with a human accountable
   for every change.
 - **Settles:** OPEN-1. **Amends:** D36 ("no AI attribution line").
+
+## D40. v0.1.0 interface sign-off (15 Dec 2026)
+- **Decision:** Santhosh accepts, as shipped in v0.1.0:
+  - RFC-0001: chat templates rendered by minijinja inside the Rust tokenizer shim (#5).
+  - TOML config file through CLI11 (amends D18 / ADR-0013; YAML may follow), the `cpu-simd` and
+    `force-impl` testing keys, exit code 4 for a model that fails to load, and exit code 3 when no
+    device is usable (#6).
+  - The T17 server interfaces: `EngineChannel`, the scheduler seam (`Executor`, `StepPlan`) and the
+    server config keys as built, including the name `max-queue` (#7).
+- **Why:** v0.1.0 ships with these; changing them later goes through D35 like any interface change.
 
 ## OPEN-2. When to make the repo public (open; default applies)
 - **Default:** private.
