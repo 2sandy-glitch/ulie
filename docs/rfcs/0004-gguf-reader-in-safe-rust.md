@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| State | Review (proposed; the decision is Santhosh's) |
+| State | Accepted |
 | Author | Santhosh (drafted with an AI coding agent) |
 | Created | 2026-12-15 |
 | Last updated | 2026-12-15 |
@@ -211,12 +211,13 @@ safe Rust". SemVer: patch-level behaviour (same accept/reject), minor-level buil
 ## Decision
 | Field | Value |
 |---|---|
-| Outcome | <Accepted / Rejected / Postponed until vX.Y> |
-| Date | |
-| Reason | |
-| Recorded as | |
+| Outcome | Accepted |
+| Date | 2026-12-15 |
+| Reason | Memory safety on hostile GGUF files with no new dependency and no API change; the switch and the differential fuzz keep the move reversible until the default flips |
+| Recorded as | D41 in [decisions.md](../decisions.md) |
 
 ## History
 | Date | Change |
 |---|---|
 | 2026-12-15 | Draft opened (issue #92) |
+| 2026-12-15 | Accepted by Santhosh (D41) |

@@ -53,6 +53,7 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D38 | Integration branch `dev/dec-2026` for task pull requests | Accepted (owner direction); amends D36 | - |
 | D39 | AI assistance disclosed with `Co-Authored-By:` after T19 | Accepted (owner direction); settles OPEN-1 | - |
 | D40 | v0.1.0 interface sign-off: minijinja templates (RFC-0001), TOML config and exit codes, T17 server interfaces | Accepted (owner, 2026-12-15) | - |
+| D41 | GGUF headers parsed in safe Rust behind the existing Rust static library (RFC-0004) | Accepted (owner, 2026-12-15) | - |
 | OPEN-2 | When to make the repo public | Open; default applies | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -468,6 +469,17 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
   - The T17 server interfaces: `EngineChannel`, the scheduler seam (`Executor`, `StepPlan`) and the
     server config keys as built, including the name `max-queue` (#7).
 - **Why:** v0.1.0 ships with these; changing them later goes through D35 like any interface change.
+
+## D41. GGUF reader in safe Rust (15 Dec 2026)
+- **Decision:** the GGUF header parse (`parse_gguf`) moves to a safe-Rust crate
+  (`src/loader/gguf/rust/`, `#![forbid(unsafe_code)]`, std only), linked through the existing Rust
+  static library and its C ABI. mmap, `GgufFile`, dequant and kernels stay C++. `ULIE_GGUF_RUST`
+  selects the parser until the default flips; the C++ parser goes one release later
+  ([RFC-0004](rfcs/0004-gguf-reader-in-safe-rust.md), issue #92).
+- **Why:** a GGUF file is hostile input; in safe Rust an unchecked count or length is an error, not
+  memory corruption.
+- **Amends:** ADR-0006 (Rust now also for file parsers, still one static library) and ADR-0020
+  (hostile-file parsers move to safe Rust where a C++-free seam exists).
 
 ## OPEN-2. When to make the repo public (open; default applies)
 - **Default:** private.
