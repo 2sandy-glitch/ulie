@@ -1,0 +1,162 @@
+{
+    "device_limits": {
+        "measured_bandwidth_gbps": 310.1491045531207,
+        "measured_tflops": 9.752087715644894,
+        "method": "best of 3: device-to-device copy of 256 MiB and STREAM Add (3 x 256 MiB) with the add kernel (read + write bytes); FP32 GEMM 4096^3 with cublas"
+    },
+    "dtype": "f32",
+    "environment": {
+        "gpu_clocks_mhz": null,
+        "other_load": true,
+        "power_limit_w": null,
+        "temperature_c": null,
+        "throttle_reasons": []
+    },
+    "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+    "scenarios": [
+        {
+            "correctness_gate": "pass",
+            "device": "cuda:0",
+            "id": "kernel.add",
+            "metrics": {
+                "bandwidth": {
+                    "max": 306.64370061987387,
+                    "median": 306.3095495022062,
+                    "min": 304.4980767202039,
+                    "unit": "GB/s"
+                }
+            },
+            "repetitions": 5,
+            "roofline_pct": 98.76202929670013
+        },
+        {
+            "correctness_gate": "pass",
+            "device": "cuda:0",
+            "id": "kernel.silu_mul",
+            "metrics": {
+                "bandwidth": {
+                    "max": 308.1298411309183,
+                    "median": 307.9936348740428,
+                    "min": 304.6059389934315,
+                    "unit": "GB/s"
+                }
+            },
+            "repetitions": 5,
+            "roofline_pct": 99.30502147275789
+        },
+        {
+            "correctness_gate": "pass",
+            "device": "cuda:0",
+            "id": "kernel.rms_norm",
+            "metrics": {
+                "bandwidth": {
+                    "max": 213.8652978758468,
+                    "median": 210.3334159198231,
+                    "min": 206.52762361419153,
+                    "unit": "GB/s"
+                }
+            },
+            "repetitions": 5,
+            "roofline_pct": 67.81687028336988
+        },
+        {
+            "correctness_gate": "pass",
+            "device": "cuda:0",
+            "id": "decode-b1",
+            "metrics": {
+                "decode_tokens_per_s": {
+                    "max": 22.937966665718545,
+                    "median": 22.913228787394523,
+                    "min": 22.333358543943593,
+                    "unit": "tokens/s"
+                },
+                "time_per_token": {
+                    "max": 44.77606885826772,
+                    "median": 43.6429107952756,
+                    "min": 43.59584328346457,
+                    "unit": "ms"
+                },
+                "ttft": {
+                    "max": 141.70412800000003,
+                    "median": 133.58464,
+                    "min": 127.07489699999999,
+                    "unit": "ms"
+                }
+            },
+            "repetitions": 5,
+            "roofline_pct": 91.29578561551531
+        },
+        {
+            "correctness_gate": "pass",
+            "device": "cuda:0",
+            "id": "prefill-512",
+            "metrics": {
+                "prefill_tokens_per_s": {
+                    "max": 963.7304923160752,
+                    "median": 954.1636321265873,
+                    "min": 938.284940294886,
+                    "unit": "tokens/s"
+                },
+                "ttft": {
+                    "max": 545.6764549999999,
+                    "median": 536.595593,
+                    "min": 531.2688599999999,
+                    "unit": "ms"
+                }
+            },
+            "repetitions": 5,
+            "roofline_pct": 55.04516381069736
+        },
+        {
+            "correctness_gate": "pass",
+            "device": "cuda:0",
+            "id": "serve-8",
+            "metrics": {
+                "itl_p50": {
+                    "max": 59.970943,
+                    "median": 58.78826,
+                    "min": 57.325849,
+                    "unit": "ms"
+                },
+                "itl_p95": {
+                    "max": 61.801779,
+                    "median": 60.799944,
+                    "min": 58.57523,
+                    "unit": "ms"
+                },
+                "itl_p99": {
+                    "max": 67.00196799999999,
+                    "median": 66.392566,
+                    "min": 65.766149,
+                    "unit": "ms"
+                },
+                "throughput": {
+                    "max": 122.57023857118158,
+                    "median": 119.1779075350523,
+                    "min": 116.61323570438013,
+                    "unit": "tokens/s"
+                },
+                "ttft_p50": {
+                    "max": 536.154508,
+                    "median": 532.2424460000001,
+                    "min": 515.0259470000001,
+                    "unit": "ms"
+                },
+                "ttft_p95": {
+                    "max": 1157.6021759999999,
+                    "median": 1138.372185,
+                    "min": 1095.863115,
+                    "unit": "ms"
+                },
+                "ttft_p99": {
+                    "max": 1157.6021759999999,
+                    "median": 1138.372185,
+                    "min": 1095.863115,
+                    "unit": "ms"
+                }
+            },
+            "repetitions": 5,
+            "roofline_pct": null
+        }
+    ]
+}
