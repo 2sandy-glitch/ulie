@@ -66,6 +66,9 @@ Rejected, postponed and withdrawn RFCs stay in the folder. The reasoning is wort
 |---|---|---|---|
 | [0000](0000-template.md) | Template | - | - |
 | [0001](0001-chat-template-engine.md) | Chat template engine: minijinja inside the Rust tokenizer shim | Accepted | Santhosh, 2026-12-15 (D40) |
+| [0002](0002-device-api-copies-pinned-memory.md) | Device API v2: copies, pinned host memory, stream waits | Implemented | Santhosh |
+| [0003](0003-load-gpu-blas-at-run-time.md) | Load cuBLAS and hipBLAS at run time | Accepted | Santhosh |
+| [0004](0004-gguf-reader-in-safe-rust.md) | GGUF reader in safe Rust | Review | Pending (Santhosh) |
 
 ## Related
 - [../decisions.md](../decisions.md): the short decision log (D1-D37)
