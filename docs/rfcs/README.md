@@ -65,7 +65,7 @@ Rejected, postponed and withdrawn RFCs stay in the folder. The reasoning is wort
 | RFC | Title | State | Decision |
 |---|---|---|---|
 | [0000](0000-template.md) | Template | - | - |
-| [0001](0001-chat-template-engine.md) | Chat template engine: minijinja inside the Rust tokenizer shim | Review | Pending (Santhosh) |
+| [0001](0001-chat-template-engine.md) | Chat template engine: minijinja inside the Rust tokenizer shim | Accepted | Santhosh, 2026-12-15 (D40) |
 
 ## Related
 - [../decisions.md](../decisions.md): the short decision log (D1-D37)
