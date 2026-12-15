@@ -35,6 +35,26 @@ struct GgufHeader {
 // caps in ulie/gguf.h. Errors are kParseError (malformed, truncated, duplicates), kOutOfRange
 // (caps, overflow, bad offsets) or kUnsupported (version, unknown type id or value type). Messages
 // name the key or tensor; the caller adds the file name. Never reads outside `file`.
-Result<GgufHeader> parse_gguf(std::span<const std::byte> file);
+//
+// Two implementations give the same answer (RFC-0004, D41): parse_gguf_cpp (gguf_parser.cpp) and
+// parse_gguf_rust (the safe-Rust parser through the Rust shim, gguf_parser_rust.cpp). The build
+// option ULIE_GGUF_RUST picks the one parse_gguf uses; tests and the differential fuzz target call
+// both. The C++ parser goes one release after the default flips to Rust.
+Result<GgufHeader> parse_gguf_cpp(std::span<const std::byte> file);
+Result<GgufHeader> parse_gguf_rust(std::span<const std::byte> file);
+
+#if defined(ULIE_GGUF_RUST) && ULIE_GGUF_RUST
+inline constexpr const char* kGgufParserName = "rust";
+
+inline Result<GgufHeader> parse_gguf(std::span<const std::byte> file) {
+    return parse_gguf_rust(file);
+}
+#else
+inline constexpr const char* kGgufParserName = "cpp";
+
+inline Result<GgufHeader> parse_gguf(std::span<const std::byte> file) {
+    return parse_gguf_cpp(file);
+}
+#endif
 
 }  // namespace ulie::loader::detail

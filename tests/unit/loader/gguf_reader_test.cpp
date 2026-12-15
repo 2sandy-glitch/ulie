@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // gguf_reader_test.cpp: the strict GGUF reader (T41) on hand-built files: a valid file reads back
 // exactly; every kind of malformed file is refused with the right error code, never a crash; every
-// truncation of a valid file is refused.
+// truncation of a valid file is refused. Every case runs against both header parsers, the C++ one
+// and the safe-Rust one (RFC-0004), and the two must agree on tables, error codes and messages.
 
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -16,13 +18,13 @@
 #include "loader_test_util.h"
 #include "ulie/gguf.h"
 #include "ulie/status.h"
+#include "ulie_gguf.h"
 
 namespace {
 
 using ulie::ErrorCode;
 using ulie::loader::GgmlType;
 using ulie::loader::GgufFile;
-using ulie::loader::detail::parse_gguf;
 using ulie::loader::testing::GgufBuilder;
 using Tensor = GgufBuilder::Tensor;
 
@@ -45,12 +47,33 @@ GgufBuilder valid() {
     return b;
 }
 
+using ParseFn = ulie::Result<ulie::loader::detail::GgufHeader> (*)(std::span<const std::byte>);
+
+// The parser under test; set by the fixture for each parameter.
+ParseFn g_parse = &ulie::loader::detail::parse_gguf_cpp;
+
+ulie::Result<ulie::loader::detail::GgufHeader> parse_gguf(std::span<const std::byte> file) {
+    return g_parse(file);
+}
+
+struct ParserCase {
+    const char* name;
+    ParseFn parse;
+};
+
+class GgufReader : public ::testing::TestWithParam<ParserCase> {
+protected:
+    void SetUp() override { g_parse = GetParam().parse; }
+
+    void TearDown() override { g_parse = &ulie::loader::detail::parse_gguf_cpp; }
+};
+
 ErrorCode code_of(const GgufBuilder& b) {
     const auto bytes = b.build();
     return parse_gguf(bytes).status().code();
 }
 
-TEST(GgufReader, ValidFileReadsBack) {
+TEST_P(GgufReader, ValidFileReadsBack) {
     const auto bytes = valid().build();
     auto h = parse_gguf(bytes);
     ASSERT_TRUE(h.ok()) << h.status().to_string();
@@ -72,7 +95,7 @@ TEST(GgufReader, ValidFileReadsBack) {
     EXPECT_EQ(std::get<std::vector<int64_t>>(h->metadata[6].value).at(2), 3);
 }
 
-TEST(GgufReader, FileOpensWithTypedLookupsAndTensorBytes) {
+TEST_P(GgufReader, FileOpensWithTypedLookupsAndTensorBytes) {
     const ulie::loader::testing::TempDir dir;
     const auto bytes = valid().build();
     ulie::loader::testing::write_file(dir / "m.gguf", bytes);
@@ -98,7 +121,7 @@ TEST(GgufReader, FileOpensWithTypedLookupsAndTensorBytes) {
     EXPECT_TRUE(g.bytes(stranger).empty());  // not one of this file's own records
 }
 
-TEST(GgufReader, CustomAlignmentIsHonoured) {
+TEST_P(GgufReader, CustomAlignmentIsHonoured) {
     GgufBuilder b = valid();
     b.alignment = 64;
     b.kv_u32("general.alignment", 64);
@@ -109,7 +132,7 @@ TEST(GgufReader, CustomAlignmentIsHonoured) {
     EXPECT_EQ(h->tensors[1].offset - h->data_offset, 64U);
 }
 
-TEST(GgufReader, EveryTruncationIsRefused) {
+TEST_P(GgufReader, EveryTruncationIsRefused) {
     // Any cut before the end of the last tensor's data is refused. (The padding after the last
     // tensor is optional, so a cut inside it is a valid file.)
     const auto bytes = valid().build();
@@ -123,7 +146,7 @@ TEST(GgufReader, EveryTruncationIsRefused) {
     }
 }
 
-TEST(GgufReader, RefusesBadMagicAndVersions) {
+TEST_P(GgufReader, RefusesBadMagicAndVersions) {
     GgufBuilder b = valid();
     b.magic = 0x4C4D4747U;  // "GGML"
     EXPECT_EQ(code_of(b), ErrorCode::kParseError);
@@ -137,7 +160,7 @@ TEST(GgufReader, RefusesBadMagicAndVersions) {
     EXPECT_TRUE(parse_gguf(b.build()).ok());
 }
 
-TEST(GgufReader, RefusesOverflowingAndLyingCounts) {
+TEST_P(GgufReader, RefusesOverflowingAndLyingCounts) {
     GgufBuilder b = valid();
     b.tensor_count = uint64_t{1} << 40U;
     EXPECT_EQ(code_of(b), ErrorCode::kOutOfRange);
@@ -152,7 +175,7 @@ TEST(GgufReader, RefusesOverflowingAndLyingCounts) {
     EXPECT_EQ(code_of(b), ErrorCode::kParseError);
 }
 
-TEST(GgufReader, RefusesBadMetadata) {
+TEST_P(GgufReader, RefusesBadMetadata) {
     const auto with = [](auto add) {
         GgufBuilder b = valid();
         add(b);
@@ -196,7 +219,7 @@ TEST(GgufReader, RefusesBadMetadata) {
               ErrorCode::kOutOfRange);
 }
 
-TEST(GgufReader, RefusesBadTensorIndex) {
+TEST_P(GgufReader, RefusesBadTensorIndex) {
     const auto with = [](Tensor t) {
         GgufBuilder b = valid();
         b.tensor(std::move(t));
@@ -222,7 +245,7 @@ TEST(GgufReader, RefusesBadTensorIndex) {
     }
 }
 
-TEST(GgufReader, RefusesBadOffsets) {
+TEST_P(GgufReader, RefusesBadOffsets) {
     const auto with = [](uint64_t offset, uint64_t trailing = 0) {
         GgufBuilder b = valid();
         b.trailing = trailing;
@@ -246,7 +269,7 @@ TEST(GgufReader, RefusesBadOffsets) {
     EXPECT_EQ(code_of(b), ErrorCode::kOutOfRange);
 }
 
-TEST(GgufReader, KnowsTheBlockLayouts) {
+TEST_P(GgufReader, KnowsTheBlockLayouts) {
     EXPECT_EQ(ulie::loader::ggml_block(12).elements, 256U);
     EXPECT_EQ(ulie::loader::ggml_block(12).bytes, 144U);
     EXPECT_EQ(ulie::loader::ggml_block(14).bytes, 210U);
@@ -256,7 +279,7 @@ TEST(GgufReader, KnowsTheBlockLayouts) {
     EXPECT_EQ(ulie::loader::ggml_type_name(99), "unknown");
 }
 
-TEST(GgufReader, OpenNamesTheFile) {
+TEST_P(GgufReader, OpenNamesTheFile) {
     const ulie::loader::testing::TempDir dir;
     auto bytes = valid().build();
     bytes[0] = std::byte{'X'};
@@ -265,6 +288,109 @@ TEST(GgufReader, OpenNamesTheFile) {
     ASSERT_FALSE(f.ok());
     EXPECT_NE(f.status().message().find("bad.gguf"), std::string::npos);
     EXPECT_EQ(GgufFile::open(dir / "none.gguf").status().code(), ErrorCode::kNotFound);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Parsers, GgufReader,
+    ::testing::Values(ParserCase{"cpp", &ulie::loader::detail::parse_gguf_cpp},
+                      ParserCase{"rust", &ulie::loader::detail::parse_gguf_rust}),
+    [](const ::testing::TestParamInfo<ParserCase>& p) { return std::string(p.param.name); });
+
+// Both parsers on the same input: the same accept/reject, error code and message, and on success
+// the same header, field by field.
+void expect_same(std::span<const std::byte> file, const std::string& what) {
+    const auto a = ulie::loader::detail::parse_gguf_cpp(file);
+    const auto b = ulie::loader::detail::parse_gguf_rust(file);
+    ASSERT_EQ(a.ok(), b.ok()) << what << ": cpp " << a.status().to_string() << " / rust "
+                              << b.status().to_string();
+    if (!a.ok()) {
+        EXPECT_EQ(a.status().code(), b.status().code()) << what;
+        EXPECT_EQ(a.status().message(), b.status().message()) << what;
+        return;
+    }
+    EXPECT_EQ(a->version, b->version) << what;
+    EXPECT_EQ(a->alignment, b->alignment) << what;
+    EXPECT_EQ(a->data_offset, b->data_offset) << what;
+    ASSERT_EQ(a->metadata.size(), b->metadata.size()) << what;
+    for (size_t i = 0; i < a->metadata.size(); ++i) {
+        EXPECT_EQ(a->metadata[i].key, b->metadata[i].key) << what;
+        EXPECT_EQ(a->metadata[i].value, b->metadata[i].value) << what << ": " << a->metadata[i].key;
+    }
+    ASSERT_EQ(a->tensors.size(), b->tensors.size()) << what;
+    for (size_t i = 0; i < a->tensors.size(); ++i) {
+        const auto& x = a->tensors[i];
+        const auto& y = b->tensors[i];
+        EXPECT_EQ(x.name, y.name) << what;
+        EXPECT_EQ(x.type, y.type) << what;
+        EXPECT_EQ(x.shape, y.shape) << what;
+        EXPECT_EQ(x.offset, y.offset) << what;
+        EXPECT_EQ(x.nbytes, y.nbytes) << what;
+    }
+}
+
+TEST(GgufParserAgreement, SameTablesErrorsAndMessages) {
+    std::vector<std::pair<std::string, GgufBuilder>> cases;
+    cases.emplace_back("valid", valid());
+    GgufBuilder b = valid();
+    b.alignment = 64;
+    b.kv_u32("general.alignment", 64);
+    cases.emplace_back("alignment 64", b);
+    b = valid();
+    b.magic = 0x4C4D4747U;
+    cases.emplace_back("bad magic", b);
+    for (const uint32_t v : {0U, 1U, 4U}) {
+        b = valid();
+        b.version = v;
+        cases.emplace_back("version " + std::to_string(v), b);
+    }
+    b = valid();
+    b.tensor_count = uint64_t{1} << 40U;
+    cases.emplace_back("tensor count", b);
+    b = valid();
+    b.kv_count = ~uint64_t{0};
+    cases.emplace_back("kv count", b);
+    b = valid();
+    b.kv_u32("qwen3.block_count", 1);
+    cases.emplace_back("duplicate key", b);
+    b = valid();
+    b.kv_u32("general.alignment", 48);
+    cases.emplace_back("alignment 48", b);
+    b = valid();
+    b.tensor({.name = "r5", .ne = {1, 1, 1, 1, 1}, .type = kF32, .nbytes = 4});
+    cases.emplace_back("rank 5", b);
+    b = valid();
+    b.tensor({.name = "u", .ne = {32}, .type = 99, .nbytes = 32});
+    cases.emplace_back("unknown type", b);
+    b = valid();
+    b.tensor({.name = "q", .ne = {100}, .type = kQ4_K, .nbytes = 144});
+    cases.emplace_back("block multiple", b);
+    for (const uint64_t off : {200U, 160U, 224U}) {
+        b = valid();
+        b.tensor({.name = "last", .ne = {8}, .type = kF32, .offset = off, .nbytes = 32});
+        cases.emplace_back("offset " + std::to_string(off), b);
+    }
+    for (const auto& [what, builder] : cases) {
+        expect_same(builder.build(), what);
+    }
+    const auto bytes = valid().build();
+    for (size_t n = 0; n < bytes.size(); n += 7) {
+        expect_same(std::span(bytes).first(n), "prefix " + std::to_string(n));
+    }
+}
+
+TEST(GgufParserAgreement, RustCapsMatchCpp) {
+    namespace d = ulie::loader::detail;
+    UlieGgufCaps caps{};
+    ASSERT_EQ(ulie_gguf_caps(&caps), ULIE_TOK_OK);
+    EXPECT_EQ(caps.max_header_bytes, d::kGgufMaxHeaderBytes);
+    EXPECT_EQ(caps.max_tensors, d::kGgufMaxTensors);
+    EXPECT_EQ(caps.max_keys, d::kGgufMaxKeys);
+    EXPECT_EQ(caps.max_key_bytes, d::kGgufMaxKeyBytes);
+    EXPECT_EQ(caps.max_string_bytes, d::kGgufMaxStringBytes);
+    EXPECT_EQ(caps.max_array_items, d::kGgufMaxArrayItems);
+    EXPECT_EQ(caps.max_name_bytes, d::kGgufMaxNameBytes);
+    EXPECT_EQ(caps.max_dims, d::kGgufMaxDims);
+    EXPECT_EQ(caps.default_alignment, d::kGgufDefaultAlignment);
 }
 
 }  // namespace

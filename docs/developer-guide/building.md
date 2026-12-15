@@ -100,6 +100,7 @@ ctest --preset cpu-debug
 | `ULIE_BUILD_FUZZERS` | OFF | Build the libFuzzer targets in `tests/fuzz/` (Clang only). Adds `-fsanitize=fuzzer-no-link,address,undefined` to every target; leave `ULIE_SANITIZE` empty. Example: `cmake -S . -B build/fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DULIE_BUILD_FUZZERS=ON -DULIE_BUILD_TESTS=OFF`, then `build/fuzz/tests/fuzz/safetensors_fuzz <scratch dir> tests/fuzz/corpus/safetensors -max_total_time=60` (new inputs go to the scratch dir, not the repo) |
 | `ULIE_GPU_RESOURCE_REMARKS` | OFF | Print each GPU kernel's registers, spills and shared memory while compiling (`-Xptxas=-v` for CUDA, `-Rpass-analysis=kernel-resource-usage` for HIP); the input of the resource report (T26) |
 | `ULIE_USE_BLAS` | ON | Use a BLAS library for the CPU GEMM when one is found (T10). Not found, or OFF: the built-in blocked C++ GEMM is used. Never a configure error |
+| `ULIE_GGUF_RUST` | OFF | Parse GGUF headers with the safe-Rust parser (`src/loader/gguf/rust/`, RFC-0004) instead of the C++ one. Both are always built for the tests and the `gguf_diff_fuzz` target; the default flips to ON once the differential checks pass (issue #92) |
 
 Set an option on top of a preset:
 

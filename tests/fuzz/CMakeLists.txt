@@ -45,3 +45,12 @@ target_link_libraries(gguf_fuzz PRIVATE ulie::loader)
 target_include_directories(gguf_fuzz PRIVATE "${PROJECT_SOURCE_DIR}/src/loader")
 target_link_options(gguf_fuzz PRIVATE -fsanitize=fuzzer)
 ulie_set_warnings(gguf_fuzz)
+
+# Differential: every input to the C++ and the safe-Rust GGUF parsers (RFC-0004); they must agree
+# on accept/reject, error code and tables. Seed it with the gguf corpus.
+# Run: build/<dir>/tests/fuzz/gguf_diff_fuzz tests/fuzz/corpus/gguf -dict=tests/fuzz/gguf.dict
+add_executable(gguf_diff_fuzz gguf_diff_fuzz.cpp)
+target_link_libraries(gguf_diff_fuzz PRIVATE ulie::loader ulie::tok_shim)
+target_include_directories(gguf_diff_fuzz PRIVATE "${PROJECT_SOURCE_DIR}/src/loader")
+target_link_options(gguf_diff_fuzz PRIVATE -fsanitize=fuzzer)
+ulie_set_warnings(gguf_diff_fuzz)

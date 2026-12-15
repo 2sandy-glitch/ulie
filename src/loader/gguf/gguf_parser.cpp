@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// gguf_parser.cpp: the strict GGUF v2/v3 parser. Layout (little-endian):
+// gguf_parser.cpp: the strict GGUF v2/v3 parser in C++ (parse_gguf_cpp; the safe-Rust twin is
+// gguf_parser_rust.cpp, RFC-0004). Layout (little-endian):
 //   magic "GGUF", u32 version, u64 tensor_count, u64 kv_count,
 //   kv_count x (string key, u32 value_type, value),
 //   tensor_count x (string name, u32 n_dims, n_dims x u64 ne, u32 ggml_type, u64 offset),
@@ -135,7 +136,7 @@ Status check_data_section(uint64_t file_size, GgufHeader& h) {
 
 }  // namespace
 
-Result<GgufHeader> parse_gguf(std::span<const std::byte> file) {
+Result<GgufHeader> parse_gguf_cpp(std::span<const std::byte> file) {
     if constexpr (std::endian::native != std::endian::little) {
         return Status::unsupported("GGUF needs a little-endian host");
     }

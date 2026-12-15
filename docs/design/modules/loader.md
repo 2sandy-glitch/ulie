@@ -142,6 +142,16 @@ header, metadata and tensor index, checked in full before anything is handed out
 `gguf/gguf_parser.cpp` (tensor index and data section), `gguf/gguf_types.cpp` (ggml block layouts),
 `gguf/gguf_file.cpp` (mapping and lookups).
 
+**Header parser in safe Rust (RFC-0004, D41).** `parse_gguf` has two implementations that give the
+same tables, error classes and messages: `parse_gguf_cpp` (the files above) and `parse_gguf_rust`
+(`gguf/gguf_parser_rust.cpp`, calling the crate `gguf/rust/` through the Rust shim's C ABI,
+`src/tokenizer/shim/ulie_gguf.h`). The crate is `#![forbid(unsafe_code)]`, uses the standard
+library only, and checks every size with checked arithmetic. The build option `ULIE_GGUF_RUST`
+(default OFF) picks the one `GgufFile` uses; the unit tests run every case against both, and
+`gguf_diff_fuzz` compares them on fuzzed input. The default flips to ON after a one-hour
+differential run with no mismatch and green tests on every CI OS; the C++ parser goes one
+release later (issue #92).
+
 | Rule | Value |
 |---|---|
 | Versions | 2 and 3; version 1 (32-bit counts) and anything else is `kUnsupported` |
