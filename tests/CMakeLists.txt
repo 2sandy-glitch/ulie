@@ -39,12 +39,20 @@ ulie_add_gtest(ulie_loader_tests
     unit/loader/weight_source_test.cpp
     unit/loader/integrity_test.cpp
     unit/loader/gguf_reader_test.cpp
-  LINK ulie::loader
+  LINK ulie::loader ulie::tok_shim
   LABELS unit)
 # The parser, SHA-256 and test helpers are private to src/loader; the tests reach them directly.
 target_include_directories(ulie_loader_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/loader"
                                                      "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
 target_compile_definitions(ulie_loader_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+# The safe-Rust GGUF parser's own tests (RFC-0004): cargo test on the parser crate. Same cargo and
+# environment as the shim build (cmake/UlieTokShim.cmake), its own target dir.
+add_test(NAME ulie_gguf_cargo_test
+         COMMAND "${CMAKE_COMMAND}" -E env ${_ulie_cargo_env}
+                 "${ULIE_CARGO}" test --locked
+                 --manifest-path "${PROJECT_SOURCE_DIR}/src/loader/gguf/rust/Cargo.toml"
+                 --target-dir "${CMAKE_BINARY_DIR}/cargo-gguf")
+set_tests_properties(ulie_gguf_cargo_test PROPERTIES LABELS unit TIMEOUT 600)
 
 # Loads the real Qwen3-0.6B from the Hugging Face cache or ULIE_TEST_MODEL_DIR; skipped with
 # download instructions when the model is not on the machine.

@@ -8,6 +8,13 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ## [Unreleased]
 
+### Added
+
+- GGUF header parser in safe Rust (RFC-0004, D41, #92): a std-only crate with no `unsafe`
+  (`src/loader/gguf/rust/`), called through the Rust shim. Selected with `-DULIE_GGUF_RUST=ON`
+  (default OFF while both parsers exist); every GGUF reader test runs against both parsers, and the
+  `gguf_diff_fuzz` target checks that they agree.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added
