@@ -1,4 +1,4 @@
-# ulie::loader: strict safetensors reader (mmap, sharded index), pickle refusal, SHA-256 integrity
+# ulie::loader: strict safetensors reader (mmap, sharded index), strict GGUF reader (T41), pickle refusal, SHA-256 integrity
 # and pinned-revision manifests (T07). Design: docs/design/modules/loader.md.
 ulie_add_module(loader SOURCES
   common/mapped_file.cpp
@@ -8,6 +8,10 @@ ulie_add_module(loader SOURCES
   common/strict_json.cpp
   safetensors/shard_index.cpp
   safetensors/safetensors_weights.cpp
+  gguf/gguf_types.cpp
+  gguf/gguf_metadata.cpp
+  gguf/gguf_parser.cpp
+  gguf/gguf_file.cpp
   common/weight_source.cpp
   integrity/sha256.cpp
   integrity/file_integrity.cpp

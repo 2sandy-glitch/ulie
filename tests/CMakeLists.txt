@@ -38,6 +38,7 @@ ulie_add_gtest(ulie_loader_tests
     unit/loader/safetensors_parser_test.cpp
     unit/loader/weight_source_test.cpp
     unit/loader/integrity_test.cpp
+    unit/loader/gguf_reader_test.cpp
   LINK ulie::loader
   LABELS unit)
 # The parser, SHA-256 and test helpers are private to src/loader; the tests reach them directly.
@@ -48,7 +49,9 @@ target_compile_definitions(ulie_loader_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJEC
 # Loads the real Qwen3-0.6B from the Hugging Face cache or ULIE_TEST_MODEL_DIR; skipped with
 # download instructions when the model is not on the machine.
 ulie_add_gtest(ulie_loader_integration_tests
-  SOURCES integration/loader/qwen3_load_test.cpp
+  SOURCES
+    integration/loader/qwen3_load_test.cpp
+    integration/loader/gguf_real_file_test.cpp
   LINK ulie::loader
   LABELS integration)
 target_compile_definitions(ulie_loader_integration_tests

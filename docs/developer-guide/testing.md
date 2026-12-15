@@ -26,7 +26,7 @@ test strategy parts of [ADR-0021](../adr/0021-testing-and-benchmarking-approach.
 | Kernel | `tests/kernels/` | RMSNorm GPU vs CPU twin over a shape grid, with NaN poison and canary bytes around buffers | Seconds to minutes |
 | Golden | `tests/golden/` | Qwen3-0.6B greedy tokens and per-layer diffs vs HF | Minutes |
 | Integration | `tests/integration/` | Scheduler with a fake model replays the S3 spike traces step by step; HTTP + SSE round trips | Minutes |
-| Fuzz | `tests/fuzz/` | safetensors header, KV operations, model config, JSON requests, chat templates (T32) | 60 s per target in CI (`fuzz` job), longer on demand: `make fuzz FUZZ_SECONDS=600` |
+| Fuzz | `tests/fuzz/` | safetensors header, KV operations, model config, JSON requests, chat templates (T32), GGUF files (T41) | 60 s per target in CI (`fuzz` job), longer on demand: `make fuzz FUZZ_SECONDS=600` |
 
 ### Kernel test rules
 
