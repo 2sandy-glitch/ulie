@@ -62,6 +62,7 @@ workflow), so the plan and this log never disagree.
 | D41 | GGUF headers parsed in safe Rust behind the existing Rust static library (RFC-0004) | Accepted (owner, 2026-12-15) | - |
 | D42 | ULIE stays an inference engine; a hosted service is a separate layer, first as a private beta after the v0.2.0 gate | Accepted (owner, 2026-12-20; proposed by the AI assistant) | - |
 | D43 | The repository is public (Apache-2.0, D5) | Accepted (owner, 2026-12-15; proposed by the AI assistant in OPEN-2) | - |
+| D44 | MoE: T61 starts early in FP32 with tiny goldens; real-weight staging after BF16 and INT4 | Accepted (owner, 2026-12-20; proposed by the AI assistant) | - |
 | OPEN-2 | When to make the repo public | Settled by D43 | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -517,6 +518,30 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
   place; public repositories also get free CI minutes and security tooling.
 - **Settles:** OPEN-2. **Follow-ups:** private vulnerability reporting and the SECURITY.md contact (#154).
 - **Recorded:** 2026-12-20, after the fact, under the D42 record rule.
+
+## D44. MoE: start T61 early, stage real weights after BF16 and INT4 (20 Dec 2026)
+`2026-12-20 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** can ULIE run Mixture-of-Experts models on one A4000 16 GB, and when should the work start?
+- **Findings:** the FFN is one function on the CPU and on the GPU, so an MoE block replaces it without
+  touching attention, the KV cache, the scheduler or the API. Tiny-random MoE checkpoints exist for the
+  OLMoE, Qwen3-MoE and Qwen2-MoE layouts. Real MoE weights are blocked only by the FP32-only weight path.
+- **Decision:**
+  - **T61 may start early**, before BF16 (#59), as an FP32 task: CPU first, then the A4000, against
+    tiny-random goldens for three router families: OLMoE (softmax then top-k, no renormalising),
+    Qwen3-MoE (renormalised top-k) and Qwen2-MoE (shared expert with a sigmoid gate). It runs in
+    parallel with the v0.2 work and does not change the v0.2 order.
+  - **Real weights, in this order:** OLMoE-1B-7B (INT8 or INT4, or BF16 when the GPU is not shared)
+    → Qwen1.5-MoE-A2.7B in INT4 (shared expert) → Qwen3-30B-A3B in INT4 with part of its experts in
+    CPU RAM (#55; an RFC first, D35).
+  - Decode at batch 1 uses one kernel per chosen expert; the grouped kernel (T62) is for batches and
+    prefill. With experts in CPU RAM, a missed expert is computed on the CPU, not copied over PCIe.
+  - Not planned on this hardware: GPT-OSS-120B (needs 64 GB or more of RAM). GPT-OSS-20B waits for an
+    FP4 dequant path and attention sinks.
+- **Open for Santhosh (D27):** router near-ties in tiny-random goldens. Until he rules, the goldens
+  compare exactly and record each near-tie; no tolerance changes.
+- **Why:** MoE is how recent large open models are built; starting the router logic on tiny models in
+  FP32 removes the main correctness risk (RK-03) before the quantised paths exist.
+- **Plan pages changed:** tasks.md (T61 done-check and dependencies, T63), status.md (T61 note).
 
 ## OPEN-2. When to make the repo public (settled by D43)
 - **Default:** private.
