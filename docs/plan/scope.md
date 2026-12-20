@@ -156,6 +156,7 @@ FP8 KV is experimental from the start on Ampere. It stays experimental unless a 
 - Fixed speed targets for one GPU. The old REF-* configurations are examples, not gates.
 - Multi-node runs across machines.
 - Python at run time. Python is used only by developer tools that make the goldens.
+- A hosted LLM service. ULIE stays an engine; a private beta on the A4000 follows the v0.2.0 gate, in a separate layer ([D42](../decisions.md)).
 
 ## 7. Honest risk, cut order and the slip rule
 

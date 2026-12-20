@@ -1,6 +1,6 @@
 # Decisions
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-20 · **Applies to:** v0.1.0 (December 2026)
 
 Short records of real choices: what was decided, the options, why. Newest at the bottom. A
 replaced decision stays here, marked as superseded, so the reasoning isn't lost.
@@ -8,6 +8,12 @@ replaced decision stays here, marked as superseded, so the reasoning isn't lost.
 How a decision is made or changed: write an RFC ([rfcs/README.md](rfcs/README.md)); Santhosh
 decides; the outcome is recorded here as a Dxx entry and, for architecture, in an ADR
 ([adr/README.md](adr/README.md)). See D35.
+
+**Record of each decision (from D42 on).** Every entry starts with one line:
+`Date · Decided by · Proposed by`. Santhosh is the only one who decides. "Proposed by" names who
+suggested it: Santhosh, or the AI assistant. A decision is recorded the day Santhosh makes it. When a
+decision changes the plan, the same change updates the pages it touches (scope, tasks, status,
+workflow), so the plan and this log never disagree.
 
 ## Decisions at a glance
 
@@ -54,6 +60,7 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D39 | AI assistance disclosed with `Co-Authored-By:` after T19 | Accepted (owner direction); settles OPEN-1 | - |
 | D40 | v0.1.0 interface sign-off: minijinja templates (RFC-0001), TOML config and exit codes, T17 server interfaces | Accepted (owner, 2026-12-15) | - |
 | D41 | GGUF headers parsed in safe Rust behind the existing Rust static library (RFC-0004) | Accepted (owner, 2026-12-15) | - |
+| D42 | ULIE stays an inference engine; a hosted service is a separate layer, first as a private beta after the v0.2.0 gate | Accepted (owner, 2026-12-20; proposed by the AI assistant) | - |
 | OPEN-2 | When to make the repo public | Open; default applies | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -480,6 +487,26 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
   memory corruption.
 - **Amends:** ADR-0006 (Rust now also for file parsers, still one static library) and ADR-0020
   (hostile-file parsers move to safe Rust where a C++-free seam exists).
+
+## D42. ULIE stays an engine; hosted use starts as a private beta (20 Dec 2026)
+`2026-12-20 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** should ULIE stop at the inference engine, or also run as a hosted LLM service on the
+  owner's GPU (users call our API; ULIE does the inference)?
+- **Decision:**
+  - ULIE stays an inference engine. Accounts, API keys per user, quotas, rate limits, billing and TLS
+    belong to a separate thin layer in front of it, in its own repository, not in ULIE.
+  - Hosted use starts as a **private beta**: one model on the A4000 (pc-1), 5-10 invited testers,
+    TLS and API keys, rate limits, metrics saved under `results/`.
+  - The beta starts only after the **v0.2.0 gate** passes (T69), with admission control (T40), graceful
+    drain (#73) and the serve-path speed fix (#130) in place.
+  - The beta runs only on hardware the owner may use for a hosted service.
+  - A public service is a later decision by Santhosh, made from the beta's measured uptime, p99 TTFT
+    and error rate.
+- **Why:** real traffic is the strongest test of an engine, and the v0.2 serving work is what a
+  service needs anyway. A public service now would be a second product (accounts, abuse handling,
+  privacy rules, uptime) on an engine that is still FP32-only, with known stalls (#131).
+- **Not changed:** scope.md v0.1-v0.6 stays engine-only. The beta adds no engine features beyond
+  those already planned.
 
 ## OPEN-2. When to make the repo public (open; default applies)
 - **Default:** private.
