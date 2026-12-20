@@ -61,7 +61,8 @@ workflow), so the plan and this log never disagree.
 | D40 | v0.1.0 interface sign-off: minijinja templates (RFC-0001), TOML config and exit codes, T17 server interfaces | Accepted (owner, 2026-12-15) | - |
 | D41 | GGUF headers parsed in safe Rust behind the existing Rust static library (RFC-0004) | Accepted (owner, 2026-12-15) | - |
 | D42 | ULIE stays an inference engine; a hosted service is a separate layer, first as a private beta after the v0.2.0 gate | Accepted (owner, 2026-12-20; proposed by the AI assistant) | - |
-| OPEN-2 | When to make the repo public | Open; default applies | - |
+| D43 | The repository is public (Apache-2.0, D5) | Accepted (owner, 2026-12-15; proposed by the AI assistant in OPEN-2) | - |
+| OPEN-2 | When to make the repo public | Settled by D43 | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
 - **Decision:** a from-scratch LLM serving engine with its own GPU kernels, for NVIDIA and AMD,
@@ -508,7 +509,16 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 - **Not changed:** scope.md v0.1-v0.6 stays engine-only. The beta adds no engine features beyond
   those already planned.
 
-## OPEN-2. When to make the repo public (open; default applies)
+## D43. The repository is public (15 Dec 2026)
+`2026-12-15 · Decided by: Santhosh · Proposed by: the AI assistant (OPEN-2 recommendation, 2026-11-30)`
+- **Decision:** the repository is public on GitHub since 2026-12-15, with the v0.1.0 release and an
+  Apache-2.0 licence (D5). `main` is protected (no force-push or deletion; admins included).
+- **Why:** OPEN-2 recommended going public after the first working token, with the D34 project files in
+  place; public repositories also get free CI minutes and security tooling.
+- **Settles:** OPEN-2. **Follow-ups:** private vulnerability reporting and the SECURITY.md contact (#154).
+- **Recorded:** 2026-12-20, after the fact, under the D42 record rule.
+
+## OPEN-2. When to make the repo public (settled by D43)
 - **Default:** private.
 - **Recommendation:** make it public after the first working token, with the D34 files already in
   place. Public repos also get free CI minutes and security tooling.
