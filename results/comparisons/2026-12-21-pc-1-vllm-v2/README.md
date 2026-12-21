@@ -116,6 +116,19 @@ No request failed in any run; every server started. No cell was re-run.
 - **Progress since 2026-12-14:** one-user decode on a short prompt went from 13.2 tok/s (ULIE 0.1.0,
   old client) to 20.0 tok/s now, while vLLM FP32 stayed at about the same speed (25.2 then, 25.9 now).
 
+## What to fix next
+
+Each gap above, its likely cause and the issue that tracks the fix. The causes are inferences from
+these numbers, not yet profiled.
+
+| Gap | Likely cause | Fix |
+|---|---|---|
+| One-user decode halves from 20.0 to 9.7 tok/s as context grows to ~3,421 tokens; vLLM stays at 24.3 | Decode attention over a long KV cache. At ~3,421 tokens a step reads about 252 MB of FP32 KV (36 layers x 2 x 2 KV heads x 128 x 4 bytes per token) next to 12.3 GB of weights, about 2% more bytes, yet the step takes twice as long. So the kernel is short of parallel work per head, not short of bandwidth | Split-KV decode attention [#65](https://github.com/2sandy-glitch/ulie/issues/65) |
+| First token on long prompts: 8,396 vs 3,750 ms at ~3,421 tokens (about 410 vs 910 prompt tokens/s) | Prefill attention. Both engines run the projections through cuBLAS, so the difference is the simple tiled prefill kernel (T24) | FlashAttention-style paged prefill (T54) |
+| Short-context decode: 20.0 vs 25.9 tok/s | Per-step overhead: one launch per kernel, sampling on the host, step inputs built on the host | Decode graphs (ST1, [#60](https://github.com/2sandy-glitch/ulie/issues/60)), GPU sampling ([#43](https://github.com/2sandy-glitch/ulie/issues/43)), GPU input building ([#61](https://github.com/2sandy-glitch/ulie/issues/61)), [#130](https://github.com/2sandy-glitch/ulie/issues/130) |
+| vLLM BF16 vs FP32: 1.7-2.4x decode, much faster prefill | Half the bytes per token, and tensor cores | 16-bit weights [#59](https://github.com/2sandy-glitch/ulie/issues/59) |
+| A missing vendor BLAS library made first token ~6x slower and was logged only at info level | Silent fallback to the generic GEMM | [#165](https://github.com/2sandy-glitch/ulie/issues/165) |
+
 ## Round to round
 
 Median first token ms / per-user tok/s / total tok/s for each round. r1 ran ULIE first and r2 ran it
