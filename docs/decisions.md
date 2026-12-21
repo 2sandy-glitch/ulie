@@ -1,6 +1,6 @@
 # Decisions
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-20 · **Applies to:** v0.1.0 (December 2026)
 
 Short records of real choices: what was decided, the options, why. Newest at the bottom. A
 replaced decision stays here, marked as superseded, so the reasoning isn't lost.
@@ -8,6 +8,12 @@ replaced decision stays here, marked as superseded, so the reasoning isn't lost.
 How a decision is made or changed: write an RFC ([rfcs/README.md](rfcs/README.md)); Santhosh
 decides; the outcome is recorded here as a Dxx entry and, for architecture, in an ADR
 ([adr/README.md](adr/README.md)). See D35.
+
+**Record of each decision (from D42 on).** Every entry starts with one line:
+`Date · Decided by · Proposed by`. Santhosh is the only one who decides. "Proposed by" names who
+suggested it: Santhosh, or the AI assistant. A decision is recorded the day Santhosh makes it. When a
+decision changes the plan, the same change updates the pages it touches (scope, tasks, status,
+workflow), so the plan and this log never disagree.
 
 ## Decisions at a glance
 
@@ -54,7 +60,11 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D39 | AI assistance disclosed with `Co-Authored-By:` after T19 | Accepted (owner direction); settles OPEN-1 | - |
 | D40 | v0.1.0 interface sign-off: minijinja templates (RFC-0001), TOML config and exit codes, T17 server interfaces | Accepted (owner, 2026-12-15) | - |
 | D41 | GGUF headers parsed in safe Rust behind the existing Rust static library (RFC-0004) | Accepted (owner, 2026-12-15) | - |
-| OPEN-2 | When to make the repo public | Open; default applies | - |
+| D42 | ULIE stays an inference engine; a hosted service is a separate layer, first as a private beta after the v0.2.0 gate | Accepted (owner, 2026-12-20; proposed by the AI assistant) | - |
+| D43 | The repository is public (Apache-2.0, D5) | Accepted (owner, 2026-12-15; proposed by the AI assistant in OPEN-2) | - |
+| D44 | MoE: T61 starts early in FP32 with tiny goldens; real-weight staging after BF16 and INT4 | Accepted (owner, 2026-12-20; proposed by the AI assistant) | - |
+| D45 | Docs-only changes may reach `main` between version gates | Accepted (owner, 2026-12-21; proposed by the AI assistant) | - |
+| OPEN-2 | When to make the repo public | Settled by D43 | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
 - **Decision:** a from-scratch LLM serving engine with its own GPU kernels, for NVIDIA and AMD,
@@ -481,7 +491,71 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 - **Amends:** ADR-0006 (Rust now also for file parsers, still one static library) and ADR-0020
   (hostile-file parsers move to safe Rust where a C++-free seam exists).
 
-## OPEN-2. When to make the repo public (open; default applies)
+## D42. ULIE stays an engine; hosted use starts as a private beta (20 Dec 2026)
+`2026-12-20 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** should ULIE stop at the inference engine, or also run as a hosted LLM service on the
+  owner's GPU (users call our API; ULIE does the inference)?
+- **Decision:**
+  - ULIE stays an inference engine. Accounts, API keys per user, quotas, rate limits, billing and TLS
+    belong to a separate thin layer in front of it, in its own repository, not in ULIE.
+  - Hosted use starts as a **private beta**: one model on the A4000 (pc-1), 5-10 invited testers,
+    TLS and API keys, rate limits, metrics saved under `results/`.
+  - The beta starts only after the **v0.2.0 gate** passes (T69), with admission control (T40), graceful
+    drain (#73) and the serve-path speed fix (#130) in place.
+  - The beta runs only on hardware the owner may use for a hosted service.
+  - A public service is a later decision by Santhosh, made from the beta's measured uptime, p99 TTFT
+    and error rate.
+- **Why:** real traffic is the strongest test of an engine, and the v0.2 serving work is what a
+  service needs anyway. A public service now would be a second product (accounts, abuse handling,
+  privacy rules, uptime) on an engine that is still FP32-only, with known stalls (#131).
+- **Not changed:** scope.md v0.1-v0.6 stays engine-only. The beta adds no engine features beyond
+  those already planned.
+
+## D43. The repository is public (15 Dec 2026)
+`2026-12-15 · Decided by: Santhosh · Proposed by: the AI assistant (OPEN-2 recommendation, 2026-11-30)`
+- **Decision:** the repository is public on GitHub since 2026-12-15, with the v0.1.0 release and an
+  Apache-2.0 licence (D5). `main` is protected (no force-push or deletion; admins included).
+- **Why:** OPEN-2 recommended going public after the first working token, with the D34 project files in
+  place; public repositories also get free CI minutes and security tooling.
+- **Settles:** OPEN-2. **Follow-ups:** private vulnerability reporting and the SECURITY.md contact (#154).
+- **Recorded:** 2026-12-20, after the fact, under the D42 record rule.
+
+## D44. MoE: start T61 early, stage real weights after BF16 and INT4 (20 Dec 2026)
+`2026-12-20 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** can ULIE run Mixture-of-Experts models on one A4000 16 GB, and when should the work start?
+- **Findings:** the FFN is one function on the CPU and on the GPU, so an MoE block replaces it without
+  touching attention, the KV cache, the scheduler or the API. Tiny-random MoE checkpoints exist for the
+  OLMoE, Qwen3-MoE and Qwen2-MoE layouts. Real MoE weights are blocked only by the FP32-only weight path.
+- **Decision:**
+  - **T61 may start early**, before BF16 (#59), as an FP32 task: CPU first, then the A4000, against
+    tiny-random goldens for three router families: OLMoE (softmax then top-k, no renormalising),
+    Qwen3-MoE (renormalised top-k) and Qwen2-MoE (shared expert with a sigmoid gate). It runs in
+    parallel with the v0.2 work and does not change the v0.2 order.
+  - **Real weights, in this order:** OLMoE-1B-7B (INT8 or INT4, or BF16 when the GPU is not shared)
+    → Qwen1.5-MoE-A2.7B in INT4 (shared expert) → Qwen3-30B-A3B in INT4 with part of its experts in
+    CPU RAM (#55; an RFC first, D35).
+  - Decode at batch 1 uses one kernel per chosen expert; the grouped kernel (T62) is for batches and
+    prefill. With experts in CPU RAM, a missed expert is computed on the CPU, not copied over PCIe.
+  - Not planned on this hardware: GPT-OSS-120B (needs 64 GB or more of RAM). GPT-OSS-20B waits for an
+    FP4 dequant path and attention sinks.
+- **Open for Santhosh (D27):** router near-ties in tiny-random goldens. Until he rules, the goldens
+  compare exactly and record each near-tie; no tolerance changes.
+- **Why:** MoE is how recent large open models are built; starting the router logic on tiny models in
+  FP32 removes the main correctness risk (RK-03) before the quantised paths exist.
+- **Plan pages changed:** tasks.md (T61 done-check and dependencies, T63), status.md (T61 note).
+
+## D45. Docs-only changes may reach `main` between gates (21 Dec 2026)
+`2026-12-21 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** GitHub shows `main`'s README to visitors, but `main` changes only at version gates
+  (D38). After the v0.1.0 announcement the README on `main` was out of date.
+- **Decision:** a change that touches only documentation shown to visitors (the README and its
+  images) may be merged into `main` between gates: its own branch from `main`, links checked against
+  `main`'s files, `make guards` passing, a local `--no-ff` merge. Code, tests, build files and plan
+  pages still reach `main` only at a version gate. The same change also goes to `dev/dec-2026`.
+- **First use:** the README refresh, merge `101c5d3` on 2026-12-21.
+- **Amends:** D38 (`main` gets `dev/dec-2026` at each gate).
+
+## OPEN-2. When to make the repo public (settled by D43)
 - **Default:** private.
 - **Recommendation:** make it public after the first working token, with the D34 files already in
   place. Public repos also get free CI minutes and security tooling.

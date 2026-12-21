@@ -181,9 +181,9 @@ Each item ships on by default only if an interleaved A/B on the A4000 shows it w
 | T58 | Layer split across GPUs | v0.5 | D | engine, backends | Two simulated devices on CPU give output equal to one device; layer-split golden passes on Kaggle 2x T4 (FP16) | T57, T25 | 14 | - |
 | T59 | TP=2 communicator | v0.5 | D | backends | NCCL all-reduce test passes on Kaggle 2x T4; RCCL build compiles in CI; machines with one GPU start without the library | T57, T20 | 14 | ULIE-433a (part) |
 | T60 | TP=2 sharded attention and MLP | v0.5 | D | models, kernels, engine | TP=2 output equals the TP=1 golden on Kaggle 2x T4 (FP16) | T59 | 16 | ULIE-433b (part) |
-| T61 | MoE: router, top-k and naive expert path | v0.5 | B | models, ops, kernels | Tiny-random MoE golden (OLMoE or Qwen-MoE layout) equals HF on CPU and on the A4000 | T25, T08 | 15 | ULIE-427a, 427b, 428a |
+| T61 | MoE: router, top-k and naive expert path | v0.5 | B | models, ops, kernels | Tiny-random MoE goldens equal HF on CPU and on the A4000, in FP32, for three router families: OLMoE (softmax then top-k, no renormalising), Qwen3-MoE (renormalised top-k) and Qwen2-MoE (shared expert with a sigmoid gate); router near-ties recorded, not hidden | T25, T08 (not #59: may start early, in parallel with the v0.2 work, [D44](../decisions.md)) | 15 | ULIE-427a, 427b, 428a |
 | T62 | MoE grouped GEMM | v0.5 | B | kernels | CPU-twin grid passes on the A4000; output equals the naive path; A/B against the naive path in results JSON | T61 | 16 | - |
-| T63 | MoE real-weight proof | v0.5 | B | models, engine | A small MoE that fits 16 GB in INT4 (OLMoE-1B-7B or Qwen1.5-MoE-A2.7B) gives greedy output equal to HF except recorded near-ties on the A4000; Qwen3-30B-A3B noted as needing CPU-expert offload or a rental | T62, T49 | 17 | ULIE-428b |
+| T63 | MoE real-weight proof | v0.5 | B | models, engine | A small MoE that fits 16 GB in INT4 (OLMoE-1B-7B or Qwen1.5-MoE-A2.7B) gives greedy output equal to HF except recorded near-ties on the A4000 (OLMoE-1B-7B may run in BF16 after #59 when the GPU is not shared); Qwen3-30B-A3B in INT4 needs part of its experts in CPU RAM (#55, RFC first) or a rental; staging in [D44](../decisions.md) | T62, T49 | 17 | ULIE-428b |
 
 ## 7. v0.6.0 API breadth
 

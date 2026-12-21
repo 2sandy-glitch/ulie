@@ -92,7 +92,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T58 | Layer split across GPUs | v0.5 | D | 14 | not started | |
 | T59 | TP=2 communicator | v0.5 | D | 14 | not started | |
 | T60 | TP=2 sharded attention and MLP | v0.5 | D | 16 | not started | |
-| T61 | MoE naive expert path | v0.5 | B | 15 | not started | |
+| T61 | MoE naive expert path | v0.5 | B | 15 | not started | May start early in FP32, in parallel with #59 (D44) |
 | T62 | MoE grouped GEMM | v0.5 | B | 16 | not started | |
 | T63 | MoE real-weight proof | v0.5 | B | 17 | not started | |
 | T64 | RFC: grammar engine | v0.6 | C | 9 | not started | |
