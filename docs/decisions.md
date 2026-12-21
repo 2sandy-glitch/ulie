@@ -63,6 +63,7 @@ workflow), so the plan and this log never disagree.
 | D42 | ULIE stays an inference engine; a hosted service is a separate layer, first as a private beta after the v0.2.0 gate | Accepted (owner, 2026-12-20; proposed by the AI assistant) | - |
 | D43 | The repository is public (Apache-2.0, D5) | Accepted (owner, 2026-12-15; proposed by the AI assistant in OPEN-2) | - |
 | D44 | MoE: T61 starts early in FP32 with tiny goldens; real-weight staging after BF16 and INT4 | Accepted (owner, 2026-12-20; proposed by the AI assistant) | - |
+| D45 | Docs-only changes may reach `main` between version gates | Accepted (owner, 2026-12-21; proposed by the AI assistant) | - |
 | OPEN-2 | When to make the repo public | Settled by D43 | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -542,6 +543,17 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 - **Why:** MoE is how recent large open models are built; starting the router logic on tiny models in
   FP32 removes the main correctness risk (RK-03) before the quantised paths exist.
 - **Plan pages changed:** tasks.md (T61 done-check and dependencies, T63), status.md (T61 note).
+
+## D45. Docs-only changes may reach `main` between gates (21 Dec 2026)
+`2026-12-21 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** GitHub shows `main`'s README to visitors, but `main` changes only at version gates
+  (D38). After the v0.1.0 announcement the README on `main` was out of date.
+- **Decision:** a change that touches only documentation shown to visitors (the README and its
+  images) may be merged into `main` between gates: its own branch from `main`, links checked against
+  `main`'s files, `make guards` passing, a local `--no-ff` merge. Code, tests, build files and plan
+  pages still reach `main` only at a version gate. The same change also goes to `dev/dec-2026`.
+- **First use:** the README refresh, merge `101c5d3` on 2026-12-21.
+- **Amends:** D38 (`main` gets `dev/dec-2026` at each gate).
 
 ## OPEN-2. When to make the repo public (settled by D43)
 - **Default:** private.
