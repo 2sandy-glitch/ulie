@@ -1,5 +1,18 @@
 # ULIE vs vLLM on one RTX A4000 (2026-12-14)
 
+> **Superseded** by [2026-12-21-pc-1-vllm-v2](../2026-12-21-pc-1-vllm-v2/README.md). Kept as a record;
+> the numbers below are unchanged. Do not quote them. Its weak points:
+>
+> - One fixed ~40-token prompt for every user and every run. ULIE had prefix caching on by default,
+>   and vLLM most likely did too, so repeated requests could reuse a cached prompt. That flatters
+>   first-token times, ULIE's most of all.
+> - 3 runs per number, medians only, no intervals.
+> - The GPU was shared with other work on the machine (about 40% busy) and ran hot.
+> - It is not known whether ULIE had cuBLAS loaded. When cuBLAS does not load, ULIE falls back to a
+>   much slower generic GPU GEMM and says so only at info level. The only launch script left from
+>   that day sources the toolchain environment (so cuBLAS was probably found), but it ran with
+>   `--log-level warn`, so the GEMM choice was never logged, and that log was overwritten later.
+
 **Owner:** Santhosh · **Machine:** `pc-1` · **ULIE:** 0.1.0 (`f29a402`) · **Numbers:** [results.json](results.json)
 
 The first side-by-side measurement with another serving engine. Both servers were driven by the same
