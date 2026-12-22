@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
@@ -22,6 +23,7 @@
 #include "models/cpu/weight_store.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
+#include "ulie/dtype.h"
 #include "ulie/log.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
@@ -37,6 +39,10 @@ struct GpuKernelOptions {
     // false: decode-only steps also run the tiled prefill attention kernel (a test switch for the
     // attention fallback until attention is an ops-registry op).
     bool decode_kernel = true;
+    // Storage of the projection, embedding and LM-head weights (#59, ST8): kF32 (the reference),
+    // kBF16 or kF16 (models/weight_dtype.h resolves "auto"). Norms, biases, activations and the KV
+    // cache stay FP32; 16-bit GEMMs sum in FP32.
+    DType weight_dtype = DType::kF32;
 };
 
 // NOLINTEND(readability-redundant-member-init)
@@ -49,6 +55,12 @@ struct GpuModelLimits {
     std::size_t num_blocks = 0;          // the paged KV pool, every layer
     std::size_t block_size = 0;          // tokens per KV block
 };
+
+// The weight storage type for the gpu-weight-dtype setting ("auto", "f32", "bf16", "f16") on
+// `device` (models/weight_dtype.h), logged as "weights dtype selected" with the reason.
+// kInvalidArgument for another setting.
+Result<DType> pick_weight_dtype(std::string_view setting, const ops::Device& device,
+                                Logger* logger);
 
 class GpuLlamaModel {
 public:
@@ -78,8 +90,10 @@ public:
     [[nodiscard]] const GpuModelLimits& limits() const noexcept { return limits_; }
 
     // The GEMM in use: the vendor library's registry name ("cublas", "hipblas") or "generic".
+    // With 16-bit weights this is the 16-bit GEMM in use.
     [[nodiscard]] std::string_view gemm_name() const noexcept {
-        return vendor_gemm_ ? vendor_gemm_name_ : std::string_view("generic");
+        const bool vendor = weight_dtype_ == DType::kF32 ? vendor_gemm_ : vendor_gemm16_;
+        return vendor ? vendor_gemm_name_ : std::string_view("generic");
     }
 
     // True when decode-only steps run the decode attention kernel; false when every step runs
@@ -87,6 +101,9 @@ public:
     [[nodiscard]] bool decode_kernel() const noexcept { return decode_kernel_; }
 
     [[nodiscard]] std::size_t weight_bytes() const noexcept { return weight_bytes_; }
+
+    // The storage type of the large weights: kF32, kBF16 or kF16 (GpuKernelOptions::weight_dtype).
+    [[nodiscard]] DType weight_dtype() const noexcept { return weight_dtype_; }
 
     [[nodiscard]] std::size_t kv_bytes() const noexcept { return kv_bytes_; }
 
@@ -123,9 +140,10 @@ private:
     Status allocate_step_buffers();
     Result<const float*> upload(const float* host, std::size_t floats);
     Result<float*> alloc_floats(std::size_t floats);
+    Result<const uint16_t*> upload16(const float* host, std::size_t floats);
     Status stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_tiles);
     Status linear(const float* x, std::size_t rows, std::size_t in, const float* weight,
-                  const float* bias, std::size_t out, float* y);
+                  const uint16_t* weight16, const float* bias, std::size_t out, float* y);
     Status layer_forward(std::size_t layer, std::size_t n, std::size_t n_seqs, std::size_t n_tiles);
     Status trace_hidden(const cpu::TraceFn* trace, cpu::TracePoint point, int layer, std::size_t n);
 
@@ -152,6 +170,23 @@ private:
     // host struct (cpu::LayerWeights) with device addresses.
     std::vector<ops::Buffer> buffers_;
     std::vector<cpu::LayerWeights> layers_;
+    // 16-bit copies of the seven projections per layer (weight_dtype_ kBF16 / kF16); the matching
+    // pointers in layers_ are then null.
+    struct Layer16 {
+        const uint16_t* q_proj = nullptr;
+        const uint16_t* k_proj = nullptr;
+        const uint16_t* v_proj = nullptr;
+        const uint16_t* o_proj = nullptr;
+        const uint16_t* gate_proj = nullptr;
+        const uint16_t* up_proj = nullptr;
+        const uint16_t* down_proj = nullptr;
+    };
+    std::vector<Layer16> layers16_;
+    DType weight_dtype_ = DType::kF32;
+    bool vendor_gemm16_ = false;  // 16-bit GEMM through the vendor GemmEx, else generic
+    const uint16_t* embed16_ = nullptr;
+    const uint16_t* lm_head16_ = nullptr;
+    uint16_t* a16_ = nullptr;  // [max_tokens, widest GEMM input]: activations rounded for GemmEx
     const float* embed_ = nullptr;
     const float* final_norm_ = nullptr;
     const float* lm_head_ = nullptr;
