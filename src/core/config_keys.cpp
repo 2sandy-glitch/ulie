@@ -50,7 +50,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 26> kKeys{{
+constexpr std::array<ConfigKeySpec, 27> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -145,6 +145,21 @@ constexpr std::array<ConfigKeySpec, 26> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return c.force_impl; }},
+    {.name = "gpu-weight-dtype",
+     .env = "ULIE_GPU_WEIGHT_DTYPE",
+     .type = ConfigValueType::kString,
+     .default_value = "auto",
+     .help = "How a GPU stores the model's large weights: auto (bf16 where the GPU has bf16 maths, "
+             "else f16, else f32), f32, bf16 or f16. Activations and the KV cache stay f32",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         if (t != "auto" && t != "f32" && t != "bf16" && t != "f16") {
+             return Status::invalid_argument("must be auto, f32, bf16 or f16; got \"" +
+                                             std::string(t) + "\"");
+         }
+         c.gpu_weight_dtype = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.gpu_weight_dtype; }},
     {.name = "device",
      .env = "ULIE_DEVICE",
      .type = ConfigValueType::kString,

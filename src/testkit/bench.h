@@ -23,6 +23,7 @@ struct BenchOptions {
     int decode_tokens = 128;          // new tokens per request in decode-b1 and serve-8
     std::string simd_request{};       // cpu-simd setting
     std::span<const ops::ForcedImpl> forced_impls{};  // force-impl setting
+    std::string gpu_weight_dtype = "f32";             // gpu-weight-dtype setting (#59)
     Logger* logger = nullptr;
 };
 

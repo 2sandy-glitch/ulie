@@ -25,6 +25,7 @@
 #include "testkit/cpu_checks.h"
 #include "testkit/golden_check.h"
 #include "testkit/roofline.h"
+#include "ulie/dtype.h"
 
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
 #include "testkit/bench_gpu.h"
@@ -263,16 +264,22 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
     EngineMaker make = [&](engine::OutputSink sink) {
         return engine::Engine::create(ec, *host, std::move(sink), options.logger);
     };
+    // Bytes per weight in the decode roofline, and the dtype recorded: FP32 unless the GPU model
+    // stores its weights in 16 bits (#59).
+    double weight_bytes_per_param = 4.0;
+    std::string weights_dtype = "f32";
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
     GpuBenchModel gpu_model;
     if (gpu) {
         auto m = make_gpu_bench_model(*host, device, ec, max_model_len, options.forced_impls,
-                                      options.logger);
+                                      options.gpu_weight_dtype, options.logger);
         if (!m.ok()) {
             out.error = m.status().to_string();
             return out;
         }
         gpu_model = std::move(m).value();
+        weights_dtype = std::string(dtype_name(gpu_model.model->weight_dtype()));
+        weight_bytes_per_param = static_cast<double>(dtype_size(gpu_model.model->weight_dtype()));
         make = [&](engine::OutputSink sink) {
             return engine::Engine::create(ec, config, gpu_model.factory, std::move(sink),
                                           options.logger);
@@ -328,7 +335,8 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
                 },
                 &why);
         const double limit =
-            bandwidth * 1e9 / decode_bytes_per_token(shape, kPromptTokens + (decode / 2.0), 4.0);
+            bandwidth * 1e9 /
+            decode_bytes_per_token(shape, kPromptTokens + (decode / 2.0), weight_bytes_per_param);
         add(scenario("decode-b1", device.id(), reps,
                      {{"decode_tokens_per_s", metric(tps, "tokens/s")},
                       {"time_per_token", metric(itl, "ms")},
@@ -405,7 +413,7 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
 
     out.section = {
         {"model", set->repo + "@" + set->revision},
-        {"dtype", "f32"},
+        {"dtype", weights_dtype},
         {"environment", environment},
         {"device_limits",
          {{"measured_bandwidth_gbps", bandwidth}, {"measured_tflops", tflops}, {"method", method}}},

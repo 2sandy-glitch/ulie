@@ -58,6 +58,7 @@ const std::map<std::string, std::array<std::string, 3>>& sample_values() {
         {"dtype", {"f32", "f16", "bf16"}},
         {"cpu-simd", {"scalar", "avx2", "neon"}},
         {"force-impl", {"gemm:blocked", "rms_norm:scalar", "gemm:blas,add:scalar"}},
+        {"gpu-weight-dtype", {"f32", "bf16", "f16"}},
         {"device", {"cpu", "cuda:0", "hip:1"}},
         {"max-num-seqs", {"1", "2", "3"}},
         {"max-num-batched-tokens", {"100", "200", "300"}},
@@ -326,6 +327,8 @@ TEST(LoadConfig, TypeErrorsNameKeyAndSource) {
          {"max-num-batched-tokens", "integer"}},
         {{.config_file = "", .env = {}, .flags = {{"dtype", "i8"}}}, {"dtype", "auto, f32"}},
         {{.config_file = "", .env = {}, .flags = {{"log-format", "xml"}}}, {"log-format", "xml"}},
+        {{.config_file = "", .env = {}, .flags = {{"gpu-weight-dtype", "int4"}}},
+         {"gpu-weight-dtype", "auto, f32, bf16 or f16", "int4"}},
         {{.config_file = bad_file.path(), .env = {}, .flags = {}},
          {"log-level", "config file", bad_file.path(), "loud"}},
     };
@@ -383,6 +386,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
         "drain-timeout-s = 10\n"
         "kv-cache-mib = 512\n"
         "device = \"cuda:1\"\n"
+        "gpu-weight-dtype = \"f16\"\n"
         "chunked-prefill = \"off\"\n"
         "prefix-caching = \"off\"\n"
         "\n");
@@ -395,6 +399,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_EQ(config.dtype, ulie::DType::kBF16);
     EXPECT_EQ(config.cpu_simd, "scalar");
     EXPECT_EQ(config.force_impl, "gemm:blocked");
+    EXPECT_EQ(config.gpu_weight_dtype, "f16");
     EXPECT_EQ(config.max_num_seqs, 16);
     EXPECT_EQ(config.max_num_batched_tokens, 4096);
     EXPECT_EQ(config.api_key_file, "/run/secrets/ulie.key");

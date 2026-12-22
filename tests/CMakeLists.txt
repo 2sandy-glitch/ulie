@@ -71,11 +71,13 @@ ulie_add_gtest(ulie_models_tests
     unit/models/generation_config_test.cpp
     unit/models/arch_registry_test.cpp
     unit/models/weight_validator_test.cpp
+    unit/models/weight_dtype_test.cpp
   LINK ulie::models nlohmann_json::nlohmann_json
   LABELS unit)
 # Config samples live in tests/data/configs; the safetensors builders come from the loader tests.
 target_include_directories(ulie_models_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
-                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/models")
+                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/models"
+                                                     "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(ulie_models_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 
 # Normalises and validates the real Qwen3-0.6B and the tiny random Qwen3, Qwen2.5 and Llama 3.2
@@ -195,6 +197,7 @@ if(ULIE_BACKEND_CUDA)
   ulie_add_gtest(ulie_backend_gpu_tests
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
+            unit/backend_gpu/gpu_gemm_w16_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
             unit/backend_gpu/gpu_sampler_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
@@ -207,6 +210,7 @@ elseif(ULIE_BACKEND_HIP)
   ulie_add_gtest(ulie_backend_gpu_tests
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
+            unit/backend_gpu/gpu_gemm_w16_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
             unit/backend_gpu/gpu_sampler_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
