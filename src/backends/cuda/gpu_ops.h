@@ -95,12 +95,38 @@ struct PagedAttentionArgs {
 
 // Paged causal grouped-query attention, the GPU form of cpu::paged_attention: token t sees its
 // sequence's keys at positions 0 .. positions[t]. One block per (token, head), online softmax over
-// the keys, so it serves decode (one token per sequence) at any context length; long contexts are
-// not split over blocks yet. A token whose page-table row, position or block ids are invalid gets
+// the keys, so it serves decode (one token per sequence) at any context length; for long contexts
+// see paged_attention_split. A token whose page-table row, position or block ids are invalid gets
 // a zero output and adds 1 to *bad_tokens (device memory; may be null). kInvalidArgument for bad
 // shapes, head_dim over kMaxPagedHeadDim, or null buffers.
 Status paged_attention(ops::Device& device, const PagedAttentionArgs& args, const PagedKvView& kv,
                        unsigned* bad_tokens, ops::Stream& stream);
+
+// ---- Split-KV decode attention (ST7, D48) ------------------------------------------------------
+
+// Workspace and split size of paged_attention_split.
+struct SplitKvWork {
+    float* partial = nullptr;  // device memory, `capacity` floats
+    size_t capacity = 0;       // >= n_tokens * n_heads * splits * (head_dim + 2)
+    size_t max_splits = 0;     // most splits per token
+    size_t chunk = 0;          // keys per split before the cap: a context of at most chunk keys
+                               // is not split
+};
+
+// The number of splits paged_attention_split uses for a step whose longest visible context is
+// `max_visible` keys: 1 when it fits one chunk, else ceil(max_visible / chunk) up to max_splits.
+size_t split_kv_count(const SplitKvWork& work, size_t max_visible);
+
+// paged_attention with each token's keys cut into split_kv_count() ranges of
+// ceil(max_visible / splits) keys: one block per (token, head, range), each writing an
+// unnormalized partial softmax result to work.partial, then one merge block per (token, head)
+// combines them exactly (the same rescaling as the warp merge). One split: paged_attention itself.
+// `max_visible` must be at least every token's positions[t] + 1 (keys past it are not read).
+// Bad tokens as in paged_attention. kInvalidArgument for a missing or too small workspace and the
+// shape checks of paged_attention.
+Status paged_attention_split(ops::Device& device, const PagedAttentionArgs& args,
+                             const PagedKvView& kv, const SplitKvWork& work, size_t max_visible,
+                             unsigned* bad_tokens, ops::Stream& stream);
 
 // ---- Simple paged prefill attention of T24 (kernels/paged_attention.cu) -------------------------
 

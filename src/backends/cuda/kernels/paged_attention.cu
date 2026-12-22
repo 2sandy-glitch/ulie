@@ -6,6 +6,7 @@
 // against the CPU oracle with shuffled page tables by
 // tests/unit/backend_gpu/gpu_paged_attention_test.cpp. Warp-level work goes through gpu_compat.h.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -90,7 +91,14 @@ __device__ bool token_ok(const PagedAttentionArgs& a, const PagedKvView& kv, siz
 // kPerLane floats each); the warps' partial results are then merged through shared memory:
 //   M = max_w m_w,  out = sum_w acc_w * exp(m_w - M) / sum_w l_w * exp(m_w - M).
 // A bad token (token_ok false) gets a zero output and adds 1 to *bad_tokens once.
-__global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, unsigned* bad_tokens) {
+//
+// Split-KV (ST7, D48): with `partial` set, block (x, y) handles only keys [y * split_len,
+// (y + 1) * split_len) of its token and writes the unnormalized partial result instead of the
+// output: [m, l, acc[0 .. head_dim)] at partial + ((t * n_heads + h) * gridDim.y + y) * (d + 2),
+// with m the block's running max, l = sum exp(s - m) and acc = sum exp(s - m) v. A split with no
+// keys writes m = -inf, l = 0. paged_attention_merge_kernel combines the splits.
+__global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, unsigned* bad_tokens,
+                                       size_t split_len, float* partial) {
     __shared__ float q_s[kMaxPagedHeadDim];
     __shared__ float acc_s[kMaxWarps][kMaxPagedHeadDim];
     __shared__ float m_s[kMaxWarps];
@@ -105,9 +113,13 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     const int warps = static_cast<int>(blockDim.x / ULIE_WARP);
     float* out = a.out + (t * a.n_heads + h) * d;
 
+    const size_t split = blockIdx.y;
+    float* part = partial == nullptr
+                      ? nullptr
+                      : partial + ((t * a.n_heads + h) * gridDim.y + split) * (a.head_dim + 2);
     if (threadIdx.x == 0) {
         ok_s = token_ok(a, kv, t) ? 1 : 0;
-        if (ok_s == 0 && h == 0 && bad_tokens != nullptr) {
+        if (ok_s == 0 && h == 0 && split == 0 && bad_tokens != nullptr) {
             atomicAdd(bad_tokens, 1U);
         }
     }
@@ -117,6 +129,12 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     }
     __syncthreads();
     if (ok_s == 0) {
+        if (part != nullptr) {  // an empty partial: the merge gives a zero output
+            for (size_t i = threadIdx.x; i < d + 2; i += blockDim.x) {
+                part[i] = i == 0 ? -INFINITY : 0.0F;
+            }
+            return;
+        }
         for (size_t i = threadIdx.x; i < d; i += blockDim.x) {
             out[i] = 0.0F;
         }
@@ -126,7 +144,10 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     const size_t row = kv.kv_heads * d;
     const size_t kv_off = (h / (a.n_heads / a.n_kv_heads)) * d;
     const int32_t* blocks = a.indices + a.indptr[a.token_seq[t]];
-    const size_t visible = static_cast<size_t>(a.positions[t]) + 1;
+    const size_t all_keys = static_cast<size_t>(a.positions[t]) + 1;
+    const size_t first_key = part == nullptr ? 0 : split * split_len;
+    const size_t split_end = first_key + split_len;
+    const size_t visible = (part == nullptr || all_keys < split_end) ? all_keys : split_end;
 
     float m = -INFINITY;
     float l = 0.0F;
@@ -135,7 +156,8 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     for (int c = 0; c < kPerLane; ++c) {
         acc[c] = 0.0F;
     }
-    for (size_t j = static_cast<size_t>(warp); j < visible; j += static_cast<size_t>(warps)) {
+    for (size_t j = first_key + static_cast<size_t>(warp); j < visible;
+         j += static_cast<size_t>(warps)) {
         const auto b = static_cast<size_t>(blocks[j / kv.block_size]);
         const size_t base = (b * kv.block_size + j % kv.block_size) * row + kv_off;
         const float* kr = kv.k + base;
@@ -178,7 +200,15 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     }
     float total = 0.0F;
     for (int w = 0; w < warps; ++w) {
-        total += l_s[w] * expf(m_s[w] - big);  // a warp with no keys has l = 0 and m = -inf
+        if (l_s[w] > 0.0F) {  // a warp with no keys has l = 0 and m = -inf
+            total += l_s[w] * expf(m_s[w] - big);
+        }
+    }
+    if (part != nullptr && total == 0.0F) {  // this split has no keys for this token
+        for (size_t i = threadIdx.x; i < d + 2; i += blockDim.x) {
+            part[i] = i == 0 ? -INFINITY : 0.0F;
+        }
+        return;
     }
     const float inv_total = 1.0F / total;
     for (size_t i = threadIdx.x; i < d; i += blockDim.x) {
@@ -188,8 +218,49 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
                 sum += acc_s[w][i] * expf(m_s[w] - big);
             }
         }
+        if (part != nullptr) {
+            part[2 + i] = sum;
+        } else {
+            out[i] = sum * inv_total;
+        }
+    }
+    if (part != nullptr && threadIdx.x == 0) {
+        part[0] = big;
+        part[1] = total;
+    }
+}
+
+// One block per (token, head): merges the splits' partial results exactly, as the warps are
+// merged above: M = max_s m_s, out = sum_s acc_s exp(m_s - M) / sum_s l_s exp(m_s - M). All splits
+// empty (a bad token): a zero output.
+__global__ void paged_attention_merge_kernel(size_t n_heads, size_t head_dim, size_t splits,
+                                             const float* partial, float* out_all) {
+    const size_t th = blockIdx.x;  // t * n_heads + h
+    const float* part = partial + th * splits * (head_dim + 2);
+    float* out = out_all + th * head_dim;
+    float big = -INFINITY;
+    for (size_t s = 0; s < splits; ++s) {
+        big = fmaxf(big, part[s * (head_dim + 2)]);
+    }
+    float total = 0.0F;
+    for (size_t s = 0; s < splits; ++s) {
+        const float l = part[s * (head_dim + 2) + 1];
+        if (l > 0.0F) {
+            total += l * expf(part[s * (head_dim + 2)] - big);
+        }
+    }
+    const float inv_total = total > 0.0F ? 1.0F / total : 0.0F;
+    for (size_t i = threadIdx.x; i < head_dim; i += blockDim.x) {
+        float sum = 0.0F;
+        for (size_t s = 0; s < splits; ++s) {
+            const float* ps = part + s * (head_dim + 2);
+            if (ps[1] > 0.0F) {
+                sum += ps[2 + i] * expf(ps[0] - big);
+            }
+        }
         out[i] = sum * inv_total;
     }
+    static_cast<void>(n_heads);
 }
 
 constexpr int kPrefillBlock = 512;  // 16 warps of 32 or 8 of 64: at least kPrefillTile warps
@@ -349,8 +420,61 @@ Status paged_attention(ops::Device& device, const PagedAttentionArgs& a, const P
     }
     ULIE_RETURN_IF_ERROR(begin(device, "paged_attention"));
     paged_attention_kernel<<<static_cast<unsigned>(blocks), kBlock, 0, native(stream)>>>(
-        a, kv, bad_tokens);
+        a, kv, bad_tokens, 0, nullptr);
     return to_status(cudaGetLastError(), device.id() + ": paged_attention launch");
+}
+
+size_t split_kv_count(const SplitKvWork& work, size_t max_visible) {
+    if (work.chunk == 0 || work.max_splits <= 1 || max_visible <= work.chunk) {
+        return 1;
+    }
+    return std::min(work.max_splits, (max_visible + work.chunk - 1) / work.chunk);
+}
+
+Status paged_attention_split(ops::Device& device, const PagedAttentionArgs& a,
+                             const PagedKvView& kv, const SplitKvWork& work, size_t max_visible,
+                             unsigned* bad_tokens, ops::Stream& stream) {
+    const size_t splits = split_kv_count(work, max_visible);
+    if (splits == 1) {
+        return paged_attention(device, a, kv, bad_tokens, stream);
+    }
+    if (work.partial == nullptr) {
+        return Status::invalid_argument(device.id() + ": paged_attention_split: no workspace");
+    }
+    if (a.n_tokens * a.n_heads * splits * (a.head_dim + 2) > work.capacity) {
+        return Status::invalid_argument(device.id() +
+                                        ": paged_attention_split: workspace too small");
+    }
+    if (splits > 65535U) {
+        return Status::invalid_argument(device.id() + ": paged_attention_split: too many splits");
+    }
+    // The same checks as paged_attention, then the split grid and the merge.
+    if (a.n_tokens == 0) {
+        return {};
+    }
+    if (a.n_heads == 0 || a.n_kv_heads == 0 || a.head_dim == 0 || a.n_heads % a.n_kv_heads != 0 ||
+        a.head_dim > kMaxPagedHeadDim || kv.kv_heads != a.n_kv_heads || kv.head_dim != a.head_dim ||
+        kv.block_size == 0) {
+        return Status::invalid_argument(device.id() + ": paged_attention_split: bad shape");
+    }
+    if (a.q == nullptr || a.out == nullptr || a.positions == nullptr || a.token_seq == nullptr ||
+        a.indptr == nullptr || a.indices == nullptr || kv.k == nullptr || kv.v == nullptr) {
+        return Status::invalid_argument(device.id() + ": paged_attention_split: null buffer");
+    }
+    const size_t blocks = a.n_tokens * a.n_heads;
+    if (blocks > 0x7FFFFFFFU) {
+        return Status::invalid_argument(device.id() + ": paged_attention_split: too many heads");
+    }
+    const size_t split_len = (max_visible + splits - 1) / splits;
+    ULIE_RETURN_IF_ERROR(begin(device, "paged_attention_split"));
+    const dim3 grid(static_cast<unsigned>(blocks), static_cast<unsigned>(splits));
+    paged_attention_kernel<<<grid, kBlock, 0, native(stream)>>>(a, kv, bad_tokens, split_len,
+                                                                work.partial);
+    ULIE_RETURN_IF_ERROR(
+        to_status(cudaGetLastError(), device.id() + ": paged_attention_split launch"));
+    paged_attention_merge_kernel<<<static_cast<unsigned>(blocks), kBlock, 0, native(stream)>>>(
+        a.n_heads, a.head_dim, splits, work.partial, a.out);
+    return to_status(cudaGetLastError(), device.id() + ": paged_attention_split merge launch");
 }
 
 Status paged_prefill_attention(ops::Device& device, const PagedAttentionArgs& a,
