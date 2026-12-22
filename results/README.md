@@ -1,6 +1,6 @@
 # results/
 
-**Owner:** Santhosh · **Last updated:** 2026-12-21
+**Owner:** Santhosh · **Last updated:** 2026-12-22
 
 Every measured result kept in the repo. Machine labels only, never host names.
 
@@ -10,5 +10,6 @@ Every measured result kept in the repo. Machine labels only, never host names.
 | [models/2026-12-11-pc-1-qwen2.5-3b/](models/2026-12-11-pc-1-qwen2.5-3b/README.md) | `ulie bench` on Qwen2.5-3B (largest FP32 model on 16 GB): decode 22.9 tok/s, 91.3% of roofline | 2026-12-11 |
 | [comparisons/2026-12-14-pc-1-vllm/](comparisons/2026-12-14-pc-1-vllm/README.md) | Superseded by 2026-12-21 (one fixed prompt, 3 runs). ULIE 0.1.0 vs vLLM 0.35 (FP32 and BF16), Qwen2.5-3B, RTX A4000, 1 and 8 users | 2026-12-14 |
 | [comparisons/2026-12-21-pc-1-vllm-v2/](comparisons/2026-12-21-pc-1-vllm-v2/README.md) | ULIE `a3e8c0b` vs vLLM 0.35 (FP32 and BF16), Qwen2.5-3B, RTX A4000: own prompt per request, ~103/~979/~3,421 tokens x 1 and 8 users, prefix cache off and on, 6 repeats with 95% intervals | 2026-12-21 |
+| [models/2026-12-22-pc-1-split-kv/](models/2026-12-22-pc-1-split-kv/README.md) | ST7 (#65): split-KV decode attention on vs off, Qwen3-0.6B FP32, one user, ~77/~947/~3,410-token prompts. Decode at ~3,410 tokens 14.6-16.5 -> 33.0-34.5 tok/s | 2026-12-22 |
 
 Add a row for every new results folder.

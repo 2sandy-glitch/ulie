@@ -67,6 +67,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T38 | Sliding window in GPU kernels | v0.2 | B | 12 | not started | |
 | T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | not started | |
 | ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | not started | Was stretch |
+| ST7 | Split-KV decode attention | v0.2 | A | - | in progress | #65; branch `feat/ST7-split-kv`: built and measured; Qwen3-0.6B decode at ~3,410 tokens 2.2x ([results](../../results/models/2026-12-22-pc-1-split-kv/README.md)); goldens equal HF with split forced on and off |
 | ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
 | ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | not started | Was stretch |
 | ST4 | logprobs | v0.2 | A | 14 | not started | Was stretch |
