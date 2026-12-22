@@ -113,7 +113,7 @@ Status gemm_w16_vendor(ops::Device& device, const GemmW16Args& g, ops::Stream& s
     if (g.a16 == nullptr) {
         return Status::invalid_argument(device.id() + ": gemm_w16_vendor needs the a16 scratch");
     }
-    ULIE_RETURN_IF_ERROR(to_status(cudaSetDevice(ordinal), device.id() + ": cudaSetDevice"));
+    ULIE_RETURN_IF_ERROR(to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice"));
     const bool bf16 = g.w_dtype == DType::kBF16;
     if (g.k > 0) {
         constexpr unsigned kThreads = 256;
@@ -156,7 +156,7 @@ Status gemm_w16_generic(ops::Device& device, const GemmW16Args& g, ops::Stream& 
     if (g.m == 0 || g.n == 0) {
         return {};
     }
-    ULIE_RETURN_IF_ERROR(to_status(cudaSetDevice(ordinal), device.id() + ": cudaSetDevice"));
+    ULIE_RETURN_IF_ERROR(to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice"));
     const dim3 block(kTile, kTile);
     const dim3 grid(static_cast<unsigned>((g.n + kTile - 1) / kTile),
                     static_cast<unsigned>((g.m + kTile - 1) / kTile));

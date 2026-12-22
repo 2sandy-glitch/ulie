@@ -128,7 +128,7 @@ Status sample(ops::Device& device, const float* logits, size_t n_rows, size_t vo
     if (ordinal < 0) {
         return Status::invalid_argument(device.id() + ": sample needs a GPU device");
     }
-    ULIE_RETURN_IF_ERROR(to_status(cudaSetDevice(ordinal), device.id() + ": cudaSetDevice"));
+    ULIE_RETURN_IF_ERROR(to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice"));
     sample_kernel<<<static_cast<unsigned>(n_rows), kBlock, 0,
                     static_cast<cudaStream_t>(stream.native_handle())>>>(
         logits, vocab, rows, bias_ids, bias_values, allowed, work, out);

@@ -36,7 +36,7 @@ Status begin(const ops::Device& device, const char* op) {
     if (ordinal < 0) {
         return Status::invalid_argument(device.id() + ": " + op + " needs a GPU device");
     }
-    return to_status(cudaSetDevice(ordinal), device.id() + ": cudaSetDevice");
+    return to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice");
 }
 
 // One block per token: copies row t of k and v into slot slots[t]. A slot outside the layer is
