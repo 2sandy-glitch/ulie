@@ -12,6 +12,7 @@
 #include "ops/gemm_args.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
+#include "ulie/dtype.h"
 #include "ulie/status.h"
 
 namespace ulie::gpu {
@@ -23,6 +24,43 @@ Status gemm_vendor(ops::Device& device, const ops::GemmArgs& g, ops::Stream& str
 
 // The same with ULIE's own tiled FP32 kernel: always available, correct, not tuned.
 Status gemm_generic(ops::Device& device, const ops::GemmArgs& g, ops::Stream& stream);
+
+// ---- 16-bit weights (#59, ST8): blas/gpu_gemm_w16.cu, kernels/weights16.cu ----------------------
+
+// C[m, n] = A[m, k] * W[n, k]^T + beta * C, row-major: the projection of a linear layer with FP32
+// activations A and FP32 output C, and weights W stored as 16-bit bit patterns (w_dtype kBF16 or
+// kF16). Products are summed in FP32.
+struct GemmW16Args {
+    size_t m = 0;
+    size_t n = 0;
+    size_t k = 0;
+    const float* a = nullptr;
+    size_t lda = 0;  // >= k
+    const uint16_t* w = nullptr;
+    size_t ldw = 0;  // >= k
+    DType w_dtype = DType::kBF16;
+    float beta = 0.0F;  // 0: C is only written; 1: C holds the bias already
+    float* c = nullptr;
+    size_t ldc = 0;  // >= n
+    // Vendor path only: scratch of at least m * k uint16_t. A is rounded to w_dtype into it,
+    // because the vendor 16-bit GEMM (cublasGemmEx / hipblasGemmEx) takes both inputs in 16 bits.
+    uint16_t* a16 = nullptr;
+};
+
+// Through the vendor GemmEx (tensor cores where the device has them). kUnsupported when no BLAS
+// was loaded or it has no GemmEx; kInvalidArgument for bad sizes, a null scratch or a w_dtype
+// that is not 16-bit.
+Status gemm_w16_vendor(ops::Device& device, const GemmW16Args& g, ops::Stream& stream);
+
+// ULIE's own tiled kernel: reads W in 16 bits and A in FP32 (A is not rounded), sums in FP32.
+// Always available; a16 is not used.
+Status gemm_w16_generic(ops::Device& device, const GemmW16Args& g, ops::Stream& stream);
+
+// out[t, :] = widen(table[ids[t], :]) for a 16-bit table (w_dtype kBF16 or kF16); otherwise as
+// embedding() below.
+Status embedding_w16(ops::Device& device, const uint16_t* table, DType w_dtype, size_t vocab,
+                     size_t dim, const int32_t* ids, size_t n_ids, float* out, unsigned* bad_ids,
+                     ops::Stream& stream);
 
 // ---- Kernels of T22 (kernels/basic_ops.cu), FP32, each the GPU form of its CPU twin -------------
 
@@ -153,7 +191,8 @@ Status sample(ops::Device& device, const float* logits, size_t n_rows, size_t vo
               const uint8_t* allowed, float* work, int32_t* out, ops::Stream& stream);
 
 // Adds this backend's entries to `registry`: gemm "cublas" / "hipblas" at rank 1 when the vendor
-// BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope.
+// BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope, all
+// FP32; plus bf16 and f16 entries for gemm (vendor when it has GemmEx, and generic) and embedding.
 void register_gpu_ops(ops::OpsRegistry& registry);
 
 // The ops the GPU forward (models/gpu) selects from the registry. Attention and its softmax run in
