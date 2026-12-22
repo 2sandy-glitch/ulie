@@ -43,6 +43,10 @@ struct GpuKernelOptions {
     // kBF16 or kF16 (models/weight_dtype.h resolves "auto"). Norms, biases, activations and the KV
     // cache stay FP32; 16-bit GEMMs sum in FP32.
     DType weight_dtype = DType::kF32;
+    // Split-KV decode attention (ST7, D48): a decode step whose longest context is over this many
+    // keys splits each context into ranges of about this size, merged exactly. 0: never split
+    // (every decode step runs the one-block-per-head kernel).
+    std::size_t split_kv_chunk = 256;
 };
 
 // NOLINTEND(readability-redundant-member-init)
@@ -99,6 +103,9 @@ public:
     // True when decode-only steps run the decode attention kernel; false when every step runs
     // the tiled prefill kernel.
     [[nodiscard]] bool decode_kernel() const noexcept { return decode_kernel_; }
+
+    // The split-KV chunk in keys; 0 when split-KV is off.
+    [[nodiscard]] std::size_t split_kv_chunk() const noexcept { return split_.chunk; }
 
     [[nodiscard]] std::size_t weight_bytes() const noexcept { return weight_bytes_; }
 
@@ -194,6 +201,8 @@ private:
     std::size_t weight_bytes_ = 0;
 
     std::vector<ulie::gpu::PagedKvView> kv_;  // one per layer
+    ulie::gpu::SplitKvWork split_;              // split-KV workspace; chunk 0: off
+    std::size_t max_visible_ = 0;               // this step's longest context, in keys
     std::size_t kv_bytes_ = 0;
 
     // Workspace for limits_.max_tokens tokens.

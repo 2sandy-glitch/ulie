@@ -430,6 +430,7 @@ struct Fallback {
     const char* name;        // test name part
     const char* force_impl;  // the force-impl value (ULIE_FORCE_IMPL)
     bool decode_kernel;      // false: decode steps run the tiled prefill attention kernel
+    std::size_t split_kv_chunk = 256;  // ST7: keys per split-KV range; 0: split-KV off
 };
 
 constexpr Fallback kFallbacks[] = {
@@ -441,6 +442,10 @@ constexpr Fallback kFallbacks[] = {
     {.name = "all_generic", .force_impl = "gemm:generic", .decode_kernel = false},
     // A forced GEMM this build does not have: the best GEMM runs, with a warning.
     {.name = "unknown_gemm", .force_impl = "gemm:no_such_kernel", .decode_kernel = true},
+    // ST7: split-KV with 4-key ranges, so every golden decode step is split and merged.
+    {.name = "split_kv_tiny_chunk", .force_impl = "", .decode_kernel = true, .split_kv_chunk = 4},
+    // ST7: split-KV off: every decode step runs the one-block-per-head kernel.
+    {.name = "split_kv_off", .force_impl = "", .decode_kernel = true, .split_kv_chunk = 0},
 };
 
 using FallbackParam = std::tuple<std::string, Fallback>;
@@ -453,7 +458,9 @@ protected:
         ASSERT_TRUE(forced.ok()) << forced.status().to_string();
         forced_ = std::move(forced).value();
         load(std::get<0>(GetParam()),
-             GpuKernelOptions{.forced_impls = forced_, .decode_kernel = f.decode_kernel});
+             GpuKernelOptions{.forced_impls = forced_,
+                              .decode_kernel = f.decode_kernel,
+                              .split_kv_chunk = f.split_kv_chunk});
     }
 
     // The fallback chosen at load is the one asked for, and the log says so.
@@ -475,6 +482,11 @@ protected:
         ASSERT_EQ(attention.size(), 1U) << "one attention selection line";
         EXPECT_EQ(attention[0].value("decode", ""), f.decode_kernel ? "decode" : "tiled")
             << attention[0].dump();
+        const std::size_t want_chunk = f.decode_kernel ? f.split_kv_chunk : 0;
+        EXPECT_EQ(attention[0].value("split_kv_chunk", int64_t{-1}),
+                  static_cast<int64_t>(want_chunk))
+            << attention[0].dump();
+        EXPECT_EQ(model_->split_kv_chunk(), want_chunk);
     }
 
     std::vector<ulie::ops::ForcedImpl> forced_;

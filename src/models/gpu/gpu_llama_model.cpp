@@ -166,6 +166,23 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
         }
     }
     m->decode_kernel_ = kernels.decode_kernel;
+    if (kernels.split_kv_chunk > 0 && m->decode_kernel_) {
+        // Split-KV workspace for a decode step of max_seqs tokens, as many ranges as the longest
+        // context needs (capped: past the cap the ranges grow instead).
+        constexpr std::size_t kMaxSplits = 64;
+        const std::size_t max_context = limits.max_blocks_per_seq * limits.block_size;
+        const std::size_t splits =
+            std::min(kMaxSplits, (max_context + kernels.split_kv_chunk - 1) / kernels.split_kv_chunk);
+        if (splits > 1) {
+            const cpu::LayerShape& s = m->shape_;
+            const std::size_t floats = limits.max_seqs * s.heads * splits * (s.head_dim + 2);
+            ULIE_ASSIGN_OR_RETURN(float* work, m->alloc_floats(floats));
+            m->split_ = {.partial = work,
+                         .capacity = floats,
+                         .max_splits = splits,
+                         .chunk = kernels.split_kv_chunk};
+        }
+    }
     ULIE_RETURN_IF_ERROR(m->stream_->synchronize());
     if (logger != nullptr) {
         const std::chrono::duration<double, std::milli> ms =
@@ -181,6 +198,8 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
         logger->info("models", "attention selected",
                      {{"device", device.id()},
                       {"decode", m->decode_kernel_ ? "decode" : "tiled"},
+                      {"split_kv_chunk", static_cast<int64_t>(m->split_.chunk)},
+                      {"split_kv_max_splits", static_cast<int64_t>(m->split_.max_splits)},
                       {"prefill", "tiled"},
                       {"wanted", m->decode_kernel_ ? "auto" : "tiled"}});
     }
@@ -415,6 +434,7 @@ Status GpuLlamaModel::stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_
     auto* slots = host_input<int64_t>(layout_.slots);
     auto* tiles = host_input<ulie::gpu::PrefillTile>(layout_.tiles);
     n_tiles = 0;
+    max_visible_ = 0;
     for (std::size_t t = 0; t < n; ++t) {
         if (batch.token_ids[t] < 0 || batch.token_ids[t] >= vocab) {
             return Status::out_of_range("gpu forward_paged: token id " +
@@ -427,6 +447,10 @@ Status GpuLlamaModel::stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_
                                         " names a bad page-table row");
         }
         const auto s = static_cast<std::size_t>(row);
+        if (batch.positions[t] >= 0) {
+            max_visible_ =
+                std::max(max_visible_, static_cast<std::size_t>(batch.positions[t]) + 1);
+        }
         const int32_t begin = batch.indptr[s];
         const int32_t end = batch.indptr[s + 1];
         if (begin < 0 || end < begin) {
@@ -551,7 +575,14 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_
         .indptr = device_input<const int32_t>(layout_.indptr),
         .indices = device_input<const int32_t>(layout_.indices)};
     if (decode_kernel_ && n_tiles == n) {
-        ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention(d, args, kv_[layer], counters + 2, st));
+        // Split-KV when a context is longer than one chunk and the workspace holds the step.
+        if (split_.chunk > 0 && n <= limits_.max_seqs) {
+            ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention_split(d, args, kv_[layer], split_,
+                                                                  max_visible_, counters + 2, st));
+        } else {
+            ULIE_RETURN_IF_ERROR(
+                ulie::gpu::paged_attention(d, args, kv_[layer], counters + 2, st));
+        }
     } else {
         ULIE_RETURN_IF_ERROR(ulie::gpu::paged_prefill_attention(
             d, args, kv_[layer], device_input<const ulie::gpu::PrefillTile>(layout_.tiles), n_tiles,

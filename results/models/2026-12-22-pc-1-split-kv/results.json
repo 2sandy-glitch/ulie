@@ -1,0 +1,353 @@
+{
+ "date": "2026-12-22",
+ "machine": "pc-1",
+ "gpu": "NVIDIA RTX A4000 16 GB (sm_86), Ubuntu 24.04 on WSL2",
+ "model": "Qwen/Qwen3-0.6B, FP32",
+ "task": "ST7 (#65, D48)",
+ "branch": "feat/ST7-split-kv",
+ "server": "ulie serve --model <Qwen3-0.6B> --kv-cache-mib 1200 --max-model-len 4096 --prefix-caching off --split-kv-chunk <256|0> --port 8190",
+ "client": "python3 tools/serve-bench/serve_matrix.py --url <server> --name <run> --sizes 40,1000,3700 --users 1 --repeats 5 --tag <run>",
+ "order": [
+  "r1-split-on",
+  "r1-split-off",
+  "r2-split-off",
+  "r2-split-on"
+ ],
+ "split_kv_logged": {
+  "on": {
+   "split_kv_chunk": 256,
+   "split_kv_max_splits": 17
+  },
+  "off": {
+   "split_kv_chunk": 0
+  }
+ },
+ "runs": {
+  "r1-split-off": [
+   {
+    "prompt_target": 40,
+    "prompt_tokens": 77,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 43.91,
+     "ci95_median": [
+      39.21,
+      47.45
+     ],
+     "p99": 47.34
+    },
+    "ttft_ms": {
+     "median": 26.24,
+     "ci95_median": [
+      22.44,
+      33.74
+     ],
+     "p99": 33.72
+    },
+    "gpu_util_pct_median": 59.0,
+    "gpu_temp_c_median": 91.7,
+    "gpu_sm_mhz_median": 1695.0
+   },
+   {
+    "prompt_target": 1000,
+    "prompt_tokens": 947,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 25.4,
+     "ci95_median": [
+      24.65,
+      28.73
+     ],
+     "p99": 28.71
+    },
+    "ttft_ms": {
+     "median": 454.31,
+     "ci95_median": [
+      402.67,
+      568.4
+     ],
+     "p99": 567.54
+    },
+    "gpu_util_pct_median": 65.0,
+    "gpu_temp_c_median": 94.6,
+    "gpu_sm_mhz_median": 1695.0
+   },
+   {
+    "prompt_target": 3700,
+    "prompt_tokens": 3410,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 14.64,
+     "ci95_median": [
+      13.98,
+      14.78
+     ],
+     "p99": 14.78
+    },
+    "ttft_ms": {
+     "median": 5153.23,
+     "ci95_median": [
+      4932.69,
+      5537.81
+     ],
+     "p99": 5525.8
+    },
+    "gpu_util_pct_median": 91.0,
+    "gpu_temp_c_median": 94.7,
+    "gpu_sm_mhz_median": 1725.0
+   }
+  ],
+  "r1-split-on": [
+   {
+    "prompt_target": 40,
+    "prompt_tokens": 77,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 50.8,
+     "ci95_median": [
+      49.81,
+      54.7
+     ],
+     "p99": 54.62
+    },
+    "ttft_ms": {
+     "median": 32.31,
+     "ci95_median": [
+      20.9,
+      43.91
+     ],
+     "p99": 43.47
+    },
+    "gpu_util_pct_median": 70.0,
+    "gpu_temp_c_median": 82.4,
+    "gpu_sm_mhz_median": 1875.0
+   },
+   {
+    "prompt_target": 1000,
+    "prompt_tokens": 947,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 37.03,
+     "ci95_median": [
+      35.36,
+      42.25
+     ],
+     "p99": 42.13
+    },
+    "ttft_ms": {
+     "median": 411.0,
+     "ci95_median": [
+      386.66,
+      480.37
+     ],
+     "p99": 477.88
+    },
+    "gpu_util_pct_median": 51.0,
+    "gpu_temp_c_median": 91.8,
+    "gpu_sm_mhz_median": 1665.0
+   },
+   {
+    "prompt_target": 3700,
+    "prompt_tokens": 3410,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 33.04,
+     "ci95_median": [
+      32.09,
+      37.15
+     ],
+     "p99": 37.0
+    },
+    "ttft_ms": {
+     "median": 4477.19,
+     "ci95_median": [
+      4346.28,
+      4691.83
+     ],
+     "p99": 4688.99
+    },
+    "gpu_util_pct_median": 55.0,
+    "gpu_temp_c_median": 93.3,
+    "gpu_sm_mhz_median": 1320.0
+   }
+  ],
+  "r2-split-off": [
+   {
+    "prompt_target": 40,
+    "prompt_tokens": 77,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 40.31,
+     "ci95_median": [
+      30.53,
+      44.3
+     ],
+     "p99": 44.29
+    },
+    "ttft_ms": {
+     "median": 24.45,
+     "ci95_median": [
+      23.34,
+      81.75
+     ],
+     "p99": 79.49
+    },
+    "gpu_util_pct_median": 54.0,
+    "gpu_temp_c_median": 90.4,
+    "gpu_sm_mhz_median": 1792.5
+   },
+   {
+    "prompt_target": 1000,
+    "prompt_tokens": 947,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 23.37,
+     "ci95_median": [
+      22.09,
+      23.56
+     ],
+     "p99": 23.55
+    },
+    "ttft_ms": {
+     "median": 404.82,
+     "ci95_median": [
+      390.45,
+      486.91
+     ],
+     "p99": 483.98
+    },
+    "gpu_util_pct_median": 54.0,
+    "gpu_temp_c_median": 91.4,
+    "gpu_sm_mhz_median": 1740.0
+   },
+   {
+    "prompt_target": 3700,
+    "prompt_tokens": 3410,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 16.46,
+     "ci95_median": [
+      16.34,
+      16.56
+     ],
+     "p99": 16.56
+    },
+    "ttft_ms": {
+     "median": 4832.59,
+     "ci95_median": [
+      4039.35,
+      4907.58
+     ],
+     "p99": 4907.53
+    },
+    "gpu_util_pct_median": 94.0,
+    "gpu_temp_c_median": 94.7,
+    "gpu_sm_mhz_median": 1725.0
+   }
+  ],
+  "r2-split-on": [
+   {
+    "prompt_target": 40,
+    "prompt_tokens": 77,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 40.03,
+     "ci95_median": [
+      39.34,
+      45.87
+     ],
+     "p99": 45.69
+    },
+    "ttft_ms": {
+     "median": 25.22,
+     "ci95_median": [
+      22.17,
+      33.35
+     ],
+     "p99": 33.12
+    },
+    "gpu_util_pct_median": 49.0,
+    "gpu_temp_c_median": 90.35,
+    "gpu_sm_mhz_median": 1807.5
+   },
+   {
+    "prompt_target": 1000,
+    "prompt_tokens": 947,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 40.81,
+     "ci95_median": [
+      33.35,
+      41.76
+     ],
+     "p99": 41.75
+    },
+    "ttft_ms": {
+     "median": 406.74,
+     "ci95_median": [
+      386.14,
+      442.33
+     ],
+     "p99": 441.28
+    },
+    "gpu_util_pct_median": 47.0,
+    "gpu_temp_c_median": 91.7,
+    "gpu_sm_mhz_median": 1560.0
+   },
+   {
+    "prompt_target": 3700,
+    "prompt_tokens": 3410,
+    "users": 1,
+    "requests": 5,
+    "failed": 0,
+    "decode_tok_s": {
+     "median": 34.48,
+     "ci95_median": [
+      26.54,
+      38.31
+     ],
+     "p99": 38.17
+    },
+    "ttft_ms": {
+     "median": 4139.68,
+     "ci95_median": [
+      4062.24,
+      4396.4
+     ],
+     "p99": 4387.0
+    },
+    "gpu_util_pct_median": 56.0,
+    "gpu_temp_c_median": 92.8,
+    "gpu_sm_mhz_median": 1485.0
+   }
+  ]
+ },
+ "conditions_before_each_run": {
+  "r1-split-on": "66.80, 42 %, 11175 MiB, 555 MHz",
+  "r1-split-off": "86.70, 6 %, 10833 MiB, 1560 MHz",
+  "r2-split-off": "87.40, 14 %, 10961 MiB, 1560 MHz",
+  "r2-split-on": "85.60, 11 %, 10669 MiB, 210 MHz"
+ }
+}

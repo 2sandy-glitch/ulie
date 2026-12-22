@@ -330,8 +330,10 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
             }
             auto gpu_model = models::gpu::GpuLlamaModel::create(
                 *backend.model, *backend.device, limits, &log,
-                models::gpu::GpuKernelOptions{.forced_impls = *forced,
-                                              .weight_dtype = *weight_dtype});
+                models::gpu::GpuKernelOptions{
+                    .forced_impls = *forced,
+                    .weight_dtype = *weight_dtype,
+                    .split_kv_chunk = static_cast<std::size_t>(config.split_kv_chunk)});
             if (!gpu_model.ok()) {
                 return fail(err, kExitModelLoad, gpu_model.status().to_string());
             }

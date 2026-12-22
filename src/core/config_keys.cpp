@@ -50,7 +50,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 27> kKeys{{
+constexpr std::array<ConfigKeySpec, 28> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -207,6 +207,19 @@ constexpr std::array<ConfigKeySpec, 27> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.max_num_batched_tokens); }},
+    {.name = "split-kv-chunk",
+     .env = "ULIE_SPLIT_KV_CHUNK",
+     .type = ConfigValueType::kInt,
+     .default_value = "256",
+     .help = "GPU decode attention: split contexts longer than this many keys into ranges that run "
+             "in parallel and merge exactly; 0 turns split-KV off",
+     .min_value = 0,
+     .max_value = 1 << 20,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.split_kv_chunk = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.split_kv_chunk); }},
     {.name = "kv-cache-mib",
      .env = "ULIE_KV_CACHE_MIB",
      .type = ConfigValueType::kInt,
