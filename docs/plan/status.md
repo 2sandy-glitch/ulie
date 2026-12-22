@@ -1,6 +1,6 @@
 # Status
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-11 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-21 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 Where each module stands. Updated at the end of every development day (2026-11-30 to 2026-12-17), then daily during buffer and testing. Tasks: [tasks.md](tasks.md). Dates and tracks: [timeline.md](timeline.md). Scope and gates: [scope.md](scope.md).
 
@@ -12,7 +12,7 @@ Where each module stands. Updated at the end of every development day (2026-11-3
 |---|---|---|---|---|---|
 | Build and CI | [developer-guide/building.md](../developer-guide/building.md) | T01, T02, T05, T26, ST5 | in progress (branches feat/T01-cmake-ci, feat/T02-deps-format, feat/T05-guards) | 2026-12-01 | T01: presets, Makefile, developer image, on-demand CI (D36); awaiting review and merge. T02 in progress (branch feat/T02-deps-format, stacked on T01): pinned GoogleTest, CLI11, nlohmann/json, cpp-httplib; local checks pass, CI not yet run. T05 in progress (branch feat/T05-guards, stacked on T04): vendor-isolation and golden-lock scripts, CI `guards` job, `golden-approved` label, pre-commit hook (`make hooks`), `ctest -L guards`, sanitizers halt on first report; local checks pass on the laptop (GCC WERROR, ASan, TSan); CI not yet run; not committed T26 (`feat/T26-gpu-targets`): the CI GPU jobs build all default targets (sm_75 to sm_120 plus PTX; gfx90a, gfx942, gfx1030, gfx1100, gfx1151) and run `scripts/gpu_resource_report.py`: registers, spills, shared memory and theoretical occupancy per kernel and target, saved as an artifact; a spill over `cmake/gpu_resource_limits.json` fails the job. Checked on the GPU server: CUDA 13.5 84 records and ROCm 7.2.4 container 60 records, 0 spills; parser tests 9/9; CI not yet run |
 | core | [modules/core.md](../design/modules/core.md) | T03, T04 | in progress (T03, T04 built; merged into dev/dec-2026) | 2026-12-09 | T03: `Status`/`Result<T>`, `DType` with FP16/BF16 conversions, `TensorView`, checked maths; unit tests pass on the laptop (GCC, Clang, ASan, TSan); CI not yet run; not merged. T04 in progress (branch feat/T04-logger-cli-config, stacked on T03): JSON Lines logger, `ULIE_CHECK`, config key table, TOML/env/flag config loader, CLI11 `ulie` with `--print-config` and placeholder sub-commands; done-check passes on the laptop (GCC, Clang, ASan, TSan); CI not yet run; not committed |
-| loader | [modules/loader.md](../design/modules/loader.md) | T07, T41-T44, T46 | in progress (T07 built; merged into dev/dec-2026; T41 on `feat/T41-gguf-reader`; T42-T44 next) | 2026-12-10 | T07: strict safetensors reader (mmap with read fallback, sharded index, 100 MB header cap, checked arithmetic, no holes or overlaps, dtype allow-list), pickle refusal, own SHA-256 and a pinned manifest for Qwen3-0.6B, libFuzzer target. Local checks pass on the laptop (GCC WERROR, ASan, TSan, real Qwen3-0.6B load and hash check, 60 s fuzz run); CI not yet run; not committed T41: strict GGUF v2/v3 reader (`GgufFile`): caps, checked arithmetic, alignment, packed data section, 20 ggml block layouts; 11 malformed-file tests including every truncation; opens Qwen3-0.6B Q8_0 and Q4_K_M (pinned manifests, mapped and read); `gguf_fuzz` with seeds and dictionary, 1.5M runs clean in 60 s, a planted missing bounds check found in seconds |
+| loader | [modules/loader.md](../design/modules/loader.md) | T07, T41-T44, T46 | in progress (T07, T41 merged into dev/dec-2026; T42-T44 built on their branches, not merged; T44 blocked on #42) | 2026-12-21 | T07: strict safetensors reader (mmap with read fallback, sharded index, 100 MB header cap, checked arithmetic, no holes or overlaps, dtype allow-list), pickle refusal, own SHA-256 and a pinned manifest for Qwen3-0.6B, libFuzzer target. Local checks pass on the laptop (GCC WERROR, ASan, TSan, real Qwen3-0.6B load and hash check, 60 s fuzz run); CI not yet run; not committed T41: strict GGUF v2/v3 reader (`GgufFile`): caps, checked arithmetic, alignment, packed data section, 20 ggml block layouts; 11 malformed-file tests including every truncation; opens Qwen3-0.6B Q8_0 and Q4_K_M (pinned manifests, mapped and read); `gguf_fuzz` with seeds and dictionary, 1.5M runs clean in 60 s, a planted missing bounds check found in seconds |
 | models | [modules/models.md](../design/modules/models.md) | T08, T11, ST6, T39, T49, T61, T63 | in progress (T08, T11 built on CPU; merged into dev/dec-2026) | 2026-12-09 | T08: `ModelConfig` normaliser, architecture registry (Qwen3, Qwen2/2.5, Llama; Mistral planned v0.2), weight-name map and `validate_weights`. Done-check passes on the laptop (GCC WERROR, ASan, clang-tidy clean); real Qwen3-0.6B and tiny random Qwen3, Qwen2.5, Llama 3.2 normalise and their weights validate; CI not yet run; not committed. T11 in progress: FP32 CPU forward (`ulie::models_cpu`), greedy generation (`ulie::engine`), `ulie generate`. Done-check passes on the laptop: Qwen3-0.6B and tiny Qwen3, Qwen2.5, Llama 3.2 greedy ids exactly equal HF on all 8 golden prompts; logits and every layer within the proposed tolerances (worst 0.43 of the limit with OpenBLAS, 0.51 with the blocked GEMM); tolerances still a proposal and goldens uncommitted (T06); CI not yet run; not committed |
 | tokenizer | [modules/tokenizer.md](../design/modules/tokenizer.md) | T09, T66 | in progress (T09 built; merged into dev/dec-2026) | 2026-12-09 | T09: Rust shim over HF tokenizers 0.23.2 + C++ `Tokenizer`, `StreamingDecoder`, `ChatTemplate` with step/output/time limits. On the laptop (GCC 15 and Clang 21 with `-DULIE_WERROR=ON`, ASan+UBSan, TSan): golden ids, decode, streaming and chat template equal HF for all 4 registry models (8 prompts each); 179/179 ctest. Chat template engine (minijinja) pending Santhosh's decision on RFC-0001. Done-check item "shim builds on all CPU jobs" needs a CI run (Linux, Windows, sanitizers, CUDA, HIP jobs install pinned Rust; not yet run); goldens still uncommitted (T06); not committed |
 | ops-registry | [modules/ops-registry.md](../design/modules/ops-registry.md) | T10, T19, T27, T48, T53 | in progress (T10, T19 built on CPU; merged into dev/dec-2026) | 2026-12-11 | T10 part: `OpKind`, `SimdLevel`, fallback chain walk `select_impl` with skip/choice log lines. T19 in progress: device layer 1 (`Device`, `DeviceCaps`, `Buffer`, `Stream`, `Event`, `DeviceRegistry`), GPU arch tables, `OpsRegistry` with caps needs, ranks, dtypes, `ULIE_FORCE_IMPL` (`force-impl`), dtype check at load, `ulie doctor` (text and `--json`). Local checks on the laptop listed in the T19 report; CUDA preset compiles with pip-wheel nvcc 13.5 and reports 0 devices cleanly; HIP not built here; CI not yet run; not committed. T27 (`feat/T27-gpu-fallback`): the GPU model selects its kernels through the registry with `force-impl`; with the vendor GEMM off, the decode kernel off, both, or an unknown forced GEMM, GPU ids equal the HF goldens on the A4000 (4 models, alone and through the engine, 32/32) and each choice is logged. RTX 3050 run left for the testing days |
@@ -35,12 +35,12 @@ Where each module stands. Updated at the end of every development day (2026-11-3
 
 | Checkpoint | Due | Status | Passed on | Notes |
 |---|---|---|---|---|
-| CP0 Base, build system, CI | 2026-12-01 | not started | | |
-| CP1 First CPU token | 2026-12-04 | not started | | |
-| CP2 Serving core on CPU | 2026-12-07 | not started | | |
-| CP3 CUDA and HIP backends | 2026-12-12 | not started | | |
-| CP4 Test kit and hardening | 2026-12-12 | not started | | Moved from 2026-12-15 by D37 |
-| CP5 Feature freeze | 2026-12-17 | not started | | |
+| CP0 Base, build system, CI | 2026-12-01 | passed | by 2026-12-13 | Covered by the v0.1.0 gate (T34) |
+| CP1 First CPU token | 2026-12-04 | passed | by 2026-12-13 | Covered by the v0.1.0 gate (T34) |
+| CP2 Serving core on CPU | 2026-12-07 | passed | by 2026-12-13 | Covered by the v0.1.0 gate (T34) |
+| CP3 CUDA and HIP backends | 2026-12-12 | passed | by 2026-12-13 | Covered by the v0.1.0 gate (T34) |
+| CP4 Test kit and hardening | 2026-12-12 | passed | by 2026-12-13 | Moved from 2026-12-15 by D37; covered by the v0.1.0 gate (T34) |
+| CP5 Feature freeze | 2026-12-17 | missed | | v0.2-v0.6 gates did not pass by 2026-12-17; scope.md §5 applies (cut or experimental): decision pending from Santhosh |
 | Go/no-go | 2026-12-24 | not started | | |
 
 ## 3. Versions
@@ -49,9 +49,9 @@ Gates: [scope.md §4](scope.md#4-versions). Santhosh tags each version in order 
 
 | Version | Theme | Tracks | Gate task | Target | Status | Tagged on | Notes |
 |---|---|---|---|---|---|---|---|
-| v0.1.0 | First release | A | T34 | 2026-12-11..12 | gate passed 2026-12-13 | | [results/v0.1.0](../../results/v0.1.0/README.md); tag by Santhosh |
-| v0.2.0 | Serving basics | A, B, C | T69 | 2026-12-14..15 | not started | | |
-| v0.3.0 | Big models on small cards | B, A | T70 | 2026-12-14 | not started | | FP8 KV experimental on Ampere |
+| v0.1.0 | First release | A | T34 | 2026-12-11..12 | released | 2026-12-15 | [results/v0.1.0](../../results/v0.1.0/README.md); tag `v0.1.0` on `main`, GitHub Release; repo public the same day |
+| v0.2.0 | Serving basics | A, B, C | T69 | 2026-12-14..15 | in progress | | Target date passed; T37 built on its branch; next: BF16 weights (#59), serve speed (#130) |
+| v0.3.0 | Big models on small cards | B, A | T70 | 2026-12-14 | in progress | | T41 merged; T42-T44 on branches; FP8 KV experimental on Ampere |
 | v0.4.0 | Speed | A | T71 | 2026-12-16 | not started | | |
 | v0.5.0 | More models and GPUs | B, D | T72 | 2026-12-16 | not started | | Multi-GPU on Kaggle 2x T4 |
 | v0.6.0 | API breadth | C | T73 | 2026-12-14 | not started | | |
@@ -62,7 +62,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 
 | Task | Title | Version | Track | Target day | Status | Notes |
 |---|---|---|---|---|---|---|
-| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | not started | |
+| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | in progress | Built on `feat/T37-sliding-window` (9 commits ahead of dev), not merged; merge is the first Mistral step |
 | ST6 | Mistral through the Llama-layout builder | v0.2 | B | 9 | not started | Was stretch |
 | T38 | Sliding window in GPU kernels | v0.2 | B | 12 | not started | |
 | T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | not started | |
@@ -70,12 +70,12 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
 | ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | not started | Was stretch |
 | ST4 | logprobs | v0.2 | A | 14 | not started | Was stretch |
-| T40 | Admission control | v0.2 | A | 15 | not started | |
+| T40 | Admission control | v0.2 | A | 15 | not started | Design in #155; step-time model #156 |
 | ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | not started | Was stretch |
-| T41 | GGUF reader | v0.3 | B | 4 | not started | |
-| T42 | GGUF dequant F32, F16, BF16, Q8_0 | v0.3 | B | 5 | not started | |
-| T43 | GGUF K-quants Q4_K, Q5_K, Q6_K | v0.3 | B | 6 | not started | |
-| T44 | GGUF model load and Q4_K_M vs llama.cpp | v0.3 | B | 7 | not started | |
+| T41 | GGUF reader | v0.3 | B | 4 | done | Merged 2026-12-15; safe-Rust parser behind `ULIE_GGUF_RUST` (D41, off by default; follow-ups #151) |
+| T42 | GGUF dequant F32, F16, BF16, Q8_0 | v0.3 | B | 5 | in progress | Built on `feat/T42-gguf-dequant`, not merged |
+| T43 | GGUF K-quants Q4_K, Q5_K, Q6_K | v0.3 | B | 6 | in progress | Built on `feat/T43-gguf-kquants`, not merged |
+| T44 | GGUF model load and Q4_K_M vs llama.cpp | v0.3 | B | 7 | blocked | Built on `feat/T44-gguf-model`; needs a locked llama.cpp reference (#42, procedure in the issue) |
 | T45 | RFC: Marlin-style INT4 GEMM | v0.3 | B | 10 | not started | |
 | T46 | INT4 loader: GPTQ and AWQ | v0.3 | B | 11 | not started | |
 | T47 | INT4 dequant GEMV | v0.3 | B | 12 | not started | |
@@ -124,3 +124,7 @@ One line per day: what passed, what did not, what is next.
 | 2026-11-30 | T01 on branch feat/T01-cmake-ci: CMake presets, Makefile, developer build image, CI workflow (on demand, labels, tags), `ulie --version` stub, CUDA/HIP compile stub | CI not yet run; not merged | Santhosh reviews T01; then T02 pinned libraries and format checks |
 | 2026-11-30 | T02 on branch feat/T02-deps-format: GoogleTest 1.18.0, CLI11 2.7.2, nlohmann/json 3.12.0, cpp-httplib 0.69.0 pinned by SHA-256; tests on GoogleTest; GCC, Clang, ASan and TSan builds pass on the laptop | CI not yet run; not merged | Santhosh reviews T01 and T02 |
 | 2026-12-01 | T03 on branch feat/T03-core-types (stacked on T02): `Status`/`Result<T>`, `DType` and FP16/BF16 conversions (all 65536 patterns round-trip), `TensorView` with checked sizes, checked add/mul; 63 tests pass with GCC 15 and Clang 21 (`-Werror`), ASan+UBSan and TSan; clang-format and clang-tidy clean | CI not yet run; not merged | Santhosh reviews T03; then T04 logger, CLI and config |
+| 2026-12-15 | v0.1.0 tagged and released; repo public; T41 GGUF reader, safe-Rust parser (D41), folder layout (#49) and Qwen2.5-3B results merged into dev | T37, T42-T44 not merged | v0.2 |
+| 2026-12-18 | Development moved to a new CPU-only dev server; CPU build 806/806 pass, 59 skipped (no goldens, no GPU, NEON on x86) | No GPU run (GPU server busy) | status update, #59 |
+| 2026-12-20 | Serving study filed as #155-#158 (admission, step-time model, `cached_tokens` bug, API conformance); MoE plan #160; D42-D44 recorded on `docs/D42-hosted-beta` (draft PR #159, kept aside) | | |
+| 2026-12-21 | CPU-engine study filed as #161, #162 and comments (T44 reference procedure on #42); this status update | CP5 missed; cut decision pending | #59 BF16 weights, T44 reference |
