@@ -40,7 +40,7 @@ Where each module stands. Updated at the end of every development day (2026-11-3
 | CP2 Serving core on CPU | 2026-12-07 | passed | by 2026-12-13 | Covered by the v0.1.0 gate (T34) |
 | CP3 CUDA and HIP backends | 2026-12-12 | passed | by 2026-12-13 | Covered by the v0.1.0 gate (T34) |
 | CP4 Test kit and hardening | 2026-12-12 | passed | by 2026-12-13 | Moved from 2026-12-15 by D37; covered by the v0.1.0 gate (T34) |
-| CP5 Feature freeze | 2026-12-17 | missed | | v0.2-v0.6 gates did not pass by 2026-12-17; scope.md §5 applies (cut or experimental): decision pending from Santhosh |
+| CP5 Feature freeze | 2026-12-17 | missed | | v0.2-v0.6 gates did not pass by 2026-12-17; D46 (2026-12-22): no cut; gates pass on their done-checks, no fixed dates |
 | Go/no-go | 2026-12-24 | not started | | |
 
 ## 3. Versions
@@ -50,8 +50,8 @@ Gates: [scope.md §4](scope.md#4-versions). Santhosh tags each version in order 
 | Version | Theme | Tracks | Gate task | Target | Status | Tagged on | Notes |
 |---|---|---|---|---|---|---|---|
 | v0.1.0 | First release | A | T34 | 2026-12-11..12 | released | 2026-12-15 | [results/v0.1.0](../../results/v0.1.0/README.md); tag `v0.1.0` on `main`, GitHub Release; repo public the same day |
-| v0.2.0 | Serving basics | A, B, C | T69 | 2026-12-14..15 | in progress | | Target date passed; T37 built on its branch; next: BF16 weights (#59), serve speed (#130) |
-| v0.3.0 | Big models on small cards | B, A | T70 | 2026-12-14 | in progress | | T41 merged; T42-T44 on branches; FP8 KV experimental on Ampere |
+| v0.2.0 | Serving basics | A, B, C | T69 | when T69 passes (D46) | in progress | | T37 built on its branch; next: BF16 weights (#59), serve speed (#130) |
+| v0.3.0 | Big models on small cards | B, A | T70 | when T70 passes (D46) | in progress | | T41 merged; T42-T44 on branches; FP8 KV experimental on Ampere |
 | v0.4.0 | Speed | A | T71 | 2026-12-16 | not started | | |
 | v0.5.0 | More models and GPUs | B, D | T72 | 2026-12-16 | not started | | Multi-GPU on Kaggle 2x T4 |
 | v0.6.0 | API breadth | C | T73 | 2026-12-14 | not started | | |

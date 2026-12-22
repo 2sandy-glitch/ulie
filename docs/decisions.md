@@ -54,6 +54,8 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D39 | AI assistance disclosed with `Co-Authored-By:` after T19 | Accepted (owner direction); settles OPEN-1 | - |
 | D40 | v0.1.0 interface sign-off: minijinja templates (RFC-0001), TOML config and exit codes, T17 server interfaces | Accepted (owner, 2026-12-15) | - |
 | D41 | GGUF headers parsed in safe Rust behind the existing Rust static library (RFC-0004) | Accepted (owner, 2026-12-15) | - |
+| D46 | Gates pass on their done-checks, not on dates (CP5 missed) | Accepted (owner, 2026-12-22) | - |
+| D47 | Mistral-7B on the A4000: FP16 first, INT8 weights as the fallback | Accepted (owner, 2026-12-22) | - |
 | OPEN-2 | When to make the repo public | Open; default applies | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -480,6 +482,34 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
   memory corruption.
 - **Amends:** ADR-0006 (Rust now also for file parsers, still one static library) and ADR-0020
   (hostile-file parsers move to safe Rust where a C++-free seam exists).
+
+## D46. Gates pass on their done-checks, not on dates (22 Dec 2026)
+`2026-12-22 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** CP5 (feature freeze, 2026-12-17) was missed: the v0.2-v0.6 gates had not passed.
+  Scope.md §5 gave two ways out: ship unfinished features as experimental, or move them to v0.7.
+- **Decision:** neither cut. The v0.2-v0.6 scope stays as written, and the fixed dates are dropped.
+  Each version's gate passes when its done-checks pass, and the versions are still tagged in order
+  (v0.2.0, then v0.3.0, ...). Work order: v0.2 first; v0.3 loader work may run beside it. The
+  experimental rule (scope.md §5) now applies per feature at its own gate, not on a calendar day.
+- **Why:** the dates were set before the first GPU numbers. The 2026-12-21 serving comparison showed
+  that the gaps that matter (16-bit weights, attention on long contexts, per-step overhead) need
+  real work and measurement; cutting scope to meet a passed date would ship less without saving time.
+- **Plan pages changed:** scope.md (§2 dates, §5 experimental rule), status.md (CP5 row, version
+  targets).
+- **Note:** D42-D45 are recorded on the open docs branch of PR #159; this entry follows them in number.
+
+## D47. Mistral-7B on the A4000: FP16 first, INT8 weights as the fallback (22 Dec 2026)
+`2026-12-22 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** the v0.2 gate needs Mistral-7B greedy output equal to HF on the A4000 16 GB (T39).
+  In FP32 the weights are about 29 GB. FP16 is about 14.5 GB on a card with 15.35 GB usable, which
+  leaves almost no room for the KV cache. INT4 (T49) is a v0.3 item.
+- **Decision:** T39 tries FP16 weights first (after #59), with the context limit that fits measured
+  and stated in the results JSON, on an otherwise idle GPU. If FP16 does not load and run cleanly,
+  T39 uses INT8 weight-only (#50, about 7.3 GB) instead, which brings #50 into v0.2. T39 no longer
+  waits for INT4.
+- **Why:** FP16 needs no new quantisation code; INT8 weight-only is a smaller step than the INT4
+  path and keeps v0.2 independent of v0.3.
+- **Plan pages changed:** scope.md (v0.2 gate), tasks.md (T39 done-check).
 
 ## OPEN-2. When to make the repo public (open; default applies)
 - **Default:** private.

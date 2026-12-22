@@ -14,6 +14,9 @@ v0.1.0 is the first release of ULIE: one C++20 binary that loads a Llama-layout 
 
 ## 2. Dates
 
+> **Since [D46](../decisions.md) (2026-12-22):** these dates are history. CP5 was missed; the gates now pass
+> when their done-checks pass, versions are still tagged in order, and the scope below is unchanged.
+
 | Phase | From | To | Days |
 |---|---|---|---|
 | Development | 2026-11-30 (Mon) | 2026-12-17 (Thu) | 18 |
@@ -90,7 +93,7 @@ Each version has its Must list and a gate. A gate is a set of tests that must pa
 | Mistral, with sliding-window attention | B |
 | Docker images: CPU, CUDA, ROCm | C |
 
-**Gate:** invariance tests pass with each feature on and off; Mistral-7B greedy output matches HF on the A4000 (INT4 or FP16, as memory allows).
+**Gate:** invariance tests pass with each feature on and off; Mistral-7B greedy output matches HF on the A4000 (FP16 with a stated context, else INT8 weight-only, [D47](../decisions.md)).
 
 ### v0.3.0 big models on small cards (Tracks B, A)
 
@@ -143,7 +146,7 @@ FlashInfer, Marlin-style kernels and the grammar engine (XGrammar or an equivale
 
 ## 5. Experimental rule
 
-A feature that has not passed its gate by 2026-12-17 does one of two things:
+A feature that cannot pass its gate when the rest of its version is ready does one of two things ([D46](../decisions.md); the old trigger was 2026-12-17):
 
 1. It ships marked **experimental**, off by default, with the reason in the release notes.
 2. Or it moves to v0.7 or later ([roadmap.md](roadmap.md)).
