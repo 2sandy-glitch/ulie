@@ -48,6 +48,7 @@ struct Config {
     std::string device;      // "auto", "cpu", "cuda:N" or "hip:N" (T25)
     int64_t max_num_seqs = 0;
     int64_t max_num_batched_tokens = 0;
+    int64_t split_kv_chunk = 0;     // GPU split-KV decode attention range in keys; 0: off (ST7)
     int64_t kv_cache_mib = 0;       // KV cache budget in MiB (the engine's block pool, CPU or GPU)
     bool chunked_prefill = true;    // split long prompts across steps (T30)
     bool prefix_caching = true;     // reuse cached KV blocks of shared prefixes (T31)
