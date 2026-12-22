@@ -64,6 +64,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 |---|---|---|---|---|---|---|
 | T37 | Sliding-window attention on CPU | v0.2 | B | 8 | in progress | Built on `feat/T37-sliding-window` (9 commits ahead of dev), not merged; merge is the first Mistral step |
 | ST6 | Mistral through the Llama-layout builder | v0.2 | B | 9 | not started | Was stretch |
+| ST8 | 16-bit weights on the GPU | v0.2 | A | - | in progress | #59; branch `feat/ST8-bf16-weights`: kernels, model and setting built; Qwen3-0.6B golden and bench numbers wait for a free GPU |
 | T38 | Sliding window in GPU kernels | v0.2 | B | 12 | not started | |
 | T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | not started | |
 | ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | not started | Was stretch |
