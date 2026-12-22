@@ -86,6 +86,7 @@ Each version has its Must list and a gate. A gate is a set of tests that must pa
 | Must have | Track |
 |---|---|
 | CUDA and HIP graphs for decode | A |
+| Split-KV decode attention for long contexts ([D48](../decisions.md)) | A |
 | int8 KV cache | A |
 | `n` > 1 with copy-on-write | A |
 | logprobs (chat and completions formats) | A |

@@ -56,6 +56,7 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D41 | GGUF headers parsed in safe Rust behind the existing Rust static library (RFC-0004) | Accepted (owner, 2026-12-15) | - |
 | D46 | Gates pass on their done-checks, not on dates (CP5 missed) | Accepted (owner, 2026-12-22) | - |
 | D47 | Mistral-7B on the A4000: FP16 first, INT8 weights as the fallback | Accepted (owner, 2026-12-22) | - |
+| D48 | Split-KV decode attention joins v0.2 as ST7 | Accepted (owner, 2026-12-22) | - |
 | OPEN-2 | When to make the repo public | Open; default applies | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -510,6 +511,20 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 - **Why:** FP16 needs no new quantisation code; INT8 weight-only is a smaller step than the INT4
   path and keeps v0.2 independent of v0.3.
 - **Plan pages changed:** scope.md (v0.2 gate), tasks.md (T39 done-check).
+
+## D48. Split-KV decode attention joins v0.2 as ST7 (22 Dec 2026)
+`2026-12-22 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** the 2026-12-21 serving comparison showed one-user decode on Qwen2.5-3B dropping from
+  20.0 to 9.7 tokens/s as the context grows from ~103 to ~3,421 tokens, while the other engine stays
+  near 24. At ~3,421 tokens a step reads only about 2% more bytes, so the decode attention kernel is
+  short of parallel work (one block per KV head, few heads), not of bandwidth. Fix it now or later?
+- **Decision:** add **ST7, split-KV decode attention** (#65) to v0.2: the context is cut into chunks,
+  each chunk computes a partial softmax result in its own block, and a merge step combines them
+  exactly. Order of work: #59 (16-bit weights), then ST7, then #130 and ST1, then the Mistral chain.
+- **Why:** the v0.2 gate runs Mistral-7B at long contexts; 16-bit weights make attention a larger
+  share of each step; T40 and ST2 are measured on step times, so the kernel should be fixed first.
+  The change is one kernel and a merge step, checked against the existing CPU twin.
+- **Plan pages changed:** scope.md (v0.2 Must list), tasks.md (ST7, T69 dependencies), status.md (ST7).
 
 ## OPEN-2. When to make the repo public (open; default applies)
 - **Default:** private.

@@ -67,6 +67,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T38 | Sliding window in GPU kernels | v0.2 | B | 12 | not started | |
 | T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | not started | |
 | ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | not started | Was stretch |
+| ST7 | Split-KV decode attention | v0.2 | A | - | not started | Added by D48 (#65); after #59 |
 | ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
 | ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | not started | Was stretch |
 | ST4 | logprobs | v0.2 | A | 14 | not started | Was stretch |
