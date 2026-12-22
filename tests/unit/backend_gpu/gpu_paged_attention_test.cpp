@@ -204,7 +204,7 @@ Layer fill_layer(Gpu& g, const Shape& s, const Pages& p, std::mt19937& rng) {
 std::vector<float> attention_bounds(const Shape& s, const Pages& p, const Layer& L,
                                     const std::vector<float>& q, const std::vector<int32_t>& seq,
                                     const std::vector<int32_t>& pos, float scale,
-                                    const std::vector<float>& want) {
+                                    const std::vector<float>& want, size_t splits = 1) {
     const size_t d = s.head_dim;
     const size_t row = s.kv_heads * d;
     const size_t group = s.n_heads / s.kv_heads;
@@ -230,7 +230,8 @@ std::vector<float> attention_bounds(const Shape& s, const Pages& p, const Layer&
                 big_s = std::max(big_s, std::fabs(static_cast<double>(scale)) * sum);
             }
             const double e_s = static_cast<double>(d + 2) * kU * big_s;
-            const double r = (2.0 * e_s) + (static_cast<double>((2 * n) + 16) * kU);
+            // Split-KV adds one more rescaled merge per split (ST7).
+            const double r = (2.0 * e_s) + (static_cast<double>((2 * n) + 16 + (4 * splits)) * kU);
             for (size_t i = 0; i < d; ++i) {
                 const size_t at = ((t * s.n_heads) + h) * d + i;
                 const double e = ((2.0 * r) + (static_cast<double>(n) * kU)) * big_v[i] +
@@ -258,9 +259,15 @@ std::vector<ulie::gpu::PrefillTile> make_tiles(const std::vector<int32_t>& seq) 
 
 // Runs GPU and oracle attention for the tokens (seq[t], pos[t]) and compares them; with
 // `prefill`, through paged_prefill_attention over make_tiles(seq).
+// With `split` (and not prefill), through paged_attention_split with that chunk and cap.
+struct SplitCase {
+    size_t chunk = 0;
+    size_t max_splits = 0;
+};
+
 void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
                      const std::vector<int32_t>& seq, const std::vector<int32_t>& pos,
-                     std::mt19937& rng, bool prefill = false) {
+                     std::mt19937& rng, bool prefill = false, const SplitCase* split = nullptr) {
     const size_t n = seq.size();
     const size_t q_floats = n * s.n_heads * s.head_dim;
     const std::vector<float> q = random_floats(q_floats, rng);
@@ -281,6 +288,7 @@ void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
                                      .indices = p.indices.data()};
     ASSERT_TRUE(ulie::cpu::paged_attention_ref(ca, L.cpu).ok());
 
+    size_t splits = 1;
     const PoisonedArray q_d = to_device(*g.dev, q);
     auto out_d = ulie_test::alloc_poisoned(*g.dev, q_floats);
     ASSERT_TRUE(out_d.ok());
@@ -310,6 +318,26 @@ void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
                         static_cast<unsigned*>(bad.data()), *g.stream)
                         .ok());
         ASSERT_TRUE(g.stream->synchronize().ok());
+    } else if (split != nullptr) {
+        size_t max_visible = 0;
+        for (const int32_t x : pos) {
+            max_visible = std::max(max_visible, static_cast<size_t>(x) + 1);
+        }
+        const size_t cap = n * s.n_heads * split->max_splits * (s.head_dim + 2);
+        auto work = ulie_test::alloc_poisoned(*g.dev, cap);
+        ASSERT_TRUE(work.ok());
+        const ulie::gpu::SplitKvWork w{.partial = work->data(),
+                                       .capacity = cap,
+                                       .max_splits = split->max_splits,
+                                       .chunk = split->chunk};
+        splits = ulie::gpu::split_kv_count(w, max_visible);
+        ASSERT_TRUE(ulie::gpu::paged_attention_split(*g.dev, ga, L.gpu, w, max_visible,
+                                                     static_cast<unsigned*>(bad.data()), *g.stream)
+                        .ok());
+        ASSERT_TRUE(g.stream->synchronize().ok());
+        // The workspace must not be written past what this step needs.
+        auto used = ulie_test::download_checked(*g.dev, *work);
+        ASSERT_TRUE(used.ok()) << used.status().message();
     } else {
         ASSERT_TRUE(ulie::gpu::paged_attention(*g.dev, ga, L.gpu,
                                                static_cast<unsigned*>(bad.data()), *g.stream)
@@ -319,7 +347,7 @@ void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
     EXPECT_EQ(read_counter(*g.dev, bad), 0U) << name(s);
     auto got = ulie_test::download_checked(*g.dev, *out_d);
     ASSERT_TRUE(got.ok()) << name(s) << ": " << got.status().message();
-    const std::vector<float> bound = attention_bounds(s, p, L, q, seq, pos, scale, want);
+    const std::vector<float> bound = attention_bounds(s, p, L, q, seq, pos, scale, want, splits);
     EXPECT_EQ(ulie_test::first_mismatch(*got, want, bound, [](size_t) { return false; }), "")
         << name(s);
 }
@@ -452,6 +480,147 @@ TEST(GpuPagedAttention, BadTokensGiveZerosAndAreCounted) {
     for (size_t i = per_token; i < got->size(); ++i) {
         EXPECT_EQ((*got)[i], 0.0F) << "bad token element " << i;
     }
+}
+
+// ---- Split-KV (ST7, D48) ------------------------------------------------------------------------
+
+TEST(GpuSplitKv, SplitCountFollowsChunkAndCap) {
+    const ulie::gpu::SplitKvWork w{.max_splits = 8, .chunk = 256};
+    EXPECT_EQ(ulie::gpu::split_kv_count(w, 1), 1U);
+    EXPECT_EQ(ulie::gpu::split_kv_count(w, 256), 1U);
+    EXPECT_EQ(ulie::gpu::split_kv_count(w, 257), 2U);
+    EXPECT_EQ(ulie::gpu::split_kv_count(w, 3421), 8U);  // capped: ranges grow instead
+    EXPECT_EQ(ulie::gpu::split_kv_count({.max_splits = 64, .chunk = 256}, 3421), 14U);
+    EXPECT_EQ(ulie::gpu::split_kv_count({.max_splits = 1, .chunk = 256}, 9000), 1U);
+    EXPECT_EQ(ulie::gpu::split_kv_count({.max_splits = 8, .chunk = 0}, 9000), 1U);
+}
+
+// Decode over long contexts with every split shape: exact chunk multiples, one key past a
+// chunk, uneven last ranges, a capped split count (ranges longer than the chunk) and contexts
+// shorter than one chunk next to long ones in the same step.
+TEST(GpuSplitKv, DecodeMatchesOracleOverLongContexts) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(2307);
+    const std::vector<Shape> shapes = {
+        {.n_heads = 8, .kv_heads = 2, .head_dim = 128, .block_size = 16},  // GQA, the common size
+        {.n_heads = 6, .kv_heads = 3, .head_dim = 40, .block_size = 3},    // odd dim and block
+        {.n_heads = 4, .kv_heads = 1, .head_dim = 256, .block_size = 7},   // MQA, largest dim
+    };
+    const std::vector<size_t> lengths = {1, 255, 256, 257, 1000, 4096, 8191};
+    const SplitCase cases[] = {{.chunk = 256, .max_splits = 64},
+                               {.chunk = 100, .max_splits = 64},
+                               {.chunk = 64, .max_splits = 5}};
+    for (const Shape& s : shapes) {
+        const Pages p = make_pages(lengths, s.block_size, rng);
+        Layer L = fill_layer(g, s, p, rng);
+        std::vector<int32_t> seq;
+        std::vector<int32_t> pos;
+        for (size_t i = 0; i < lengths.size(); ++i) {
+            seq.push_back(static_cast<int32_t>(i));
+            pos.push_back(static_cast<int32_t>(lengths[i] - 1));
+        }
+        for (const SplitCase& c : cases) {
+            SCOPED_TRACE("chunk " + std::to_string(c.chunk) + " cap " +
+                         std::to_string(c.max_splits));
+            check_attention(g, s, p, L, seq, pos, rng, false, &c);
+        }
+    }
+}
+
+// Every position of every sequence, shuffled, through the split path: tokens whose context is
+// shorter than its split range see only their own keys.
+TEST(GpuSplitKv, MixedBatchMatchesOracle) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(2308);
+    const Shape s{.n_heads = 8, .kv_heads = 2, .head_dim = 128, .block_size = 16};
+    const Pages p = make_pages({5, 33, 70}, s.block_size, rng);
+    Layer L = fill_layer(g, s, p, rng);
+    std::vector<size_t> order(p.tok_seq.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::shuffle(order.begin(), order.end(), rng);
+    std::vector<int32_t> seq;
+    std::vector<int32_t> pos;
+    for (const size_t i : order) {
+        seq.push_back(p.tok_seq[i]);
+        pos.push_back(p.tok_pos[i]);
+    }
+    const SplitCase c{.chunk = 16, .max_splits = 64};
+    check_attention(g, s, p, L, seq, pos, rng, false, &c);
+}
+
+// Bad tokens through the split path: zero output, counted once each; the good token is unharmed.
+TEST(GpuSplitKv, BadTokensGiveZerosAndAreCountedOnce) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(2309);
+    const Shape s{.n_heads = 4, .kv_heads = 2, .head_dim = 32, .block_size = 4};
+    Pages p = make_pages({40, 40}, s.block_size, rng);
+    Layer L = fill_layer(g, s, p, rng);
+    p.indices[static_cast<size_t>(p.indptr[1])] = static_cast<int32_t>(p.num_blocks);
+    const std::vector<int32_t> seq = {0, 2, 0, 1};
+    const std::vector<int32_t> pos = {39, 0, 40, 3};  // good, bad row, past blocks, bad block
+    const size_t q_floats = seq.size() * s.n_heads * s.head_dim;
+    const PoisonedArray q_d = to_device(*g.dev, random_floats(q_floats, rng));
+    auto out_d = ulie_test::alloc_poisoned(*g.dev, q_floats);
+    ASSERT_TRUE(out_d.ok());
+    const Buffer pos_d = raw_to_device(*g.dev, pos);
+    const Buffer seq_d = raw_to_device(*g.dev, seq);
+    const Buffer indptr_d = raw_to_device(*g.dev, p.indptr);
+    const Buffer indices_d = raw_to_device(*g.dev, p.indices);
+    const Buffer bad = raw_to_device(*g.dev, std::vector<unsigned>{0});
+    const size_t cap = seq.size() * s.n_heads * 8 * (s.head_dim + 2);
+    auto work = ulie_test::alloc_poisoned(*g.dev, cap);
+    ASSERT_TRUE(work.ok());
+    const ulie::gpu::SplitKvWork w{
+        .partial = work->data(), .capacity = cap, .max_splits = 8, .chunk = 8};
+    const ulie::gpu::PagedAttentionArgs ga{
+        .n_tokens = seq.size(),
+        .n_heads = s.n_heads,
+        .n_kv_heads = s.kv_heads,
+        .head_dim = s.head_dim,
+        .scale = 0.5F,
+        .q = q_d.data(),
+        .out = out_d->data(),
+        .positions = static_cast<const int32_t*>(pos_d.data()),
+        .token_seq = static_cast<const int32_t*>(seq_d.data()),
+        .n_seqs = 2,
+        .indptr = static_cast<const int32_t*>(indptr_d.data()),
+        .indices = static_cast<const int32_t*>(indices_d.data())};
+    ASSERT_EQ(ulie::gpu::split_kv_count(w, 41), 6U);
+    ASSERT_TRUE(ulie::gpu::paged_attention_split(*g.dev, ga, L.gpu, w, 41,
+                                                 static_cast<unsigned*>(bad.data()), *g.stream)
+                    .ok());
+    ASSERT_TRUE(g.stream->synchronize().ok());
+    EXPECT_EQ(read_counter(*g.dev, bad), 3U);
+    auto got = ulie_test::download_checked(*g.dev, *out_d);
+    ASSERT_TRUE(got.ok()) << got.status().message();
+    const size_t per_token = s.n_heads * s.head_dim;
+    for (size_t i = 0; i < per_token; ++i) {
+        EXPECT_FALSE(std::isnan((*got)[i])) << "good token element " << i;
+    }
+    for (size_t i = per_token; i < got->size(); ++i) {
+        EXPECT_EQ((*got)[i], 0.0F) << "bad token element " << i;
+    }
+}
+
+TEST(GpuSplitKv, RefusesAMissingOrSmallWorkspace) {
+    ULIE_NEED_GPU(g);
+    float dummy = 0.0F;
+    const int32_t zero = 0;
+    const ulie::gpu::PagedKvView kv{
+        .k = &dummy, .v = &dummy, .num_blocks = 1, .block_size = 1, .kv_heads = 1, .head_dim = 4};
+    const ulie::gpu::PagedAttentionArgs a{.n_tokens = 1, .n_heads = 1, .n_kv_heads = 1,
+                                          .head_dim = 4, .scale = 1.0F, .q = &dummy,
+                                          .out = &dummy, .positions = &zero, .token_seq = &zero,
+                                          .n_seqs = 1, .indptr = &zero, .indices = &zero};
+    EXPECT_EQ(ulie::gpu::paged_attention_split(*g.dev, a, kv, {.max_splits = 4, .chunk = 2}, 8,
+                                               nullptr, *g.stream)
+                  .code(),
+              ulie::ErrorCode::kInvalidArgument);  // no workspace
+    EXPECT_EQ(ulie::gpu::paged_attention_split(
+                  *g.dev, a, kv, {.partial = &dummy, .capacity = 5, .max_splits = 4, .chunk = 2}, 8,
+                  nullptr, *g.stream)
+                  .code(),
+              ulie::ErrorCode::kInvalidArgument);  // 4 splits x (4 + 2) floats do not fit in 5
 }
 
 // A slot outside the layer is skipped and counted; the other rows are still written.
