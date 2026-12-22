@@ -114,7 +114,7 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     float* out = a.out + (t * a.n_heads + h) * d;
 
     const size_t split = blockIdx.y;
-    float* part = partial == nullptr
+    float* slot = partial == nullptr
                       ? nullptr
                       : partial + ((t * a.n_heads + h) * gridDim.y + split) * (a.head_dim + 2);
     if (threadIdx.x == 0) {
@@ -129,9 +129,9 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     }
     __syncthreads();
     if (ok_s == 0) {
-        if (part != nullptr) {  // an empty partial: the merge gives a zero output
+        if (slot != nullptr) {  // an empty partial: the merge gives a zero output
             for (size_t i = threadIdx.x; i < d + 2; i += blockDim.x) {
-                part[i] = i == 0 ? -INFINITY : 0.0F;
+                slot[i] = i == 0 ? -INFINITY : 0.0F;
             }
             return;
         }
@@ -145,9 +145,9 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     const size_t kv_off = (h / (a.n_heads / a.n_kv_heads)) * d;
     const int32_t* blocks = a.indices + a.indptr[a.token_seq[t]];
     const size_t all_keys = static_cast<size_t>(a.positions[t]) + 1;
-    const size_t first_key = part == nullptr ? 0 : split * split_len;
+    const size_t first_key = slot == nullptr ? 0 : split * split_len;
     const size_t split_end = first_key + split_len;
-    const size_t visible = (part == nullptr || all_keys < split_end) ? all_keys : split_end;
+    const size_t visible = (slot == nullptr || all_keys < split_end) ? all_keys : split_end;
 
     float m = -INFINITY;
     float l = 0.0F;
@@ -204,9 +204,9 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
             total += l_s[w] * expf(m_s[w] - big);
         }
     }
-    if (part != nullptr && total == 0.0F) {  // this split has no keys for this token
+    if (slot != nullptr && total == 0.0F) {  // this split has no keys for this token
         for (size_t i = threadIdx.x; i < d + 2; i += blockDim.x) {
-            part[i] = i == 0 ? -INFINITY : 0.0F;
+            slot[i] = i == 0 ? -INFINITY : 0.0F;
         }
         return;
     }
@@ -218,15 +218,15 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
                 sum += acc_s[w][i] * expf(m_s[w] - big);
             }
         }
-        if (part != nullptr) {
-            part[2 + i] = sum;
+        if (slot != nullptr) {
+            slot[2 + i] = sum;
         } else {
             out[i] = sum * inv_total;
         }
     }
-    if (part != nullptr && threadIdx.x == 0) {
-        part[0] = big;
-        part[1] = total;
+    if (slot != nullptr && threadIdx.x == 0) {
+        slot[0] = big;
+        slot[1] = total;
     }
 }
 
