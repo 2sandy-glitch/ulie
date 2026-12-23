@@ -1,6 +1,6 @@
 # Tasks for v0.1.0 to v0.6.0
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-03 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-22 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 Build tasks for the December plan. Dates, tracks and gates are in [timeline.md](timeline.md); scope is in [scope.md](scope.md); the decision is [D37](../decisions.md). T01-T36 are v0.1.0 (Track A). ST1-ST6 were stretch items; they are now v0.2.0 Must tasks and keep their IDs. T37-T73 cover v0.2.0 to v0.6.0 and the version gates. This list replaces the old ULIE-xxx backlog ([design-history/backlog.md](../design-history/backlog.md)). The "Replaces" column names the old tickets each task covers in part or in full.
 
@@ -132,15 +132,18 @@ T01-T33 keep their content. T28-T33 moved earlier so the v0.1.0 gate can run on 
 
 ## 3. v0.2.0 serving basics
 
+Rows are in the order of work ([D49](../decisions.md)): one branch per task, merged in this order, then the gate T69.
+
 | ID | Title | Ver | Track | Module | Done-check | Depends on | Day | Replaces |
 |---|---|---|---|---|---|---|---|---|
+| ST8 | 16-bit weights on the GPU (#59) | v0.2 | A | models, kernels, ops-registry | Projection, embedding and LM-head weights load in BF16 or FP16 by capability detection (`gpu-weight-dtype`, default `auto`, `f32` stays the reference); 16-bit GEMM (vendor GemmEx and generic) and embedding pass their CPU-twin grids on the A4000 and build with `hipcc`; greedy ids equal the goldens except at recorded near-ties under the 16-bit rule Santhosh sets (D27); `ulie bench` before/after for Qwen3-0.6B and Qwen2.5-3B in results/ | T25, T29 | - | - |
+| ST7 | Split-KV decode attention (#65, D48) | v0.2 | A | kernels | Decode attention splits each sequence's context into chunks with an exact merge; CPU-twin grid with the split on passes on the A4000 (contexts up to 8k, uneven last chunk, shuffled pages) within the derived FP32 bound; greedy ids equal the unsplit kernel on the goldens; one-user decode at ~3.4k context measured before and after with serve-bench in results/; builds with `hipcc`; split off falls back to the current kernel with a log line | T23, T25 | - | - |
 | T37 | Sliding-window attention on CPU | v0.2 | B | backend-cpu, kv-cache | Window mask in CPU paged attention; blocks wholly outside the window are freed; window = full context gives output equal to full attention; tiny-random sliding-window golden passes | T14 | 8 | ULIE-425a, 425b |
 | ST6 | Mistral through the Llama-layout builder | v0.2 | B | models | Config normaliser maps `sliding_window`; tiny-random Mistral golden equals HF on CPU | T37, T08 | 9 | ULIE-403 |
-| ST8 | 16-bit weights on the GPU (#59) | v0.2 | A | models, kernels, ops-registry | Projection, embedding and LM-head weights load in BF16 or FP16 by capability detection (`gpu-weight-dtype`, default `auto`, `f32` stays the reference); 16-bit GEMM (vendor GemmEx and generic) and embedding pass their CPU-twin grids on the A4000 and build with `hipcc`; greedy ids equal the goldens except at recorded near-ties under the 16-bit rule Santhosh sets (D27); `ulie bench` before/after for Qwen3-0.6B and Qwen2.5-3B in results/ | T25, T29 | - | - |
 | T38 | Sliding window in GPU decode and prefill kernels | v0.2 | B | kernels | CPU-twin grids with the window on pass on the A4000; builds with `hipcc` | T37, T24 | 12 | ULIE-426 |
-| T39 | Mistral-7B on the A4000 | v0.2 | B | models, engine | Mistral-7B greedy output equals HF except recorded near-ties, FP16 if it fits with a stated context, else INT8 weight-only (#50, D47); memory fit written in results JSON | ST6, T38, T25, #59 | 13 | ULIE-434b (part) |
+| ST9 | Load 16-bit GPU weights without an FP32 host copy (#169) | v0.2 | B | loader, models | With `gpu-weight-dtype` `bf16` or `f16` the GPU model holds no FP32 copy of the large weights; peak host RSS for Qwen2.5-3B measured, target under 1.5 GB above the baseline; the BF16/FP16 golden report and the FP32 goldens unchanged; `ulie bench` drops the host copy after the upload; Mistral-7B loads in FP16 on the GPU server | ST8 | - | - |
+| T39 | Mistral-7B on the A4000 | v0.2 | B | models, engine | Mistral-7B greedy output equals HF except recorded near-ties, FP16 if it fits with a stated context, else INT8 weight-only (#50, D47); memory fit written in results JSON | ST6, T38, T25, ST8 (#59), ST9 | 13 | ULIE-434b (part) |
 | ST1 | CUDA and HIP graphs for decode | v0.2 | A | engine-loop, backends | Graph replay output equals eager output; step-time report before and after on the A4000; graphs off falls back to eager with a log line | T25 | 14 | ULIE-414a, 414b |
-| ST7 | Split-KV decode attention (#65, D48) | v0.2 | A | kernels | Decode attention splits each sequence's context into chunks with an exact merge; CPU-twin grid with the split on passes on the A4000 (contexts up to 8k, uneven last chunk, shuffled pages) within the derived FP32 bound; greedy ids equal the unsplit kernel on the goldens; one-user decode at ~3.4k context measured before and after with serve-bench in results/; builds with `hipcc`; split off falls back to the current kernel with a log line | T23, T25 | - | - |
 | ST3 | `n` > 1 with copy-on-write | v0.2 | A | kv-cache, scheduler, server-api | Prompt prefilled once; `n` answers equal `n` single runs with the same seeds; pool ref counts stay balanced under fuzz | T34 | 14 | ULIE-322a-d |
 | ST2 | int8 KV cache | v0.2 | A | kv-cache, kernels | CPU twin and GPU kernels pass on the A4000; quality check on the golden corpus written down; off by default until Santhosh sets the quality bar | T34 | 14 | ULIE-410, 411a-c, 412 |
 | ST4 | logprobs | v0.2 | A | sampler, server-api | Values match HF within tolerance in chat and completions formats, plain and SSE | T34 | 14 | ULIE-241, 329 |
@@ -204,7 +207,7 @@ Santhosh tags each version in order after its gate passes. A gate that misses ap
 | ID | Title | Ver | Track | Done-check | Depends on | Day |
 |---|---|---|---|---|---|---|
 | T34 | v0.1.0 gate | v0.1 | A | See day 13 above | T26, T27, T29, T33 | 13 |
-| T69 | v0.2.0 gate | v0.2 | A | Invariance tests pass with graphs, split-KV, int8 KV, `n` > 1, logprobs and admission control each on and off; T39 Mistral-7B match passes; Docker smoke tests pass | ST1-ST7, T39, T40 | 15-16 |
+| T69 | v0.2.0 gate | v0.2 | A | Invariance tests pass with graphs, split-KV, int8 KV, `n` > 1, logprobs and admission control each on and off; T39 Mistral-7B match passes; Docker smoke tests pass | ST1-ST9, T39, T40 | 15-16 |
 | T70 | v0.3.0 gate | v0.3 | B | T49 (Qwen3-14B INT4 on the A4000, 4B-8B INT4 on the 3050 with stated context), T50 quality report and T44 GGUF Q4_K_M match all pass; FP8 KV recorded as experimental unless validated | T44, T49, T50, T51 | 15 |
 | T71 | v0.4.0 gate | v0.4 | A | Before/after tables for T53-T56 in the results JSON, misses included; default on or off for each written down | T53-T56 | 17 |
 | T72 | v0.5.0 gate | v0.5 | D | MoE golden (T61) and real-weight proof (T63) pass; TP=2 (T60) and layer-split (T58) goldens pass on Kaggle 2x T4; results JSON saved | T58, T60, T61, T63 | 17 |
