@@ -54,6 +54,7 @@ TEST_P(LogprobGoldenCpu, EngineLogprobsMatchHuggingFace) {
     ulie::engine::EngineConfig config;
     config.scheduler.max_num_batched_tokens = 64;
     config.scheduler.max_num_seqs = 8;
+    config.num_blocks = 256;  // 4,096 tokens: room for every golden prompt at once
     ulie_golden::LogprobRun run;
     auto engine = ulie::engine::Engine::create(
         config, *model, [&run](const ulie::engine::EngineOutput& out) { run.add(out); }, nullptr);
