@@ -245,6 +245,8 @@ server::RequestLimits make_limits(const Config& config, const Backend& backend) 
     limits.max_messages = config.max_messages;
     limits.vocab_size = backend.codec->vocab_size();
     limits.logprobs = config.logprobs;
+    // Every choice needs a running slot of its own.
+    limits.max_n = std::min(config.max_n, config.max_num_seqs);
     return limits;
 }
 
