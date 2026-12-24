@@ -249,8 +249,9 @@ protected:
     void check_alone();
     // The engine with the GPU runner: every prompt at once, chunked prefill (a token budget of
     // 64), greedy, each request's ids judged like the model alone. With `logprobs` every request
-    // also asks for 20 log-probabilities per token, judged by logprob_golden.h (ST4).
-    void check_engine(bool logprobs = false);
+    // also asks for 20 log-probabilities per token, judged by logprob_golden.h (ST4). `n` choices
+    // per request: greedy, so every choice must give the golden ids (ST3).
+    void check_engine(bool logprobs = false, int32_t n = 1);
 
     // The JSON log lines with this msg (and this op, when not empty).
     std::vector<json> log_lines(std::string_view msg, std::string_view op = {}) const {
@@ -350,7 +351,7 @@ void GoldenRun::check_alone() {
               << ", worst prompt " << worst_ratio << " x the GPU FP32 limit\n";
 }
 
-void GoldenRun::check_engine(bool logprobs) {
+void GoldenRun::check_engine(bool logprobs, int32_t n) {
     ulie::engine::EngineConfig config;
     config.scheduler.max_num_batched_tokens = 64;
     config.scheduler.max_num_seqs = static_cast<int32_t>(kLimits.max_seqs);
@@ -359,6 +360,7 @@ void GoldenRun::check_engine(bool logprobs) {
     std::map<ulie::engine::RequestId, std::vector<int32_t>> got;
     std::map<ulie::engine::RequestId, std::vector<ulie::sampler::TokenLogprobs>> got_logprobs;
     std::map<ulie::engine::RequestId, bool> finished;
+    // Choice c of prompt i is kept under (c * 1000) + i + 1.
     GpuLlamaModel& model = *model_;
     const ulie::engine::Engine::RunnerFactory gpu = [&model,
                                                      &config](const ulie::engine::RowTable& rows)
@@ -372,12 +374,13 @@ void GoldenRun::check_engine(bool logprobs) {
         config, model.config(), gpu,
         [&](ulie::engine::EngineOutput out) {
             EXPECT_TRUE(out.error.ok()) << out.error.to_string();
-            auto& ids = got[out.id];
+            const auto key = out.id + (static_cast<ulie::engine::RequestId>(out.choice) * 1000);
+            auto& ids = got[key];
             ids.insert(ids.end(), out.tokens.begin(), out.tokens.end());
-            auto& lps = got_logprobs[out.id];
+            auto& lps = got_logprobs[key];
             lps.insert(lps.end(), out.logprobs.begin(), out.logprobs.end());
             if (out.finish != ulie::engine::FinishReason::kNone) {
-                finished[out.id] = true;
+                finished[key] = true;
             }
         },
         nullptr);
@@ -394,9 +397,10 @@ void GoldenRun::check_engine(bool logprobs) {
         if (logprobs) {
             r.params.logprobs = static_cast<int32_t>(prompts_[i].k);
         }
+        r.n = n;
         ASSERT_TRUE((*engine)->submit(std::move(r)).ok());
     }
-    for (int steps = 0; finished.size() < prompts_.size(); ++steps) {
+    for (int steps = 0; finished.size() < prompts_.size() * static_cast<std::size_t>(n); ++steps) {
         ASSERT_LT(steps, 100000) << "the engine stopped making progress";
         auto more = (*engine)->step();
         ASSERT_TRUE(more.ok()) << more.status().to_string();
@@ -404,10 +408,12 @@ void GoldenRun::check_engine(bool logprobs) {
     }
     int near_ties = 0;
     ulie_golden::LogprobStat stat;
-    for (std::size_t i = 0; i < prompts_.size(); ++i) {
+    for (std::size_t j = 0; j < prompts_.size() * static_cast<std::size_t>(n); ++j) {
+        const std::size_t i = j % prompts_.size();
         const Prompt& p = prompts_[i];
         SCOPED_TRACE(p.id);
-        const auto id = static_cast<ulie::engine::RequestId>(i + 1);
+        const std::size_t choice = j / prompts_.size();
+        const auto id = static_cast<ulie::engine::RequestId>((choice * 1000) + i + 1);
         const std::size_t same = compare_ids(p, got[id], near_tie_, near_ties);
         if (logprobs) {
             ulie_golden::LogprobGolden g;
@@ -448,6 +454,10 @@ TEST_P(GpuGoldenForward, GreedyIdsMatchHuggingFaceThroughTheEngine) {
 
 TEST_P(GpuGoldenForward, LogprobsMatchHuggingFaceThroughTheEngine) {
     check_engine(/*logprobs=*/true);
+}
+
+TEST_P(GpuGoldenForward, EveryChoiceMatchesHuggingFaceThroughTheEngine) {
+    check_engine(/*logprobs=*/false, /*n=*/2);
 }
 
 std::string param_name(std::string name) {

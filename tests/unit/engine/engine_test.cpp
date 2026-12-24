@@ -13,6 +13,7 @@
 
 #include "engine/engine.h"
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -22,6 +23,7 @@
 #include <mutex>
 #include <new>
 #include <random>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -67,16 +69,22 @@ struct Collected {
     FinishReason finish = FinishReason::kNone;
     int finals = 0;
     int64_t completion = 0;
+    uint64_t seed = 0;
     ulie::engine::RequestTimes first;  // times on the first output with a token
     bool times_stable = true;          // later outputs repeat the same times
 };
+
+// Choice c of request `id` is kept under this key; choice 0 under the id itself.
+uint64_t choice_key(uint64_t id, int32_t choice) {
+    return id + (static_cast<uint64_t>(choice) * 1'000'000);
+}
 
 // Thread-safe sink target.
 class Outputs {
 public:
     void add(const EngineOutput& out) {
         const std::lock_guard<std::mutex> lock(mutex_);
-        Collected& c = by_id_[out.id];
+        Collected& c = by_id_[choice_key(out.id, out.choice)];
         if (!out.tokens.empty()) {
             if (c.tokens.empty()) {
                 c.first = out.times;
@@ -89,6 +97,7 @@ public:
         c.tokens.insert(c.tokens.end(), out.tokens.begin(), out.tokens.end());
         c.logprobs.insert(c.logprobs.end(), out.logprobs.begin(), out.logprobs.end());
         c.completion = out.completion_tokens;
+        c.seed = out.seed;
         if (out.finish != FinishReason::kNone) {
             c.finish = out.finish;
             ++c.finals;
@@ -348,6 +357,143 @@ TEST_F(TinyEngine, LogprobsComeFromTheRawLogitsAndChangeNoToken) {
     }
 }
 
+TEST_F(TinyEngine, ChoicesEqualSingleRunsWithTheirSeeds) {
+    // ST3: choice c of a request with seed s gives exactly the tokens (and log-probabilities) of a
+    // single request with seed s + c: in a roomy pool, with the prefix cache, and in a tight pool
+    // where choices are preempted and recomputed one by one. The prompt is prefilled once.
+    auto base = requests(6, 41);
+    for (std::size_t i = 0; i < base.size(); ++i) {
+        base[i].n = 1 + static_cast<int32_t>(i % 4);
+        base[i].params.temperature = i == 2 ? 0.0F : 1.3F;
+        base[i].params.logprobs = 3;
+    }
+    EngineConfig roomy = small_config();
+    EngineConfig cached = roomy;
+    cached.scheduler.enable_prefix_caching = true;
+    EngineConfig tight = roomy;
+    tight.scheduler.admission = AdmissionMode::kRecompute;
+    tight.num_blocks = 12;  // 48 tokens
+    uint64_t offset = 0;
+    for (const EngineConfig& config : {roomy, cached, tight}) {
+        auto e = make(config);
+        ASSERT_NE(e, nullptr);
+        for (EngineRequest r : base) {
+            r.id += offset;
+            ASSERT_TRUE(e->submit(r).ok());
+        }
+        run_to_idle(*e);
+        EXPECT_EQ(e->stats().kv_blocks_used, 0);
+        if (config.scheduler.admission == AdmissionMode::kRecompute) {
+            EXPECT_GT(e->stats().preemptions, 0U);
+        }
+        offset += 1000;
+    }
+    const auto got = out_.snapshot();
+    for (uint64_t run = 0; run < 3; ++run) {
+        for (const EngineRequest& r : base) {
+            for (int32_t c = 0; c < r.n; ++c) {
+                SCOPED_TRACE("run " + std::to_string(run) + " request " + std::to_string(r.id) +
+                             " choice " + std::to_string(c));
+                const Collected& g = got.at(choice_key(r.id + (1000 * run), c));
+                SamplingParams single = r.params;
+                single.seed = *r.params.seed + static_cast<uint64_t>(c);
+                EXPECT_EQ(g.tokens, alone(r.prompt, single));
+                EXPECT_EQ(g.finals, 1);
+                EXPECT_EQ(g.finish, FinishReason::kLength);
+                EXPECT_EQ(g.seed, *single.seed);
+                EXPECT_EQ(g.logprobs.size(), g.tokens.size());
+                EXPECT_TRUE(g.times_stable);
+            }
+        }
+    }
+}
+
+TEST_F(TinyEngine, ChoicesPrefillThePromptOnce) {
+    EngineConfig c = small_config();
+    c.scheduler.max_num_batched_tokens = 64;
+    auto e = make(c);
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.prompt.assign(18, 7);  // four full blocks and a shared half-filled one
+    r.params.max_tokens = 4;
+    r.n = 4;
+    ASSERT_TRUE(e->submit(r).ok());
+    EXPECT_EQ(e->stats().waiting, 4U);
+    ASSERT_TRUE(*e->step());
+    EXPECT_EQ(e->stats().running, 4U);
+    EXPECT_EQ(e->stats().kv_blocks_used, 5);  // the prompt's blocks, counted once
+    ASSERT_TRUE(*e->step());
+    EXPECT_EQ(e->stats().kv_blocks_used, 4 + 4);  // each choice has its own last block now
+    run_to_idle(*e);
+    EXPECT_EQ(e->stats().steps, 4U);  // one prefill, three decode steps
+}
+
+TEST_F(TinyEngine, AStopIdEndsOnlyItsChoiceAndCancelsWork) {
+    auto e = make(small_config());
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.params.temperature = 1.3F;
+    r.params.max_tokens = 12;
+    r.n = 3;
+    // Choice 1's third token becomes a stop id, if it is not in the others' first tokens.
+    std::vector<std::vector<int32_t>> single;
+    for (uint64_t c = 0; c < 3; ++c) {
+        SamplingParams p = r.params;
+        p.seed = *r.params.seed + c;
+        single.push_back(alone(r.prompt, p));
+    }
+    const int32_t stop = single[1][2];
+    r.params.stop_token_ids = {stop};
+    ASSERT_TRUE(e->submit(r).ok());
+    run_to_idle(*e);
+    const auto got = out_.snapshot();
+    for (int32_t c = 0; c < 3; ++c) {
+        const auto& all = single[static_cast<std::size_t>(c)];
+        const auto at = std::ranges::find(all, stop);
+        const Collected& g = got.at(choice_key(r.id, c));
+        EXPECT_EQ(g.finish, at == all.end() ? FinishReason::kLength : FinishReason::kStop) << c;
+        const std::vector<int32_t> want(all.begin(), at == all.end() ? at : at + 1);
+        EXPECT_EQ(g.tokens, want) << c;
+    }
+
+    // One choice cancelled, then the whole request, before and after the prompt is done.
+    EngineRequest again = r;
+    again.id += 1;
+    again.params.stop_token_ids.clear();
+    ASSERT_TRUE(e->submit(again).ok());
+    while (out_.snapshot()[again.id].tokens.empty()) {
+        ASSERT_TRUE(*e->step());
+    }
+    e->cancel_choice(again.id, 1);
+    ASSERT_TRUE(*e->step());
+    EXPECT_EQ(e->stats().running, 2U);
+    EXPECT_TRUE(e->check_invariants().ok()) << e->check_invariants().to_string();
+    e->cancel(again.id);
+    EngineRequest queued = again;
+    queued.id += 1;
+    ASSERT_TRUE(e->submit(queued).ok());
+    e->cancel(queued.id);
+    run_to_idle(*e);
+    const auto after = out_.snapshot();
+    for (const uint64_t id : {again.id, queued.id}) {
+        for (int32_t c = 0; c < 3; ++c) {
+            EXPECT_EQ(after.at(choice_key(id, c)).finish, FinishReason::kAbort) << id << " " << c;
+            EXPECT_EQ(after.at(choice_key(id, c)).finals, 1) << id << " " << c;
+        }
+    }
+    EXPECT_EQ(e->stats().kv_blocks_used, 0);
+}
+
+TEST_F(TinyEngine, BadChoiceCountsAreRefused) {
+    auto e = make(small_config());  // 4 running sequences at most
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.n = 0;
+    EXPECT_EQ(e->submit(r).code(), ErrorCode::kInvalidArgument);
+    r.n = 5;
+    EXPECT_EQ(e->submit(r).code(), ErrorCode::kInvalidArgument);
+}
+
 TEST_F(TinyEngine, ChunkingOffRefusesRequestsLongerThanTheBudget) {
     EngineConfig off = small_config();  // budget 8
     off.scheduler.enable_chunked_prefill = false;
@@ -491,7 +637,10 @@ TEST_F(TinyEngine, CancelAtRandomStepsGivesEverythingBack) {
             small_config(), *model_, [&fresh](EngineOutput o) { fresh.add(o); }, nullptr);
         ASSERT_TRUE(created.ok());
         Engine& e = **created;
-        const auto reqs = requests(12, 10 + seed);
+        auto reqs = requests(12, 10 + seed);
+        for (std::size_t i = 0; i < reqs.size(); i += 3) {
+            reqs[i].n = 2 + static_cast<int32_t>(i % 2);  // ST3: some requests have choices
+        }
         for (const auto& r : reqs) {
             ASSERT_TRUE(e.submit(r).ok());
         }
@@ -512,14 +661,16 @@ TEST_F(TinyEngine, CancelAtRandomStepsGivesEverythingBack) {
         }
         const auto got = fresh.snapshot();
         for (const auto& r : reqs) {
-            const Collected& c = got.at(r.id);
-            EXPECT_EQ(c.finals, 1) << "seed " << seed << " request " << r.id;
-            if (c.finish == FinishReason::kAbort) {
-                EXPECT_TRUE(cancelled.contains(r.id));
-                EXPECT_LE(c.completion, r.params.max_tokens);
-            } else {
-                EXPECT_EQ(c.finish, FinishReason::kLength);
-                EXPECT_EQ(c.tokens.size(), static_cast<std::size_t>(r.params.max_tokens));
+            for (int32_t choice = 0; choice < r.n; ++choice) {
+                const Collected& c = got.at(choice_key(r.id, choice));
+                EXPECT_EQ(c.finals, 1) << "seed " << seed << " request " << r.id;
+                if (c.finish == FinishReason::kAbort) {
+                    EXPECT_TRUE(cancelled.contains(r.id));
+                    EXPECT_LE(c.completion, r.params.max_tokens);
+                } else {
+                    EXPECT_EQ(c.finish, FinishReason::kLength);
+                    EXPECT_EQ(c.tokens.size(), static_cast<std::size_t>(r.params.max_tokens));
+                }
             }
         }
         EXPECT_EQ(e.stats().kv_blocks_used, 0) << "seed " << seed;
