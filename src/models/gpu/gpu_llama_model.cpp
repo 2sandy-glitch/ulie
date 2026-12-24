@@ -18,6 +18,7 @@
 
 #include "backends/cpu/attention/paged_kv.h"
 #include "gpu_ops.h"
+#include "models/attention_window.h"
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/weight_dtype.h"
@@ -59,6 +60,10 @@ Result<DType> pick_weight_dtype(std::string_view setting, const ops::Device& dev
 GpuLlamaModel::GpuLlamaModel(ModelConfig config, cpu::LayerShape shape, ops::Device& device,
                              const GpuModelLimits& limits)
     : config_(std::move(config)), shape_(shape), device_(&device), limits_(limits) {
+    windows_.resize(static_cast<std::size_t>(config_.num_hidden_layers));
+    for (std::size_t i = 0; i < windows_.size(); ++i) {
+        windows_[i] = static_cast<std::size_t>(attention_window(config_, static_cast<int64_t>(i)));
+    }
 }
 
 GpuLlamaModel::~GpuLlamaModel() {
@@ -135,8 +140,9 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
     if (m->weight_dtype_ != DType::kF32) {
         // 16-bit weights: the projections and the LM head use the 16-bit GEMM chain (vendor
         // GemmEx, then generic) and the token embedding the 16-bit table lookup.
-        ULIE_ASSIGN_OR_RETURN(const ops::Selection chosen16,
-                              registry.select(ops::OpKind::kGemm, m->weight_dtype_, device, select));
+        ULIE_ASSIGN_OR_RETURN(
+            const ops::Selection chosen16,
+            registry.select(ops::OpKind::kGemm, m->weight_dtype_, device, select));
         ULIE_RETURN_IF_ERROR(
             registry.select(ops::OpKind::kEmbedding, m->weight_dtype_, device, select).status());
         if (chosen16.impl != "generic") {
@@ -171,8 +177,8 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
         // context needs (capped: past the cap the ranges grow instead).
         constexpr std::size_t kMaxSplits = 64;
         const std::size_t max_context = limits.max_blocks_per_seq * limits.block_size;
-        const std::size_t splits =
-            std::min(kMaxSplits, (max_context + kernels.split_kv_chunk - 1) / kernels.split_kv_chunk);
+        const std::size_t splits = std::min(
+            kMaxSplits, (max_context + kernels.split_kv_chunk - 1) / kernels.split_kv_chunk);
         if (splits > 1) {
             const cpu::LayerShape& s = m->shape_;
             const std::size_t floats = limits.max_seqs * s.heads * splits * (s.head_dim + 2);
@@ -448,8 +454,7 @@ Status GpuLlamaModel::stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_
         }
         const auto s = static_cast<std::size_t>(row);
         if (batch.positions[t] >= 0) {
-            max_visible_ =
-                std::max(max_visible_, static_cast<std::size_t>(batch.positions[t]) + 1);
+            max_visible_ = std::max(max_visible_, static_cast<std::size_t>(batch.positions[t]) + 1);
         }
         const int32_t begin = batch.indptr[s];
         const int32_t end = batch.indptr[s + 1];
@@ -573,15 +578,17 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_
         .token_seq = device_input<const int32_t>(layout_.token_seq),
         .n_seqs = n_seqs,
         .indptr = device_input<const int32_t>(layout_.indptr),
-        .indices = device_input<const int32_t>(layout_.indices)};
+        .indices = device_input<const int32_t>(layout_.indices),
+        .window = windows_[layer]};
     if (decode_kernel_ && n_tiles == n) {
         // Split-KV when a context is longer than one chunk and the workspace holds the step.
         if (split_.chunk > 0 && n <= limits_.max_seqs) {
+            const std::size_t max_keys =
+                args.window > 0 ? std::min(max_visible_, args.window) : max_visible_;
             ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention_split(d, args, kv_[layer], split_,
-                                                                  max_visible_, counters + 2, st));
+                                                                  max_keys, counters + 2, st));
         } else {
-            ULIE_RETURN_IF_ERROR(
-                ulie::gpu::paged_attention(d, args, kv_[layer], counters + 2, st));
+            ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention(d, args, kv_[layer], counters + 2, st));
         }
     } else {
         ULIE_RETURN_IF_ERROR(ulie::gpu::paged_prefill_attention(
@@ -594,10 +601,13 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_
     ULIE_RETURN_IF_ERROR(ulie::gpu::add(d, hidden_, proj_, hidden_, n * s.hidden, st));
     ULIE_RETURN_IF_ERROR(
         ulie::gpu::rms_norm(d, hidden_, w.post_norm, normed_, n, s.hidden, s.rms_eps, st));
-    ULIE_RETURN_IF_ERROR(linear(normed_, n, s.hidden, w.gate_proj, w16.gate_proj, nullptr, s.intermediate, gate_));
-    ULIE_RETURN_IF_ERROR(linear(normed_, n, s.hidden, w.up_proj, w16.up_proj, nullptr, s.intermediate, up_));
+    ULIE_RETURN_IF_ERROR(
+        linear(normed_, n, s.hidden, w.gate_proj, w16.gate_proj, nullptr, s.intermediate, gate_));
+    ULIE_RETURN_IF_ERROR(
+        linear(normed_, n, s.hidden, w.up_proj, w16.up_proj, nullptr, s.intermediate, up_));
     ULIE_RETURN_IF_ERROR(ulie::gpu::silu_mul(d, gate_, up_, gate_, n * s.intermediate, st));
-    ULIE_RETURN_IF_ERROR(linear(gate_, n, s.intermediate, w.down_proj, w16.down_proj, nullptr, s.hidden, proj_));
+    ULIE_RETURN_IF_ERROR(
+        linear(gate_, n, s.intermediate, w.down_proj, w16.down_proj, nullptr, s.hidden, proj_));
     return ulie::gpu::add(d, hidden_, proj_, hidden_, n * s.hidden, st);
 }
 

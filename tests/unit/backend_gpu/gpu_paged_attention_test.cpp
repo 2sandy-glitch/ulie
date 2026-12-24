@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include "backends/cpu/attention/paged_kv.h"
+#include "backends/cpu/cpu_kernels.h"
 #include "gpu_device.h"
 #include "gpu_ops.h"
 #include "ops/device.h"
@@ -204,20 +205,23 @@ Layer fill_layer(Gpu& g, const Shape& s, const Pages& p, std::mt19937& rng) {
 std::vector<float> attention_bounds(const Shape& s, const Pages& p, const Layer& L,
                                     const std::vector<float>& q, const std::vector<int32_t>& seq,
                                     const std::vector<int32_t>& pos, float scale,
-                                    const std::vector<float>& want, size_t splits = 1) {
+                                    const std::vector<float>& want, size_t splits = 1,
+                                    size_t window = 0) {
     const size_t d = s.head_dim;
     const size_t row = s.kv_heads * d;
     const size_t group = s.n_heads / s.kv_heads;
     std::vector<float> bound(want.size());
     for (size_t t = 0; t < seq.size(); ++t) {
         const int32_t* blocks = p.indices.data() + p.indptr[static_cast<size_t>(seq[t])];
-        const auto n = static_cast<size_t>(pos[t]) + 1;
+        const auto end = static_cast<size_t>(pos[t]) + 1;
+        const size_t first = ulie::cpu::first_visible_key(end - 1, window);
+        const size_t n = end - first;
         for (size_t h = 0; h < s.n_heads; ++h) {
             const float* qh = q.data() + ((t * s.n_heads) + h) * d;
             const size_t off = (h / group) * d;
             double big_s = 0.0;
             std::vector<double> big_v(d, 0.0);
-            for (size_t j = 0; j < n; ++j) {
+            for (size_t j = first; j < end; ++j) {
                 const auto b = static_cast<size_t>(blocks[j / s.block_size]);
                 const size_t base = ((b * s.block_size) + (j % s.block_size)) * row + off;
                 double sum = 0.0;
@@ -259,7 +263,8 @@ std::vector<ulie::gpu::PrefillTile> make_tiles(const std::vector<int32_t>& seq) 
 
 // Runs GPU and oracle attention for the tokens (seq[t], pos[t]) and compares them; with
 // `prefill`, through paged_prefill_attention over make_tiles(seq).
-// With `split` (and not prefill), through paged_attention_split with that chunk and cap.
+// With `split` (and not prefill), through paged_attention_split with that chunk and cap. `window`:
+// the sliding window of both sides (T38; 0: full causal attention).
 struct SplitCase {
     size_t chunk = 0;
     size_t max_splits = 0;
@@ -267,7 +272,8 @@ struct SplitCase {
 
 void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
                      const std::vector<int32_t>& seq, const std::vector<int32_t>& pos,
-                     std::mt19937& rng, bool prefill = false, const SplitCase* split = nullptr) {
+                     std::mt19937& rng, bool prefill = false, const SplitCase* split = nullptr,
+                     size_t window = 0) {
     const size_t n = seq.size();
     const size_t q_floats = n * s.n_heads * s.head_dim;
     const std::vector<float> q = random_floats(q_floats, rng);
@@ -285,7 +291,8 @@ void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
                                      .token_seq = seq.data(),
                                      .n_seqs = p.indptr.size() - 1,
                                      .indptr = p.indptr.data(),
-                                     .indices = p.indices.data()};
+                                     .indices = p.indices.data(),
+                                     .window = window};
     ASSERT_TRUE(ulie::cpu::paged_attention_ref(ca, L.cpu).ok());
 
     size_t splits = 1;
@@ -308,7 +315,8 @@ void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
                                      .token_seq = static_cast<const int32_t*>(seq_d.data()),
                                      .n_seqs = p.indptr.size() - 1,
                                      .indptr = static_cast<const int32_t*>(indptr_d.data()),
-                                     .indices = static_cast<const int32_t*>(indices_d.data())};
+                                     .indices = static_cast<const int32_t*>(indices_d.data()),
+                                     .window = window};
     if (prefill) {
         const std::vector<ulie::gpu::PrefillTile> tiles = make_tiles(seq);
         const Buffer tiles_d = raw_to_device(*g.dev, tiles);
@@ -321,7 +329,9 @@ void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
     } else if (split != nullptr) {
         size_t max_visible = 0;
         for (const int32_t x : pos) {
-            max_visible = std::max(max_visible, static_cast<size_t>(x) + 1);
+            const auto end = static_cast<size_t>(x) + 1;
+            max_visible =
+                std::max(max_visible, end - ulie::cpu::first_visible_key(end - 1, window));
         }
         const size_t cap = n * s.n_heads * split->max_splits * (s.head_dim + 2);
         auto work = ulie_test::alloc_poisoned(*g.dev, cap);
@@ -347,7 +357,8 @@ void check_attention(Gpu& g, const Shape& s, const Pages& p, Layer& L,
     EXPECT_EQ(read_counter(*g.dev, bad), 0U) << name(s);
     auto got = ulie_test::download_checked(*g.dev, *out_d);
     ASSERT_TRUE(got.ok()) << name(s) << ": " << got.status().message();
-    const std::vector<float> bound = attention_bounds(s, p, L, q, seq, pos, scale, want, splits);
+    const std::vector<float> bound =
+        attention_bounds(s, p, L, q, seq, pos, scale, want, splits, window);
     EXPECT_EQ(ulie_test::first_mismatch(*got, want, bound, [](size_t) { return false; }), "")
         << name(s);
 }
@@ -608,10 +619,18 @@ TEST(GpuSplitKv, RefusesAMissingOrSmallWorkspace) {
     const int32_t zero = 0;
     const ulie::gpu::PagedKvView kv{
         .k = &dummy, .v = &dummy, .num_blocks = 1, .block_size = 1, .kv_heads = 1, .head_dim = 4};
-    const ulie::gpu::PagedAttentionArgs a{.n_tokens = 1, .n_heads = 1, .n_kv_heads = 1,
-                                          .head_dim = 4, .scale = 1.0F, .q = &dummy,
-                                          .out = &dummy, .positions = &zero, .token_seq = &zero,
-                                          .n_seqs = 1, .indptr = &zero, .indices = &zero};
+    const ulie::gpu::PagedAttentionArgs a{.n_tokens = 1,
+                                          .n_heads = 1,
+                                          .n_kv_heads = 1,
+                                          .head_dim = 4,
+                                          .scale = 1.0F,
+                                          .q = &dummy,
+                                          .out = &dummy,
+                                          .positions = &zero,
+                                          .token_seq = &zero,
+                                          .n_seqs = 1,
+                                          .indptr = &zero,
+                                          .indices = &zero};
     EXPECT_EQ(ulie::gpu::paged_attention_split(*g.dev, a, kv, {.max_splits = 4, .chunk = 2}, 8,
                                                nullptr, *g.stream)
                   .code(),
@@ -772,5 +791,189 @@ TEST(GpuPagedPrefill, StrayAndMalformedTiles) {
     }
     for (size_t i = 3 * per_token; i < 4 * per_token; ++i) {
         ASSERT_TRUE(ulie_test::is_poison((*got)[i])) << "malformed tile element " << i;
+    }
+}
+
+// ---- Sliding window (T38) -----------------------------------------------------------------------
+// A query at position p sees keys max(0, p - window + 1) .. p, the CPU rule (T37). The three
+// kernels run against the double oracle with the same window.
+
+namespace {
+
+// Every (sequence, position) of `p` in a shuffled order.
+void shuffled_tokens(const Pages& p, std::mt19937& rng, std::vector<int32_t>& seq,
+                     std::vector<int32_t>& pos) {
+    std::vector<size_t> order(p.tok_seq.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::shuffle(order.begin(), order.end(), rng);
+    for (const size_t i : order) {
+        seq.push_back(p.tok_seq[i]);
+        pos.push_back(p.tok_pos[i]);
+    }
+}
+
+// Block borders of 16, 3 and 7, a tile of 8, a key chunk of 16, and windows over some contexts.
+constexpr size_t kWindows[] = {1, 2, 3, 8, 16, 17, 63, 100, 1000};
+
+}  // namespace
+
+TEST(GpuSlidingWindow, DecodeMatchesOracle) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(3800);
+    for (const Shape& s : kShapes) {
+        const Pages p = make_pages({5, 33, 70}, s.block_size, rng);
+        Layer L = fill_layer(g, s, p, rng);
+        std::vector<int32_t> seq;
+        std::vector<int32_t> pos;
+        shuffled_tokens(p, rng, seq, pos);
+        for (const size_t window : kWindows) {
+            SCOPED_TRACE("window " + std::to_string(window));
+            check_attention(g, s, p, L, seq, pos, rng, false, nullptr, window);
+        }
+    }
+}
+
+TEST(GpuSlidingWindow, SplitKvMatchesOracle) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(3801);
+    const std::vector<Shape> shapes = {
+        {.n_heads = 8, .kv_heads = 2, .head_dim = 128, .block_size = 16},
+        {.n_heads = 6, .kv_heads = 3, .head_dim = 40, .block_size = 3},
+    };
+    const std::vector<size_t> lengths = {1, 255, 256, 257, 1000, 4096, 8191};
+    const SplitCase cases[] = {{.chunk = 256, .max_splits = 64}, {.chunk = 64, .max_splits = 5}};
+    for (const Shape& s : shapes) {
+        const Pages p = make_pages(lengths, s.block_size, rng);
+        Layer L = fill_layer(g, s, p, rng);
+        std::vector<int32_t> seq;
+        std::vector<int32_t> pos;
+        for (size_t i = 0; i < lengths.size(); ++i) {
+            seq.push_back(static_cast<int32_t>(i));
+            pos.push_back(static_cast<int32_t>(lengths[i] - 1));
+        }
+        for (const SplitCase& c : cases) {
+            for (const size_t window :
+                 {size_t{1}, size_t{256}, size_t{257}, size_t{1000}, size_t{4096}, size_t{10000}}) {
+                SCOPED_TRACE("chunk " + std::to_string(c.chunk) + " window " +
+                             std::to_string(window));
+                check_attention(g, s, p, L, seq, pos, rng, false, &c, window);
+            }
+        }
+    }
+}
+
+TEST(GpuSlidingWindow, PrefillMatchesOracle) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(3802);
+    for (const Shape& s : kShapes) {
+        const Pages p = make_pages({1, 9, 40, 129}, s.block_size, rng);
+        Layer L = fill_layer(g, s, p, rng);
+        std::vector<int32_t> seq;
+        std::vector<int32_t> pos;
+        shuffled_tokens(p, rng, seq, pos);
+        for (const size_t window : kWindows) {
+            SCOPED_TRACE("window " + std::to_string(window));
+            check_attention(g, s, p, L, p.tok_seq, p.tok_pos, rng, /*prefill=*/true, nullptr,
+                            window);
+            check_attention(g, s, p, L, seq, pos, rng, /*prefill=*/true, nullptr, window);
+        }
+    }
+}
+
+// Blocks wholly before the first visible key may be freed (-1): the kernels neither check nor read
+// them. The last ten tokens of each sequence run in one step, as a prefill chunk would.
+TEST(GpuSlidingWindow, BlocksBeforeTheWindowAreNeverRead) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(3803);
+    const SplitCase split{.chunk = 4, .max_splits = 64};
+    constexpr size_t kWindow = 9;
+    constexpr size_t kLast = 10;
+    for (const Shape& s : kShapes) {
+        const std::vector<size_t> lengths = {33, 70};
+        Pages p = make_pages(lengths, s.block_size, rng);
+        Layer L = fill_layer(g, s, p, rng);
+        std::vector<int32_t> seq;
+        std::vector<int32_t> pos;
+        for (size_t i = 0; i < lengths.size(); ++i) {
+            const size_t from = lengths[i] - kLast;
+            const size_t keep = ulie::cpu::first_visible_key(from, kWindow) / s.block_size;
+            for (size_t b = 0; b < keep; ++b) {
+                p.indices[static_cast<size_t>(p.indptr[i]) + b] = -1;
+            }
+            for (size_t x = from; x < lengths[i]; ++x) {
+                seq.push_back(static_cast<int32_t>(i));
+                pos.push_back(static_cast<int32_t>(x));
+            }
+        }
+        check_attention(g, s, p, L, seq, pos, rng, false, nullptr, kWindow);
+        check_attention(g, s, p, L, seq, pos, rng, false, &split, kWindow);
+        check_attention(g, s, p, L, seq, pos, rng, /*prefill=*/true, nullptr, kWindow);
+    }
+}
+
+// A freed block inside the window is still a bad token on all three paths: zeros, counted once.
+TEST(GpuSlidingWindow, AFreedBlockInsideTheWindowIsCounted) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(3804);
+    const Shape s{.n_heads = 4, .kv_heads = 2, .head_dim = 32, .block_size = 4};
+    Pages p = make_pages({40}, s.block_size, rng);
+    Layer L = fill_layer(g, s, p, rng);
+    p.indices[8] = -1;  // positions 32..35
+    // Window 4: position 31 sees 28..31 (good), 39 sees 36..39 (good), 35 sees 32..35 (bad).
+    const std::vector<int32_t> seq = {0, 0, 0};
+    const std::vector<int32_t> pos = {31, 39, 35};
+    const size_t per_token = s.n_heads * s.head_dim;
+    const size_t q_floats = seq.size() * per_token;
+    const PoisonedArray q_d = to_device(*g.dev, random_floats(q_floats, rng));
+    const Buffer pos_d = raw_to_device(*g.dev, pos);
+    const Buffer seq_d = raw_to_device(*g.dev, seq);
+    const Buffer indptr_d = raw_to_device(*g.dev, p.indptr);
+    const Buffer indices_d = raw_to_device(*g.dev, p.indices);
+    const std::vector<ulie::gpu::PrefillTile> tiles = {{.first_token = 0, .n_tokens = 3}};
+    const Buffer tiles_d = raw_to_device(*g.dev, tiles);
+    const size_t cap = seq.size() * s.n_heads * 8 * (s.head_dim + 2);
+    auto work = ulie_test::alloc_poisoned(*g.dev, cap);
+    ASSERT_TRUE(work.ok());
+    for (int path = 0; path < 3; ++path) {
+        SCOPED_TRACE(path == 0 ? "decode" : path == 1 ? "split" : "prefill");
+        auto out_d = ulie_test::alloc_poisoned(*g.dev, q_floats);
+        ASSERT_TRUE(out_d.ok());
+        const Buffer bad = raw_to_device(*g.dev, std::vector<unsigned>{0});
+        auto* counter = static_cast<unsigned*>(bad.data());
+        const ulie::gpu::PagedAttentionArgs ga{
+            .n_tokens = seq.size(),
+            .n_heads = s.n_heads,
+            .n_kv_heads = s.kv_heads,
+            .head_dim = s.head_dim,
+            .scale = 0.5F,
+            .q = q_d.data(),
+            .out = out_d->data(),
+            .positions = static_cast<const int32_t*>(pos_d.data()),
+            .token_seq = static_cast<const int32_t*>(seq_d.data()),
+            .n_seqs = 1,
+            .indptr = static_cast<const int32_t*>(indptr_d.data()),
+            .indices = static_cast<const int32_t*>(indices_d.data()),
+            .window = 4};
+        const ulie::Status run =
+            path == 0 ? ulie::gpu::paged_attention(*g.dev, ga, L.gpu, counter, *g.stream)
+            : path == 1
+                ? ulie::gpu::paged_attention_split(
+                      *g.dev, ga, L.gpu,
+                      {.partial = work->data(), .capacity = cap, .max_splits = 8, .chunk = 2}, 4,
+                      counter, *g.stream)
+                : ulie::gpu::paged_prefill_attention(
+                      *g.dev, ga, L.gpu, static_cast<const ulie::gpu::PrefillTile*>(tiles_d.data()),
+                      tiles.size(), counter, *g.stream);
+        ASSERT_TRUE(run.ok()) << run.to_string();
+        ASSERT_TRUE(g.stream->synchronize().ok());
+        EXPECT_EQ(read_counter(*g.dev, bad), 1U);
+        auto got = ulie_test::download_checked(*g.dev, *out_d);
+        ASSERT_TRUE(got.ok()) << got.status().message();
+        for (size_t i = 0; i < 2 * per_token; ++i) {
+            ASSERT_FALSE(std::isnan((*got)[i])) << "good token element " << i;
+        }
+        for (size_t i = 2 * per_token; i < q_floats; ++i) {
+            ASSERT_EQ((*got)[i], 0.0F) << "bad token element " << i;
+        }
     }
 }

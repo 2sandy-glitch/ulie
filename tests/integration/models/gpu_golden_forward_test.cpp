@@ -42,6 +42,7 @@
 
 #include "engine/engine.h"
 #include "engine/gpu/gpu_model_runner.h"
+#include "golden_files.h"
 #include "gpu_device.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/gpu/gpu_llama_model.h"
@@ -203,7 +204,16 @@ protected:
         if (!fs::exists(snapshot / "config.json") || !has_weights) {
             GTEST_SKIP() << "weights of " << repo << "@" << revision << " are not in " << snapshot;
         }
-        auto host = LlamaCpuModel::load(snapshot, nullptr);
+        // One folder per test: ctest may run several tests of one model at the same time.
+        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+        std::string test = std::string(info->test_suite_name()) + "_" + info->name();
+        std::replace(test.begin(), test.end(), '/', '_');
+        const fs::path scratch = fs::temp_directory_path() / ("ulie_golden_" + test);
+        const fs::path model_dir = ulie_golden::golden_model_dir(manifest, snapshot, scratch);
+        if (model_dir == scratch) {
+            overridden_ = scratch;
+        }
+        auto host = LlamaCpuModel::load(model_dir, nullptr);
         ASSERT_TRUE(host.ok()) << host.status().to_string();
         auto model = GpuLlamaModel::create(*host, *device_, kLimits, &log_, kernels);
         ASSERT_TRUE(model.ok()) << model.status().to_string();
@@ -228,6 +238,14 @@ protected:
             prompts_.push_back(std::move(p));
         }
     }
+
+    void TearDown() override {
+        if (!overridden_.empty()) {
+            fs::remove_all(overridden_);
+        }
+    }
+
+    fs::path overridden_;  // the scratch model folder of a golden with config_overrides
 
     // Room for every golden prompt plus its generation (the longest is under 300 tokens), one
     // sequence per prompt; small enough that a 3B FP32 model still fits a 16 GB card.
@@ -419,7 +437,8 @@ std::string param_name(std::string name) {
 
 INSTANTIATE_TEST_SUITE_P(Models, GpuGoldenForward,
                          ::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
-                                           "tiny-llama3.2", "extra"),
+                                           "tiny-llama3.2", "tiny-qwen2.5-swa", "tiny-mistral",
+                                           "tiny-mistral-swa", "extra"),
                          [](const ::testing::TestParamInfo<std::string>& param) {
                              return param_name(param.param);
                          });
@@ -427,9 +446,9 @@ INSTANTIATE_TEST_SUITE_P(Models, GpuGoldenForward,
 // T27: each fast kernel switched off in turn. The output must still equal the golden ids (same
 // rule: near-ties only) and the choice must be in the log.
 struct Fallback {
-    const char* name;        // test name part
-    const char* force_impl;  // the force-impl value (ULIE_FORCE_IMPL)
-    bool decode_kernel;      // false: decode steps run the tiled prefill attention kernel
+    const char* name;                  // test name part
+    const char* force_impl;            // the force-impl value (ULIE_FORCE_IMPL)
+    bool decode_kernel;                // false: decode steps run the tiled prefill attention kernel
     std::size_t split_kv_chunk = 256;  // ST7: keys per split-KV range; 0: split-KV off
 };
 
@@ -457,10 +476,9 @@ protected:
         auto forced = ulie::ops::parse_force_impl(f.force_impl);
         ASSERT_TRUE(forced.ok()) << forced.status().to_string();
         forced_ = std::move(forced).value();
-        load(std::get<0>(GetParam()),
-             GpuKernelOptions{.forced_impls = forced_,
-                              .decode_kernel = f.decode_kernel,
-                              .split_kv_chunk = f.split_kv_chunk});
+        load(std::get<0>(GetParam()), GpuKernelOptions{.forced_impls = forced_,
+                                                       .decode_kernel = f.decode_kernel,
+                                                       .split_kv_chunk = f.split_kv_chunk});
     }
 
     // The fallback chosen at load is the one asked for, and the log says so.
@@ -502,14 +520,14 @@ TEST_P(GpuFallbackGolden, GreedyIdsMatchHuggingFaceThroughTheEngine) {
     check_engine();
 }
 
-INSTANTIATE_TEST_SUITE_P(Kernels, GpuFallbackGolden,
-                         ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3",
-                                                              "tiny-qwen2.5", "tiny-llama3.2"),
-                                            ::testing::ValuesIn(kFallbacks)),
-                         [](const ::testing::TestParamInfo<FallbackParam>& param) {
-                             return param_name(std::get<0>(param.param)) + "_" +
-                                    std::get<1>(param.param).name;
-                         });
+INSTANTIATE_TEST_SUITE_P(
+    Kernels, GpuFallbackGolden,
+    ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
+                                         "tiny-llama3.2", "tiny-qwen2.5-swa", "tiny-mistral-swa"),
+                       ::testing::ValuesIn(kFallbacks)),
+    [](const ::testing::TestParamInfo<FallbackParam>& param) {
+        return param_name(std::get<0>(param.param)) + "_" + std::get<1>(param.param).name;
+    });
 
 // #59 (ST8): BF16 and FP16 weights. tolerances.json has no 16-bit rule yet (D27: Santhosh sets
 // it after these numbers), so this test asserts only that the run works and every logit is
@@ -561,8 +579,8 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
                                                       .indices = blocks,
                                                       .logit_tokens = logit_tokens};
             ASSERT_TRUE(model_->forward_paged(batch, logits).ok());
-            ASSERT_TRUE(std::all_of(logits.begin(), logits.end(),
-                                    [](float v) { return std::isfinite(v); }))
+            ASSERT_TRUE(
+                std::all_of(logits.begin(), logits.end(), [](float v) { return std::isfinite(v); }))
                 << "non-finite logit at step " << s;
             done = ids.size();
             for (std::size_t j = 0; j < p.k; ++j) {
@@ -574,9 +592,10 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
             const auto top = static_cast<int32_t>(std::max_element(logits.begin(), logits.end()) -
                                                   logits.begin());
             if (top != p.want[s]) {
-                std::cout << "[gpu w16] " << name_ << " " << ulie::dtype_name(model_->weight_dtype())
-                          << " " << p.id << ": first divergence at step " << s << " of "
-                          << p.want.size() << ", golden top-1/top-2 gap " << p.gap[s] << "\n";
+                std::cout << "[gpu w16] " << name_ << " "
+                          << ulie::dtype_name(model_->weight_dtype()) << " " << p.id
+                          << ": first divergence at step " << s << " of " << p.want.size()
+                          << ", golden top-1/top-2 gap " << p.gap[s] << "\n";
                 break;
             }
             ++matched;
@@ -585,8 +604,7 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
         steps_total += p.want.size();
         steps_matched += matched;
         prompts_full += matched == p.want.size() ? 1 : 0;
-        worst_ratio =
-            std::max(worst_ratio, err_max / (logits_atol_ + (logits_rtol_ * golden_max)));
+        worst_ratio = std::max(worst_ratio, err_max / (logits_atol_ + (logits_rtol_ * golden_max)));
     }
     std::cout << "[gpu w16] " << name_ << " " << ulie::dtype_name(model_->weight_dtype()) << ": "
               << prompts_full << "/" << prompts_.size() << " prompts match every step, "
@@ -595,15 +613,14 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
               << worst_ratio << " x the GPU FP32 limit (no 16-bit rule yet, D27)\n";
 }
 
-INSTANTIATE_TEST_SUITE_P(Weights, GpuW16Golden,
-                         ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3",
-                                                              "tiny-qwen2.5", "tiny-llama3.2",
-                                                              "extra"),
-                                            ::testing::Values(ulie::DType::kBF16,
-                                                              ulie::DType::kF16)),
-                         [](const ::testing::TestParamInfo<W16Param>& param) {
-                             return param_name(std::get<0>(param.param)) + "_" +
-                                    std::string(ulie::dtype_name(std::get<1>(param.param)));
-                         });
+INSTANTIATE_TEST_SUITE_P(
+    Weights, GpuW16Golden,
+    ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
+                                         "tiny-llama3.2", "extra"),
+                       ::testing::Values(ulie::DType::kBF16, ulie::DType::kF16)),
+    [](const ::testing::TestParamInfo<W16Param>& param) {
+        return param_name(std::get<0>(param.param)) + "_" +
+               std::string(ulie::dtype_name(std::get<1>(param.param)));
+    });
 
 }  // namespace

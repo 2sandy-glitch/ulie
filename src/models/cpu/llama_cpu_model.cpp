@@ -20,6 +20,7 @@
 
 #include "backends/cpu/attention/paged_kv.h"
 #include "backends/cpu/cpu_kernels.h"
+#include "models/attention_window.h"
 #include "models/cpu/aligned_floats.h"
 #include "models/cpu/contiguous_kv_cache.h"
 #include "models/cpu/decoder_layer.h"
@@ -40,6 +41,14 @@ LlamaCpuModel::LlamaCpuModel(ModelConfig config, WeightStore weights,
       kernels_(&kernels),
       shape_(shape),
       inv_freq_(std::move(inv_freq)) {
+    windows_.resize(static_cast<std::size_t>(config_.num_hidden_layers));
+    for (std::size_t i = 0; i < windows_.size(); ++i) {
+        windows_[i] = static_cast<std::size_t>(attention_window(config_, static_cast<int64_t>(i)));
+    }
+}
+
+std::size_t LlamaCpuModel::kv_free_window() const noexcept {
+    return static_cast<std::size_t>(models::kv_free_window(config_));
 }
 
 Result<LlamaCpuModel> LlamaCpuModel::from_parts(ModelConfig config, WeightStore weights,
@@ -157,8 +166,8 @@ Status LlamaCpuModel::forward(std::span<const int32_t> ids, ContiguousKvCache& c
     LayerWorkspace ws(shape_, n);
     for (std::size_t layer = 0; layer < w.layers.size(); ++layer) {
         ULIE_RETURN_IF_ERROR(decoder_layer_forward(k, shape_, w.layers[layer], inv_freq_.data(),
-                                                   positions.data(), n, layer, cache, x.data(),
-                                                   ws));
+                                                   positions.data(), n, layer, cache, x.data(), ws,
+                                                   windows_[layer]));
         if (trace != nullptr) {
             (*trace)(TracePoint::kLayerOutput, static_cast<int>(layer), x.span(), n);
         }
@@ -253,8 +262,9 @@ Status LlamaCpuModel::forward_paged(const PagedBatch& batch, ulie::cpu::CpuPaged
     step.slots = slots.data();
     LayerWorkspace ws(shape_, n);
     for (std::size_t layer = 0; layer < w.layers.size(); ++layer) {
-        ULIE_RETURN_IF_ERROR(decoder_layer_forward_paged(
-            k, shape_, w.layers[layer], inv_freq_.data(), step, kv.layer(layer), x.data(), ws));
+        ULIE_RETURN_IF_ERROR(decoder_layer_forward_paged(k, shape_, w.layers[layer],
+                                                         inv_freq_.data(), step, kv.layer(layer),
+                                                         x.data(), ws, windows_[layer]));
         if (trace != nullptr) {
             (*trace)(TracePoint::kLayerOutput, static_cast<int>(layer), x.span(), n);
         }

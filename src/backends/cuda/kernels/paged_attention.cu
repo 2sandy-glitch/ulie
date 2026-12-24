@@ -7,6 +7,7 @@
 // tests/unit/backend_gpu/gpu_paged_attention_test.cpp. Warp-level work goes through gpu_compat.h.
 
 #include <algorithm>
+#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -60,8 +61,15 @@ __global__ void paged_kv_write_kernel(PagedKvView kv, const int64_t* slots, cons
     }
 }
 
+// First key position a query at `pos` sees under a sliding window (0: no window): the rule of
+// cpu::first_visible_key.
+__device__ size_t first_key_of(size_t pos, size_t window) {
+    return window == 0 || pos + 1 <= window ? 0 : pos + 1 - window;
+}
+
 // True when token t's page-table row, position and every block it reads are valid: the same
-// checks as the CPU check_paged_args, done on the device because the tables live there.
+// checks as the CPU check_paged_args, done on the device because the tables live there. Blocks
+// before a sliding window are not read, so they may be freed (-1).
 __device__ bool token_ok(const PagedAttentionArgs& a, const PagedKvView& kv, size_t t) {
     const int32_t s = a.token_seq[t];
     if (s < 0 || static_cast<size_t>(s) >= a.n_seqs) {
@@ -77,7 +85,8 @@ __device__ bool token_ok(const PagedAttentionArgs& a, const PagedKvView& kv, siz
     if (needed > static_cast<size_t>(last - first)) {
         return false;
     }
-    for (size_t i = 0; i < needed; ++i) {
+    const size_t first_block = first_key_of(static_cast<size_t>(pos), a.window) / kv.block_size;
+    for (size_t i = first_block; i < needed; ++i) {
         const int32_t b = a.indices[static_cast<size_t>(first) + i];
         if (b < 0 || static_cast<size_t>(b) >= kv.num_blocks) {
             return false;
@@ -92,8 +101,9 @@ __device__ bool token_ok(const PagedAttentionArgs& a, const PagedKvView& kv, siz
 //   M = max_w m_w,  out = sum_w acc_w * exp(m_w - M) / sum_w l_w * exp(m_w - M).
 // A bad token (token_ok false) gets a zero output and adds 1 to *bad_tokens once.
 //
-// Split-KV (ST7, D48): with `partial` set, block (x, y) handles only keys [y * split_len,
-// (y + 1) * split_len) of its token and writes the unnormalized partial result instead of the
+// Split-KV (ST7, D48): with `partial` set, block (x, y) handles only the visible keys
+// [y * split_len, (y + 1) * split_len) of its token, counted from its first visible key (0 without
+// a sliding window), and writes the unnormalized partial result instead of the
 // output: [m, l, acc[0 .. head_dim)] at partial + ((t * n_heads + h) * gridDim.y + y) * (d + 2),
 // with m the block's running max, l = sum exp(s - m) and acc = sum exp(s - m) v. A split with no
 // keys writes m = -inf, l = 0. paged_attention_merge_kernel combines the splits.
@@ -145,7 +155,8 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     const size_t kv_off = (h / (a.n_heads / a.n_kv_heads)) * d;
     const int32_t* blocks = a.indices + a.indptr[a.token_seq[t]];
     const size_t all_keys = static_cast<size_t>(a.positions[t]) + 1;
-    const size_t first_key = slot == nullptr ? 0 : split * split_len;
+    const size_t window_start = first_key_of(all_keys - 1, a.window);
+    const size_t first_key = slot == nullptr ? window_start : window_start + split * split_len;
     const size_t split_end = first_key + split_len;
     const size_t visible = (slot == nullptr || all_keys < split_end) ? all_keys : split_end;
 
@@ -269,7 +280,8 @@ constexpr int kKeyChunk = 16;       // keys staged in shared memory at a time
 // Prefill: one block per (tile, query head). The tile's tokens (at most kPrefillTile, one
 // sequence) share every key read: the block stages kKeyChunk keys and values of the KV head in
 // shared memory, and warp w runs the online softmax of token w over them, skipping keys past its
-// position. One warp per token walks the keys in order, so each token's sums run in key order.
+// position and before its sliding window. One warp per token walks the keys in order, so each
+// token's sums run in key order.
 // A token that is invalid, or not of the tile's sequence, gets zeros and is counted (head 0).
 __global__ void paged_prefill_kernel(PagedAttentionArgs a, PagedKvView kv, const PrefillTile* tiles,
                                      unsigned* bad_tokens) {
@@ -278,6 +290,7 @@ __global__ void paged_prefill_kernel(PagedAttentionArgs a, PagedKvView kv, const
     __shared__ float v_s[kKeyChunk][kMaxPagedHeadDim];
     __shared__ int ok_s[kPrefillTile];
     __shared__ int visible_s;
+    __shared__ int start_s;  // the first key any token of the tile sees
 
     const PrefillTile tile = tiles[blockIdx.x / a.n_heads];
     const size_t h = blockIdx.x % a.n_heads;
@@ -293,19 +306,24 @@ __global__ void paged_prefill_kernel(PagedAttentionArgs a, PagedKvView kv, const
 
     if (threadIdx.x == 0) {
         int visible = 0;
+        int start = INT_MAX;
         const int32_t seq = a.token_seq[first];
         for (int w = 0; w < n; ++w) {
             const size_t t = first + static_cast<size_t>(w);
             const bool ok = a.token_seq[t] == seq && token_ok(a, kv, t);
             ok_s[w] = ok ? 1 : 0;
-            if (ok && a.positions[t] + 1 > visible) {
-                visible = a.positions[t] + 1;
+            if (ok) {
+                const int32_t p = a.positions[t];
+                const int own = static_cast<int>(first_key_of(static_cast<size_t>(p), a.window));
+                visible = p + 1 > visible ? p + 1 : visible;
+                start = own < start ? own : start;
             }
             if (!ok && h == 0 && bad_tokens != nullptr) {
                 atomicAdd(bad_tokens, 1U);
             }
         }
         visible_s = visible;
+        start_s = start;
     }
     for (size_t x = threadIdx.x; x < static_cast<size_t>(n) * d; x += blockDim.x) {
         const size_t w = x / d;
@@ -317,6 +335,8 @@ __global__ void paged_prefill_kernel(PagedAttentionArgs a, PagedKvView kv, const
     const size_t kv_off = (h / (a.n_heads / a.n_kv_heads)) * d;
     const bool mine = warp < n && ok_s[warp] != 0;
     const int32_t pos = mine ? a.positions[first + static_cast<size_t>(warp)] : -1;
+    const int32_t lo =
+        mine ? static_cast<int32_t>(first_key_of(static_cast<size_t>(pos), a.window)) : 0;
     const int32_t* blocks = visible_s > 0 ? a.indices + a.indptr[a.token_seq[first]] : nullptr;
 
     float m = -INFINITY;
@@ -326,19 +346,23 @@ __global__ void paged_prefill_kernel(PagedAttentionArgs a, PagedKvView kv, const
     for (int c = 0; c < kPerLane; ++c) {
         acc[c] = 0.0F;
     }
-    for (int c0 = 0; c0 < visible_s; c0 += kKeyChunk) {
+    for (int c0 = start_s; c0 < visible_s; c0 += kKeyChunk) {
         const int chunk_n = visible_s - c0 < kKeyChunk ? visible_s - c0 : kKeyChunk;
         for (size_t x = threadIdx.x; x < static_cast<size_t>(chunk_n) * d; x += blockDim.x) {
             const size_t jj = x / d;
             const size_t j = static_cast<size_t>(c0) + jj;
-            const auto b = static_cast<size_t>(blocks[j / kv.block_size]);
+            const int32_t id = blocks[j / kv.block_size];
+            if (id < 0 || static_cast<size_t>(id) >= kv.num_blocks) {
+                continue;  // a freed block between two tokens' windows: no token reads this key
+            }
+            const auto b = static_cast<size_t>(id);
             const size_t base = (b * kv.block_size + j % kv.block_size) * row + kv_off;
             k_s[jj][x % d] = kv.k[base + x % d];
             v_s[jj][x % d] = kv.v[base + x % d];
         }
         __syncthreads();
         if (mine) {
-            for (int jj = 0; jj < chunk_n && c0 + jj <= pos; ++jj) {
+            for (int jj = lo > c0 ? lo - c0 : 0; jj < chunk_n && c0 + jj <= pos; ++jj) {
                 float part = 0.0F;
                 for (size_t i = static_cast<size_t>(lane); i < d; i += ULIE_WARP) {
                     part += q_s[warp][i] * k_s[jj][i];

@@ -32,7 +32,8 @@ namespace {
 
 using ulie::DType;
 using ulie::gpu::GemmW16Args;
-using Impl = std::function<ulie::Status(ulie::ops::Device&, const GemmW16Args&, ulie::ops::Stream&)>;
+using Impl =
+    std::function<ulie::Status(ulie::ops::Device&, const GemmW16Args&, ulie::ops::Stream&)>;
 
 std::unique_ptr<ulie::ops::Device> first_gpu() {
     auto r = ulie::gpu::device_probe().probe();
@@ -53,6 +54,7 @@ float from16(uint16_t b, DType t) {
 // A device array of uint16_t, uploaded from `host`.
 struct Dev16 {
     ulie::ops::Buffer buf;
+
     uint16_t* data() const { return static_cast<uint16_t*>(buf.data()); }
 };
 
@@ -106,9 +108,18 @@ std::string run_case(ulie::ops::Device& dev, ulie::ops::Stream& stream, const Im
     if (!ulie_test::upload(dev, *da, a).ok() || !ulie_test::upload(dev, *dc, c0).ok()) {
         return "upload failed";
     }
-    const GemmW16Args g{.m = t.m, .n = t.n, .k = t.k, .a = da->data(), .lda = lda,
-                        .w = dw->data(), .ldw = ldw, .w_dtype = wt, .beta = t.beta,
-                        .c = dc->data(), .ldc = ldc, .a16 = scratch->data()};
+    const GemmW16Args g{.m = t.m,
+                        .n = t.n,
+                        .k = t.k,
+                        .a = da->data(),
+                        .lda = lda,
+                        .w = dw->data(),
+                        .ldw = ldw,
+                        .w_dtype = wt,
+                        .beta = t.beta,
+                        .c = dc->data(),
+                        .ldc = ldc,
+                        .a16 = scratch->data()};
     if (const ulie::Status s = impl(dev, g, stream); !s.ok()) {
         return "gemm: " + std::string(s.message());
     }
@@ -131,9 +142,17 @@ std::string run_case(ulie::ops::Device& dev, ulie::ops::Stream& stream, const Im
         }
     }
     std::vector<float> want = c0;
-    const ulie::ops::GemmArgs ref{.trans_b = true, .m = t.m, .n = t.n, .k = t.k,
-                                  .a = a_twin.data(), .lda = lda, .b = w.data(), .ldb = ldw,
-                                  .beta = t.beta, .c = want.data(), .ldc = ldc};
+    const ulie::ops::GemmArgs ref{.trans_b = true,
+                                  .m = t.m,
+                                  .n = t.n,
+                                  .k = t.k,
+                                  .a = a_twin.data(),
+                                  .lda = lda,
+                                  .b = w.data(),
+                                  .ldb = ldw,
+                                  .beta = t.beta,
+                                  .c = want.data(),
+                                  .ldc = ldc};
     ulie::cpu::gemm_ref(ref);
     const double unit = std::ldexp(1.0, -24);
     std::vector<float> bound(want.size(), 0.0F);
@@ -144,9 +163,10 @@ std::string run_case(ulie::ops::Device& dev, ulie::ops::Stream& stream, const Im
                 s += std::fabs(static_cast<double>(a_twin[i * lda + l]) *
                                static_cast<double>(w[j * ldw + l]));
             }
-            const double c_abs = t.beta == 0.0F ? 0.0 : std::fabs(static_cast<double>(c0[i * ldc + j]));
-            bound[i * ldc + j] = static_cast<float>(
-                2.0 * static_cast<double>(t.k + 2) * unit * (s + c_abs) + 1e-30);
+            const double c_abs =
+                t.beta == 0.0F ? 0.0 : std::fabs(static_cast<double>(c0[i * ldc + j]));
+            bound[i * ldc + j] =
+                static_cast<float>(2.0 * static_cast<double>(t.k + 2) * unit * (s + c_abs) + 1e-30);
         }
     }
     std::string bad =
@@ -282,10 +302,9 @@ TEST(GpuEmbeddingW16, WidensExactlyAndCountsBadIds) {
         ASSERT_TRUE(dev->copy_to_device(*dbad, 0, &zero, sizeof(zero), nullptr).ok());
         auto dout = ulie_test::alloc_poisoned(*dev, ids.size() * dim);
         ASSERT_TRUE(dout.ok());
-        ASSERT_TRUE(ulie::gpu::embedding_w16(*dev, dt->data(), wt, vocab, dim,
-                                             static_cast<const int32_t*>(dids->data()), ids.size(),
-                                             dout->data(), static_cast<unsigned*>(dbad->data()),
-                                             **stream)
+        ASSERT_TRUE(ulie::gpu::embedding_w16(
+                        *dev, dt->data(), wt, vocab, dim, static_cast<const int32_t*>(dids->data()),
+                        ids.size(), dout->data(), static_cast<unsigned*>(dbad->data()), **stream)
                         .ok());
         ASSERT_TRUE((*stream)->synchronize().ok());
         auto got = ulie_test::download_checked(*dev, *dout);
@@ -296,7 +315,8 @@ TEST(GpuEmbeddingW16, WidensExactlyAndCountsBadIds) {
         for (size_t t = 0; t < ids.size(); ++t) {
             const bool ok = ids[t] >= 0 && static_cast<size_t>(ids[t]) < vocab;
             for (size_t i = 0; i < dim; ++i) {
-                const float want = ok ? from16(table[static_cast<size_t>(ids[t]) * dim + i], wt) : 0.0F;
+                const float want =
+                    ok ? from16(table[static_cast<size_t>(ids[t]) * dim + i], wt) : 0.0F;
                 const float g = (*got)[t * dim + i];
                 ASSERT_TRUE(g == want || (std::isnan(g) && std::isnan(want)))
                     << ulie::dtype_name(wt) << " token " << t << " element " << i << ": " << g

@@ -35,19 +35,17 @@ TEST(ArchRegistry, SupportedEntries) {
     EXPECT_FALSE((*llama)->qk_norm);
     EXPECT_EQ((*llama)->bias_rule, AttentionBiasRule::kFromConfig);
 
-    for (const auto* e : {*qwen3, *qwen2, *llama}) {
+    const auto mistral = find_architecture("MistralForCausalLM");  // ST6
+    ASSERT_TRUE(mistral.ok()) << mistral.status().to_string();
+    EXPECT_EQ((*mistral)->family, ArchFamily::kLlamaLayout);
+    EXPECT_FALSE((*mistral)->qk_norm);
+    EXPECT_EQ((*mistral)->bias_rule, AttentionBiasRule::kFromConfig);
+
+    for (const auto* e : {*qwen3, *qwen2, *llama, *mistral}) {
         EXPECT_EQ(e->status, ArchStatus::kSupported);
         EXPECT_FALSE(e->weight_names.empty());
         EXPECT_FALSE(e->options.empty());
     }
-}
-
-TEST(ArchRegistry, MistralIsPlannedForV02) {
-    const auto r = find_architecture("MistralForCausalLM");
-    ASSERT_FALSE(r.ok());
-    EXPECT_EQ(r.status().code(), ErrorCode::kUnsupported);
-    EXPECT_NE(r.status().message().find("planned for v0.2"), std::string_view::npos)
-        << r.status().to_string();
 }
 
 TEST(ArchRegistry, UnknownNamesTheArchitectureAndListsSupported) {
@@ -59,24 +57,20 @@ TEST(ArchRegistry, UnknownNamesTheArchitectureAndListsSupported) {
         const ulie::Status status = r.status();  // message() views into this Status
         const std::string_view msg = status.message();
         EXPECT_NE(msg.find(std::string("\"") + name + "\""), std::string_view::npos) << msg;
-        EXPECT_NE(msg.find("Qwen3ForCausalLM, Qwen2ForCausalLM, LlamaForCausalLM"),
-                  std::string_view::npos)
+        EXPECT_NE(
+            msg.find("Qwen3ForCausalLM, Qwen2ForCausalLM, LlamaForCausalLM, MistralForCausalLM"),
+            std::string_view::npos)
             << msg;
     }
 }
 
-TEST(ArchRegistry, SupportedListExcludesPlanned) {
+TEST(ArchRegistry, SupportedListNamesEveryEntryInOrder) {
     EXPECT_EQ(ulie::models::supported_architectures(),
-              "Qwen3ForCausalLM, Qwen2ForCausalLM, LlamaForCausalLM");
-    bool saw_mistral = false;
+              "Qwen3ForCausalLM, Qwen2ForCausalLM, LlamaForCausalLM, MistralForCausalLM");
     for (const auto& e : ulie::models::architecture_entries()) {
-        if (e.architecture == "MistralForCausalLM") {
-            saw_mistral = true;
-            EXPECT_EQ(e.status, ArchStatus::kPlanned);
-            EXPECT_EQ(e.planned_version, "v0.2");
-        }
+        EXPECT_EQ(e.status, ArchStatus::kSupported) << e.architecture;  // Mistral since ST6
+        EXPECT_TRUE(e.planned_version.empty()) << e.architecture;
     }
-    EXPECT_TRUE(saw_mistral);
 }
 
 }  // namespace

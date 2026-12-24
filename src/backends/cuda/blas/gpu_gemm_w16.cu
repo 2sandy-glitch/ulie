@@ -36,7 +36,8 @@ Status check_args(const ops::Device& device, const GemmW16Args& g, int& ordinal)
         return Status::invalid_argument(device.id() + ": gemm_w16 needs a GPU device");
     }
     if (g.w_dtype != DType::kBF16 && g.w_dtype != DType::kF16) {
-        return Status::invalid_argument(device.id() + ": gemm_w16 weights must be bf16 or f16, not " +
+        return Status::invalid_argument(device.id() +
+                                        ": gemm_w16 weights must be bf16 or f16, not " +
                                         std::string(dtype_name(g.w_dtype)));
     }
     if (g.lda < g.k || g.ldw < g.k || g.ldc < g.n) {
@@ -101,9 +102,9 @@ __global__ void round_rows_kernel(const float* a, size_t lda, size_t m, size_t k
 Status gemm_w16_vendor(ops::Device& device, const GemmW16Args& g, ops::Stream& stream) {
     const BlasApi* api = blas_api();
     if (api == nullptr || api->gemm_ex == nullptr) {
-        return Status::unsupported(device.id() + ": vendor 16-bit gemm unavailable: " +
-                                   (api == nullptr ? std::string(blas_note())
-                                                   : api->name + " has no GemmEx"));
+        return Status::unsupported(
+            device.id() + ": vendor 16-bit gemm unavailable: " +
+            (api == nullptr ? std::string(blas_note()) : api->name + " has no GemmEx"));
     }
     int ordinal = -1;
     ULIE_RETURN_IF_ERROR(check_args(device, g, ordinal));
@@ -122,8 +123,9 @@ Status gemm_w16_vendor(ops::Device& device, const GemmW16Args& g, ops::Stream& s
             round_rows_kernel<true><<<static_cast<unsigned>(blocks), kThreads, 0, native(stream)>>>(
                 g.a, g.lda, g.m, g.k, g.a16);
         } else {
-            round_rows_kernel<false><<<static_cast<unsigned>(blocks), kThreads, 0, native(stream)>>>(
-                g.a, g.lda, g.m, g.k, g.a16);
+            round_rows_kernel<false>
+                <<<static_cast<unsigned>(blocks), kThreads, 0, native(stream)>>>(g.a, g.lda, g.m,
+                                                                                 g.k, g.a16);
         }
         ULIE_RETURN_IF_ERROR(
             to_status(cudaGetLastError(), device.id() + ": gemm_w16_vendor round launch"));
@@ -138,11 +140,10 @@ Status gemm_w16_vendor(ops::Device& device, const GemmW16Args& g, ops::Stream& s
     const float alpha = 1.0F;
     const int type = bf16 ? api->type_bf16 : api->type_f16;
     const auto ld_a16 = static_cast<int>(std::max<size_t>(g.k, 1));
-    const int st = api->gemm_ex(handle, api->op_t, api->op_n, static_cast<int>(g.n),
-                                static_cast<int>(g.m), static_cast<int>(g.k), &alpha, g.w, type,
-                                static_cast<int>(g.ldw), g.a16, type, ld_a16, &g.beta, g.c,
-                                api->type_f32, static_cast<int>(g.ldc), api->compute_f32,
-                                api->algo_default);
+    const int st = api->gemm_ex(
+        handle, api->op_t, api->op_n, static_cast<int>(g.n), static_cast<int>(g.m),
+        static_cast<int>(g.k), &alpha, g.w, type, static_cast<int>(g.ldw), g.a16, type, ld_a16,
+        &g.beta, g.c, api->type_f32, static_cast<int>(g.ldc), api->compute_f32, api->algo_default);
     if (st != 0) {
         return Status::device_error(device.id() + ": " + api->name + " GemmEx failed (status " +
                                     std::to_string(st) + ")");
@@ -167,8 +168,8 @@ Status gemm_w16_generic(ops::Device& device, const GemmW16Args& g, ops::Stream& 
         gemm_w16_kernel<true><<<grid, block, 0, native(stream)>>>(m, n, k, g.a, g.lda, g.w, g.ldw,
                                                                   g.beta, g.c, g.ldc);
     } else {
-        gemm_w16_kernel<false><<<grid, block, 0, native(stream)>>>(m, n, k, g.a, g.lda, g.w,
-                                                                   g.ldw, g.beta, g.c, g.ldc);
+        gemm_w16_kernel<false><<<grid, block, 0, native(stream)>>>(m, n, k, g.a, g.lda, g.w, g.ldw,
+                                                                   g.beta, g.c, g.ldc);
     }
     return to_status(cudaGetLastError(), device.id() + ": gemm_w16_generic launch");
 }

@@ -84,7 +84,7 @@ Status check_tokens(std::size_t n, const LayerWorkspace& ws) {
 Status decoder_layer_forward(const ulie::cpu::CpuKernels& kernels, const LayerShape& s,
                              const LayerWeights& w, const float* inv_freq, const int32_t* positions,
                              std::size_t n, std::size_t layer, ContiguousKvCache& cache,
-                             float* hidden, LayerWorkspace& ws) {
+                             float* hidden, LayerWorkspace& ws, std::size_t window) {
     ULIE_RETURN_IF_ERROR(check_tokens(n, ws));
     const std::size_t past = cache.length();
     attention_inputs(kernels, s, w, inv_freq, positions, n, hidden, ws);
@@ -95,7 +95,8 @@ Status decoder_layer_forward(const ulie::cpu::CpuKernels& kernels, const LayerSh
                                           .n_heads = s.heads,
                                           .n_kv_heads = s.kv_heads,
                                           .head_dim = s.head_dim,
-                                          .scale = s.attn_scale};
+                                          .scale = s.attn_scale,
+                                          .window = window};
     ULIE_RETURN_IF_ERROR(ulie::cpu::attention_causal(kernels, shape, ws.q.data(), cache.keys(layer),
                                                      cache.values(layer), ws.attn.data()));
     attention_output_and_mlp(kernels, s, w, n, hidden, ws);
@@ -105,7 +106,7 @@ Status decoder_layer_forward(const ulie::cpu::CpuKernels& kernels, const LayerSh
 Status decoder_layer_forward_paged(const ulie::cpu::CpuKernels& kernels, const LayerShape& s,
                                    const LayerWeights& w, const float* inv_freq,
                                    const PagedLayerStep& step, const ulie::cpu::PagedKvLayer& kv,
-                                   float* hidden, LayerWorkspace& ws) {
+                                   float* hidden, LayerWorkspace& ws, std::size_t window) {
     const std::size_t n = step.attention.n_tokens;
     ULIE_RETURN_IF_ERROR(check_tokens(n, ws));
     attention_inputs(kernels, s, w, inv_freq, step.attention.positions, n, hidden, ws);
@@ -117,6 +118,7 @@ Status decoder_layer_forward_paged(const ulie::cpu::CpuKernels& kernels, const L
     args.scale = s.attn_scale;
     args.q = ws.q.data();
     args.out = ws.attn.data();
+    args.window = window;
     ULIE_RETURN_IF_ERROR(ulie::cpu::paged_attention(kernels, args, kv));
     attention_output_and_mlp(kernels, s, w, n, hidden, ws);
     return {};

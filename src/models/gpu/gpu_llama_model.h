@@ -177,6 +177,7 @@ private:
     // host struct (cpu::LayerWeights) with device addresses.
     std::vector<ops::Buffer> buffers_;
     std::vector<cpu::LayerWeights> layers_;
+
     // 16-bit copies of the seven projections per layer (weight_dtype_ kBF16 / kF16); the matching
     // pointers in layers_ are then null.
     struct Layer16 {
@@ -188,6 +189,7 @@ private:
         const uint16_t* up_proj = nullptr;
         const uint16_t* down_proj = nullptr;
     };
+
     std::vector<Layer16> layers16_;
     DType weight_dtype_ = DType::kF32;
     bool vendor_gemm16_ = false;  // 16-bit GEMM through the vendor GemmEx, else generic
@@ -200,9 +202,10 @@ private:
     const float* inv_freq_ = nullptr;
     std::size_t weight_bytes_ = 0;
 
+    std::vector<std::size_t> windows_;        // each layer's sliding window (T38); 0: none
     std::vector<ulie::gpu::PagedKvView> kv_;  // one per layer
-    ulie::gpu::SplitKvWork split_;              // split-KV workspace; chunk 0: off
-    std::size_t max_visible_ = 0;               // this step's longest context, in keys
+    ulie::gpu::SplitKvWork split_;            // split-KV workspace; chunk 0: off
+    std::size_t max_visible_ = 0;             // this step's longest context, in keys
     std::size_t kv_bytes_ = 0;
 
     // Workspace for limits_.max_tokens tokens.
