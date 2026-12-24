@@ -42,6 +42,7 @@ struct EngineRequest {
     std::string public_id;         // the response id ("chatcmpl-..."), for logs only
     std::vector<TokenId> prompt;   // never empty; every id < the model's vocabulary
     std::int64_t max_tokens = 16;  // >= 1; prompt + max_tokens fits the context
+    std::int32_t n = 1;            // choices to generate; choice c samples with seed + c (ST3)
     SamplingParams sampling;
 };
 
@@ -66,14 +67,16 @@ struct EngineTimes {
     Clock::time_point first_token{};
 };
 
-// One step of a request's output. The last event of a request has finish != kNone.
+// One step of one choice's output. The last event of each choice has finish != kNone; a request
+// has n of those.
 struct EngineEvent {
+    std::int32_t choice = 0;
     std::vector<TokenId> tokens;  // new ids, in order (may be empty on the last event)
     std::vector<sampler::TokenLogprobs> logprobs;  // one per token when asked for, else empty
     FinishReason finish = FinishReason::kNone;
     Status error;                        // set when finish == kError
-    std::int64_t completion_tokens = 0;  // ids generated so far, these included
-    EngineTimes times;                   // the request's engine times so far
+    std::int64_t completion_tokens = 0;  // ids the choice generated so far, these included
+    EngineTimes times;                   // the choice's engine times so far
 };
 
 // The per-request event queue. The engine thread pushes; one HTTP thread pops. Thread-safe.
@@ -100,6 +103,7 @@ enum class EngineState : std::uint8_t {
 // "loading", "ready", "draining", "stopped".
 std::string_view engine_state_name(EngineState state) noexcept;
 
+// waiting and running count sequences: a request with n choices counts n times.
 struct EngineStats {
     std::size_t waiting = 0;  // admitted, not started
     std::size_t running = 0;
@@ -128,8 +132,12 @@ public:
     //   kInvalidArgument    a request the server should have rejected (empty prompt, ...)
     [[nodiscard]] virtual Result<std::shared_ptr<RequestStream>> submit(EngineRequest request) = 0;
 
-    // Stops the request soon; its stream ends with kAbort. Unknown or finished ids are ignored.
+    // Stops the request soon; its open choices end with kAbort. Unknown or finished ids are
+    // ignored.
     virtual void cancel(RequestId id) = 0;
+
+    // The same for one choice that has produced output; the others go on.
+    virtual void cancel_choice(RequestId id, std::int32_t choice) = 0;
 
     [[nodiscard]] virtual EngineState state() const = 0;
     [[nodiscard]] virtual EngineStats stats() const = 0;

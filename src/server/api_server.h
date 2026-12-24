@@ -84,26 +84,36 @@ public:
     [[nodiscard]] static std::span<const RouteInfo> routes() noexcept;
 
 private:
-    // One running generation, shared by the stream callback.
-    struct Generation {
-        RequestId id = 0;
-        std::shared_ptr<RequestStream> events;
+    // One answer of a generation (n > 1: several, ST3).
+    struct Choice {
         std::unique_ptr<TokenDecoder> decoder;
         StopMatcher stops{{}};
         std::optional<LogprobTrack> logprobs;  // set when the request asked for them
-        std::int64_t prompt_tokens = 0;
+        std::string finish_reason;             // "stop" or "length" once ended
         std::int64_t completion_tokens = 0;
-        ResponseMeta meta;
-        bool include_usage = false;
         // T18 timings: server clock points and the engine's times from the latest event.
-        Clock::time_point received{};
         Clock::time_point first_token_seen{};
         Clock::time_point last_token_seen{};
         EngineTimes engine_times;
     };
 
+    // One running generation, shared by the stream callback.
+    struct Generation {
+        RequestId id = 0;
+        std::shared_ptr<RequestStream> events;
+        std::vector<Choice> choices;
+        std::int64_t prompt_tokens = 0;
+        ResponseMeta meta;
+        bool include_usage = false;
+        Clock::time_point received{};
+
+        // Prompt tokens once, the output tokens of every choice.
+        [[nodiscard]] Usage usage() const;
+        // For the metrics: "stop" when every choice stopped, else "length".
+        [[nodiscard]] std::string_view finish_reason() const;
+    };
+
     struct Outcome {
-        std::string finish_reason;      // "stop" or "length" on success
         std::optional<ApiError> error;  // the engine failed or the server is shutting down
         bool client_gone = false;
     };
@@ -124,12 +134,20 @@ private:
     HttpResponse respond_plain(const std::shared_ptr<Generation>& gen, const HttpRequest& request);
     void stream_body(Generation& gen, StreamSink& sink);
 
-    // Sendable text and the log-probabilities of its tokens (always empty when not asked for).
-    using TextFn = std::function<bool(std::string_view, std::vector<LogprobEntry>)>;
+    // What a response does with the events of a generation; false from any: the client is gone.
+    struct Handlers {
+        // Sendable text of a choice and the log-probabilities of its tokens (empty when not asked
+        // for).
+        std::function<bool(std::size_t, std::string_view, std::vector<LogprobEntry>)> on_text;
+        std::function<bool(std::size_t)> on_finish;  // the choice's finish_reason is set
+        std::function<bool()> on_idle;               // at least once per poll interval
+    };
 
-    // Reads events until the request ends. on_text gets sendable text (false: client gone);
-    // on_idle runs at least once per poll interval (false: client gone).
-    Outcome drive(Generation& gen, const TextFn& on_text, const std::function<bool()>& on_idle);
+    // Reads events until every choice has ended, or an error or a lost client ends the request.
+    Outcome drive(Generation& gen, const Handlers& handlers);
+    // Decodes one event of a choice; an outcome when it ends the whole request.
+    std::optional<Outcome> handle_event(Generation& gen, const EngineEvent& event,
+                                        const Handlers& handlers);
 
     // The engine's log-probabilities of one token with the token texts filled in.
     [[nodiscard]] LogprobEntry logprob_entry(TokenId token,

@@ -214,12 +214,10 @@ MaybeError parse_common(const json& body, const RequestLimits& limits, Generatio
     }
 
     std::optional<std::int64_t> n;
-    if (auto e = read_int(body, "n", 1, std::numeric_limits<std::int64_t>::max(), n)) {
+    if (auto e = read_int(body, "n", 1, limits.max_n, n)) {
         return e;
     }
-    if (n.value_or(1) > 1) {
-        return ApiError::unsupported("n", "n > 1 is not supported yet; it arrives in v0.2");
-    }
+    p.n = n.value_or(1);
 
     // Penalties and the other sampling extensions: range-checked, only defaults until T16.
     std::optional<double> value;
@@ -550,8 +548,11 @@ MaybeError parse_completion_only(const json& body, const RequestLimits& limits,
     if (auto e = read_int(body, "best_of", 1, std::numeric_limits<std::int64_t>::max(), best_of)) {
         return e;
     }
-    if (best_of.value_or(1) > 1) {
-        return ApiError::unsupported("best_of", "best_of is not supported");
+    if (best_of.has_value() && *best_of < out.params.n) {
+        return ApiError::bad_request("best_of", "best_of must be at least n");
+    }
+    if (best_of.value_or(out.params.n) > out.params.n) {
+        return ApiError::unsupported("best_of", "best_of greater than n is not supported");
     }
     if (!is_absent(body, "suffix")) {
         return ApiError::unsupported("suffix", "suffix is not supported");

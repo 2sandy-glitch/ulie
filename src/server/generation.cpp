@@ -128,10 +128,13 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
     auto gen = std::make_shared<Generation>();
     gen->id = next_id_.fetch_add(1);
     gen->prompt_tokens = static_cast<std::int64_t>(prompt.size());
-    gen->decoder = codec_.make_decoder();
-    gen->stops = StopMatcher(params.stop);
-    if (params.sampling.logprobs.has_value()) {
-        gen->logprobs.emplace();
+    for (std::int64_t c = 0; c < params.n; ++c) {
+        Choice& choice = gen->choices.emplace_back();
+        choice.decoder = codec_.make_decoder();
+        choice.stops = StopMatcher(params.stop);
+        if (params.sampling.logprobs.has_value()) {
+            choice.logprobs.emplace();
+        }
     }
     gen->include_usage = params.include_usage;
     gen->received = request.received;
@@ -145,6 +148,7 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
                                  .public_id = request_id,
                                  .prompt = std::move(prompt),
                                  .max_tokens = max_tokens,
+                                 .n = static_cast<std::int32_t>(params.n),
                                  .sampling = params.sampling};
     Result<std::shared_ptr<RequestStream>> events = engine_.submit(std::move(engine_request));
     if (!events.ok()) {
@@ -170,6 +174,7 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
                     {{"request_id", request_id},
                      {"prompt_tokens", gen->prompt_tokens},
                      {"max_tokens", max_tokens},
+                     {"n", params.n},
                      {"stream", params.stream}});
     }
 
@@ -185,18 +190,33 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
     return res;
 }
 
+Usage ApiServer::Generation::usage() const {
+    Usage u{.prompt_tokens = prompt_tokens, .completion_tokens = 0};
+    for (const Choice& c : choices) {
+        u.completion_tokens += c.completion_tokens;
+    }
+    return u;
+}
+
+std::string_view ApiServer::Generation::finish_reason() const {
+    const bool stopped =
+        std::ranges::all_of(choices, [](const Choice& c) { return c.finish_reason == "stop"; });
+    return stopped ? "stop" : "length";
+}
+
 HttpResponse ApiServer::respond_plain(const std::shared_ptr<Generation>& gen,
                                       const HttpRequest& request) {
-    std::string text;
-    std::vector<LogprobEntry> logprobs;
+    std::vector<ChoiceResult> results(gen->choices.size());
+    std::vector<std::vector<LogprobEntry>> logprobs(gen->choices.size());
     const Outcome outcome = drive(
-        *gen,
-        [&](std::string_view piece, std::vector<LogprobEntry> entries) {
-            text += piece;
-            std::ranges::move(entries, std::back_inserter(logprobs));
-            return true;
-        },
-        [&request] { return !request.is_connection_closed(); });
+        *gen, {.on_text =
+                   [&](std::size_t c, std::string_view piece, std::vector<LogprobEntry> entries) {
+                       results[c].text += piece;
+                       std::ranges::move(entries, std::back_inserter(logprobs[c]));
+                       return true;
+                   },
+               .on_finish = [](std::size_t /*choice*/) { return true; },
+               .on_idle = [&request] { return !request.is_connection_closed(); }});
     if (outcome.client_gone) {
         log_finish(*gen, "abort");
         return error_response(ApiError::internal("client disconnected"));
@@ -205,46 +225,61 @@ HttpResponse ApiServer::respond_plain(const std::shared_ptr<Generation>& gen,
         log_finish(*gen, "error");
         return error_response(*outcome.error);
     }
-    log_finish(*gen, outcome.finish_reason);
+    log_finish(*gen, gen->finish_reason());
+    for (std::size_t c = 0; c < results.size(); ++c) {
+        results[c].finish_reason = gen->choices[c].finish_reason;
+        if (gen->choices[c].logprobs.has_value()) {
+            results[c].logprobs = logprobs_json(gen->meta.endpoint, logprobs[c]);
+        }
+    }
     HttpResponse res;
-    res.body = dump_json(completion_response(
-        gen->meta, text, outcome.finish_reason,
-        {.prompt_tokens = gen->prompt_tokens, .completion_tokens = gen->completion_tokens},
-        gen->logprobs.has_value() ? logprobs_json(gen->meta.endpoint, logprobs) : json(nullptr)));
+    res.body = dump_json(completion_response(gen->meta, results, gen->usage()));
     return res;
 }
 
 void ApiServer::stream_body(Generation& gen, StreamSink& sink) {
-    const bool chat = gen.meta.endpoint == Endpoint::kChat;
     auto last_write = Clock::now();
-    const auto send = [&](const std::string& data) {
+    const auto send = [&](const json& chunk) {
         last_write = Clock::now();
-        return sink.write(data);
+        return sink.write(sse_data(chunk));
     };
-    if (chat &&
-        !send(sse_data(stream_chunk(gen.meta, "", "", /*role_chunk=*/true, gen.include_usage)))) {
-        engine_.cancel(gen.id);
-        log_finish(gen, "abort");
-        return;
+    if (gen.meta.endpoint == Endpoint::kChat) {
+        for (std::size_t c = 0; c < gen.choices.size(); ++c) {
+            if (!send(stream_chunk(gen.meta, "", "", /*role_chunk=*/true, gen.include_usage,
+                                   nullptr, static_cast<std::int32_t>(c)))) {
+                engine_.cancel(gen.id);
+                log_finish(gen, "abort");
+                return;
+            }
+        }
     }
     const Outcome outcome = drive(
         gen,
-        [&](std::string_view piece, const std::vector<LogprobEntry>& entries) {
-            const json logprobs = gen.logprobs.has_value()
-                                      ? logprobs_json(gen.meta.endpoint, entries)
-                                      : json(nullptr);
-            return send(
-                sse_data(stream_chunk(gen.meta, piece, "", false, gen.include_usage, logprobs)));
-        },
-        [&] {
-            if (!sink.is_writable()) {
-                return false;
-            }
-            if (Clock::now() - last_write >= options_.keep_alive_interval) {
-                return send(sse_comment("keep-alive"));
-            }
-            return true;
-        });
+        {.on_text =
+             [&](std::size_t c, std::string_view piece, const std::vector<LogprobEntry>& entries) {
+                 const json logprobs = gen.choices[c].logprobs.has_value()
+                                           ? logprobs_json(gen.meta.endpoint, entries)
+                                           : json(nullptr);
+                 return send(stream_chunk(gen.meta, piece, "", false, gen.include_usage, logprobs,
+                                          static_cast<std::int32_t>(c)));
+             },
+         .on_finish =
+             [&](std::size_t c) {
+                 return send(stream_chunk(gen.meta, "", gen.choices[c].finish_reason, false,
+                                          gen.include_usage, nullptr,
+                                          static_cast<std::int32_t>(c)));
+             },
+         .on_idle =
+             [&] {
+                 if (!sink.is_writable()) {
+                     return false;
+                 }
+                 if (Clock::now() - last_write >= options_.keep_alive_interval) {
+                     last_write = Clock::now();
+                     return sink.write(sse_comment("keep-alive"));
+                 }
+                 return true;
+             }});
     if (outcome.client_gone) {
         log_finish(gen, "abort");
         return;
@@ -252,20 +287,14 @@ void ApiServer::stream_body(Generation& gen, StreamSink& sink) {
     if (outcome.error.has_value()) {
         // The status is already 200: the failure is a final error event, then the stream ends.
         log_finish(gen, "error");
-        static_cast<void>(send(sse_data(error_envelope(*outcome.error))));
+        static_cast<void>(send(error_envelope(*outcome.error)));
         return;
     }
-    log_finish(gen, outcome.finish_reason);
-    if (!send(sse_data(
-            stream_chunk(gen.meta, "", outcome.finish_reason, false, gen.include_usage)))) {
+    log_finish(gen, gen.finish_reason());
+    if (gen.include_usage && !send(usage_chunk(gen.meta, gen.usage()))) {
         return;
     }
-    if (gen.include_usage &&
-        !send(sse_data(usage_chunk(gen.meta, {.prompt_tokens = gen.prompt_tokens,
-                                              .completion_tokens = gen.completion_tokens})))) {
-        return;
-    }
-    static_cast<void>(send(sse_done()));
+    static_cast<void>(sink.write(sse_done()));
 }
 
 LogprobEntry ApiServer::logprob_entry(TokenId token, const sampler::TokenLogprobs& values) const {
@@ -285,114 +314,142 @@ LogprobEntry ApiServer::logprob_entry(TokenId token, const sampler::TokenLogprob
     return entry;
 }
 
-ApiServer::Outcome ApiServer::drive(Generation& gen, const TextFn& on_text,
-                                    const std::function<bool()>& on_idle) {
-    const auto gone = [&] {
-        engine_.cancel(gen.id);
-        return Outcome{.finish_reason = {}, .error = std::nullopt, .client_gone = true};
-    };
-    const auto failed = [&](ApiError error) {
-        engine_.cancel(gen.id);
-        return Outcome{.finish_reason = {}, .error = std::move(error), .client_gone = false};
+ApiServer::Outcome ApiServer::drive(Generation& gen, const Handlers& handlers) {
+    // The liveness check runs at least once per poll interval, also while tokens keep coming,
+    // so a client that left is noticed even when no write would fail (plain requests).
+    auto last_check = Clock::now();
+    while (
+        std::ranges::any_of(gen.choices, [](const Choice& c) { return c.finish_reason.empty(); })) {
+        const std::optional<EngineEvent> event = gen.events->next(options_.poll_interval);
+        if (!event.has_value() || Clock::now() - last_check >= options_.poll_interval) {
+            last_check = Clock::now();
+            if (!handlers.on_idle()) {
+                engine_.cancel(gen.id);
+                return {.error = std::nullopt, .client_gone = true};
+            }
+        }
+        if (event.has_value()) {
+            if (std::optional<Outcome> ended = handle_event(gen, *event, handlers)) {
+                engine_.cancel(gen.id);  // the other choices may still run
+                return *std::move(ended);
+            }
+        }
+    }
+    return {};
+}
+
+std::optional<ApiServer::Outcome> ApiServer::handle_event(Generation& gen, const EngineEvent& event,
+                                                          const Handlers& handlers) {
+    const auto index = static_cast<std::size_t>(event.choice);
+    if (index >= gen.choices.size() || !gen.choices[index].finish_reason.empty()) {
+        return std::nullopt;  // late events of a choice that a stop string ended
+    }
+    Choice& choice = gen.choices[index];
+    const Outcome gone{.error = std::nullopt, .client_gone = true};
+    const auto failed = [](ApiError error) {
+        return Outcome{.error = std::move(error), .client_gone = false};
     };
     const auto decode_error = [&] {
         return failed(ApiError::internal("detokenization failed; request id " + gen.meta.id));
     };
-    const auto entries_for = [&gen](std::string_view text) {
-        return gen.logprobs.has_value() ? gen.logprobs->release(text) : std::vector<LogprobEntry>{};
+    const auto entries_for = [&choice](std::string_view text) {
+        return choice.logprobs.has_value() ? choice.logprobs->release(text)
+                                           : std::vector<LogprobEntry>{};
     };
-    // The liveness check runs at least once per poll interval, also while tokens keep coming,
-    // so a client that left is noticed even when no write would fail (plain requests).
-    auto last_check = Clock::now();
-    for (;;) {
-        std::optional<EngineEvent> event = gen.events->next(options_.poll_interval);
-        if (!event.has_value() || Clock::now() - last_check >= options_.poll_interval) {
-            last_check = Clock::now();
-            if (!on_idle()) {
-                return gone();
-            }
-            if (!event.has_value()) {
-                continue;
-            }
+    const auto finished = [&](std::string_view reason) -> std::optional<Outcome> {
+        choice.finish_reason = reason;
+        return handlers.on_finish(index) ? std::nullopt : std::optional<Outcome>(gone);
+    };
+
+    choice.engine_times = event.times;
+    if (!event.tokens.empty()) {
+        const Clock::time_point now = Clock::now();
+        if (choice.first_token_seen == Clock::time_point{}) {
+            choice.first_token_seen = now;
+        } else {
+            metrics_.observe_token_gap(
+                std::chrono::duration<double>(now - choice.last_token_seen).count(),
+                static_cast<std::int64_t>(event.tokens.size()));
         }
-        gen.engine_times = event->times;
-        if (!event->tokens.empty()) {
-            const Clock::time_point now = Clock::now();
-            if (gen.first_token_seen == Clock::time_point{}) {
-                gen.first_token_seen = now;
-            } else {
-                metrics_.observe_token_gap(
-                    std::chrono::duration<double>(now - gen.last_token_seen).count(),
-                    static_cast<std::int64_t>(event->tokens.size()));
-            }
-            gen.last_token_seen = now;
+        choice.last_token_seen = now;
+    }
+    for (std::size_t i = 0; i < event.tokens.size(); ++i) {
+        const TokenId token = event.tokens[i];
+        ++choice.completion_tokens;
+        Result<std::string> piece = choice.decoder->push(token);
+        if (!piece.ok()) {
+            return decode_error();
         }
-        for (std::size_t i = 0; i < event->tokens.size(); ++i) {
-            const TokenId token = event->tokens[i];
-            ++gen.completion_tokens;
-            Result<std::string> piece = gen.decoder->push(token);
-            if (!piece.ok()) {
-                return decode_error();
-            }
-            if (gen.logprobs.has_value() && i < event->logprobs.size()) {
-                gen.logprobs->add(logprob_entry(token, event->logprobs[i]), *piece);
-            }
-            const StopMatcher::Output out = gen.stops.push(*piece);
-            if (!out.text.empty() && !on_text(out.text, entries_for(out.text))) {
-                return gone();
-            }
-            if (out.stopped) {
-                engine_.cancel(gen.id);  // a stop string ended it; the engine may still run
-                return Outcome{
-                    .finish_reason = "stop", .error = std::nullopt, .client_gone = false};
-            }
+        if (choice.logprobs.has_value() && i < event.logprobs.size()) {
+            choice.logprobs->add(logprob_entry(token, event.logprobs[i]), *piece);
         }
-        switch (event->finish) {
-            case FinishReason::kNone:
-                continue;
-            case FinishReason::kStop:
-            case FinishReason::kLength: {
-                Result<std::string> tail = gen.decoder->finish();
-                if (!tail.ok()) {
-                    return decode_error();
-                }
-                if (gen.logprobs.has_value()) {
-                    gen.logprobs->add_text(*tail);
-                }
-                const StopMatcher::Output out = gen.stops.push(*tail);
-                std::string text = out.text;
-                if (!out.stopped) {
-                    text += gen.stops.flush();
-                }
-                std::vector<LogprobEntry> entries = entries_for(text);
-                // Cut by max_tokens: every token is part of the answer, also one without text.
-                // Ended by a stop: what is left is the end-of-sequence id or the stop string.
-                if (gen.logprobs.has_value() && !out.stopped &&
-                    event->finish == FinishReason::kLength) {
-                    std::ranges::move(gen.logprobs->release_all(), std::back_inserter(entries));
-                }
-                if ((!text.empty() || !entries.empty()) && !on_text(text, std::move(entries))) {
-                    return gone();
-                }
-                const std::string_view reason =
-                    out.stopped ? std::string_view("stop") : finish_reason_name(event->finish);
-                return Outcome{.finish_reason = std::string(reason),
-                               .error = std::nullopt,
-                               .client_gone = false};
-            }
-            case FinishReason::kAbort:
-                return failed(ApiError::unavailable(
-                    "draining", "the request was cancelled because the server is shutting down"));
-            case FinishReason::kError:
-                return failed(ApiError::internal("generation failed; request id " + gen.meta.id));
+        const StopMatcher::Output out = choice.stops.push(*piece);
+        if (!out.text.empty() && !handlers.on_text(index, out.text, entries_for(out.text))) {
+            return gone;
+        }
+        if (out.stopped) {
+            engine_.cancel_choice(gen.id, event.choice);  // the engine may still run it
+            return finished("stop");
         }
     }
+    switch (event.finish) {
+        case FinishReason::kNone:
+            return std::nullopt;
+        case FinishReason::kStop:
+        case FinishReason::kLength: {
+            Result<std::string> tail = choice.decoder->finish();
+            if (!tail.ok()) {
+                return decode_error();
+            }
+            if (choice.logprobs.has_value()) {
+                choice.logprobs->add_text(*tail);
+            }
+            const StopMatcher::Output out = choice.stops.push(*tail);
+            std::string text = out.text;
+            if (!out.stopped) {
+                text += choice.stops.flush();
+            }
+            std::vector<LogprobEntry> entries = entries_for(text);
+            // Cut by max_tokens: every token is part of the answer, also one without text.
+            // Ended by a stop: what is left is the end-of-sequence id or the stop string.
+            if (choice.logprobs.has_value() && !out.stopped &&
+                event.finish == FinishReason::kLength) {
+                std::ranges::move(choice.logprobs->release_all(), std::back_inserter(entries));
+            }
+            if ((!text.empty() || !entries.empty()) &&
+                !handlers.on_text(index, text, std::move(entries))) {
+                return gone;
+            }
+            return finished(out.stopped ? std::string_view("stop")
+                                        : finish_reason_name(event.finish));
+        }
+        case FinishReason::kAbort:
+            return failed(ApiError::unavailable(
+                "draining", "the request was cancelled because the server is shutting down"));
+        case FinishReason::kError:
+            return failed(ApiError::internal("generation failed; request id " + gen.meta.id));
+    }
+    return std::nullopt;
 }
 
 void ApiServer::log_finish(const Generation& gen, std::string_view finish) {
-    const RequestTiming t = request_timing(gen.received, gen.first_token_seen, gen.last_token_seen,
-                                           Clock::now(), gen.completion_tokens, gen.engine_times);
-    metrics_.record_finish(t, finish, gen.prompt_tokens, gen.completion_tokens);
+    // One request, whatever n is: first token of any choice, last token of all, and the tokens of
+    // the longest choice for the mean gap between tokens.
+    Clock::time_point first{};
+    Clock::time_point last{};
+    std::int64_t longest = 0;
+    for (const Choice& c : gen.choices) {
+        if (c.first_token_seen != Clock::time_point{}) {
+            first = first == Clock::time_point{} ? c.first_token_seen
+                                                 : std::min(first, c.first_token_seen);
+            last = std::max(last, c.last_token_seen);
+        }
+        longest = std::max(longest, c.completion_tokens);
+    }
+    const Usage usage = gen.usage();
+    const RequestTiming t = request_timing(gen.received, first, last, Clock::now(), longest,
+                                           gen.choices.front().engine_times);
+    metrics_.record_finish(t, finish, usage.prompt_tokens, usage.completion_tokens);
     if (log_ == nullptr) {
         return;
     }
@@ -404,8 +461,9 @@ void ApiServer::log_finish(const Generation& gen, std::string_view finish) {
         "server", "request finished",
         {{"request_id", gen.meta.id},
          {"endpoint", std::string(gen.meta.endpoint == Endpoint::kChat ? "chat" : "completions")},
-         {"prompt_tokens", gen.prompt_tokens},
-         {"completion_tokens", gen.completion_tokens},
+         {"n", static_cast<std::int64_t>(gen.choices.size())},
+         {"prompt_tokens", usage.prompt_tokens},
+         {"completion_tokens", usage.completion_tokens},
          {"finish_reason", std::string(finish)},
          {"queue_ms", ms(t.queue_s)},
          {"prefill_ms", ms(t.prefill_s)},

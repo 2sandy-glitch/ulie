@@ -105,27 +105,41 @@ json usage_json(const Usage& usage) {
             {"prompt_tokens_details", {{"cached_tokens", 0}}}};
 }
 
-json completion_response(const ResponseMeta& meta, std::string_view text,
-                         std::string_view finish_reason, const Usage& usage, const json& logprobs) {
+json completion_response(const ResponseMeta& meta, const std::vector<ChoiceResult>& choices,
+                         const Usage& usage) {
     const bool chat = meta.endpoint == Endpoint::kChat;
-    json choice = {
-        {"index", 0}, {"logprobs", logprobs}, {"finish_reason", finish_json(finish_reason)}};
-    if (chat) {
-        choice["message"] = {{"role", "assistant"}, {"content", text}};
-    } else {
-        choice["text"] = text;
+    json list = json::array();
+    for (const ChoiceResult& c : choices) {
+        json choice = {{"index", list.size()},
+                       {"logprobs", c.logprobs},
+                       {"finish_reason", finish_json(c.finish_reason)}};
+        if (chat) {
+            choice["message"] = {{"role", "assistant"}, {"content", c.text}};
+        } else {
+            choice["text"] = c.text;
+        }
+        list.push_back(std::move(choice));
     }
     json out = base(meta, chat ? "chat.completion" : "text_completion");
-    out["choices"] = json::array({choice});
+    out["choices"] = std::move(list);
     out["usage"] = usage_json(usage);
     return out;
 }
 
+json completion_response(const ResponseMeta& meta, std::string_view text,
+                         std::string_view finish_reason, const Usage& usage) {
+    return completion_response(meta,
+                               {{.text = std::string(text),
+                                 .finish_reason = std::string(finish_reason),
+                                 .logprobs = nullptr}},
+                               usage);
+}
+
 json stream_chunk(const ResponseMeta& meta, std::string_view text, std::string_view finish_reason,
-                  bool role_chunk, bool with_usage_null, const json& logprobs) {
+                  bool role_chunk, bool with_usage_null, const json& logprobs, std::int32_t index) {
     const bool chat = meta.endpoint == Endpoint::kChat;
     json choice = {
-        {"index", 0}, {"logprobs", logprobs}, {"finish_reason", finish_json(finish_reason)}};
+        {"index", index}, {"logprobs", logprobs}, {"finish_reason", finish_json(finish_reason)}};
     if (chat) {
         json delta = json::object();
         if (role_chunk) {

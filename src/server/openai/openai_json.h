@@ -32,17 +32,27 @@ struct Usage {
 
 nlohmann::json usage_json(const Usage& usage);
 
+// One finished choice of a non-streamed response; its index is its place in the list.
+struct ChoiceResult {
+    std::string text;
+    std::string finish_reason;
+    nlohmann::json logprobs = nullptr;
+};
+
 // The whole non-streamed response.
+nlohmann::json completion_response(const ResponseMeta& meta,
+                                   const std::vector<ChoiceResult>& choices, const Usage& usage);
+// The same with one choice.
 nlohmann::json completion_response(const ResponseMeta& meta, std::string_view text,
-                                   std::string_view finish_reason, const Usage& usage,
-                                   const nlohmann::json& logprobs = nullptr);
+                                   std::string_view finish_reason, const Usage& usage);
 
 // A stream chunk. Chat: `role_chunk` sends {"role":"assistant","content":""}; otherwise the delta
 // holds `text` (or is {} when text is empty and finish_reason is set). Completions: "text".
-// `with_usage_null` adds "usage": null, as OpenAI does when include_usage is on.
+// `with_usage_null` adds "usage": null, as OpenAI does when include_usage is on. `index` is the
+// choice the chunk belongs to (n > 1).
 nlohmann::json stream_chunk(const ResponseMeta& meta, std::string_view text,
                             std::string_view finish_reason, bool role_chunk, bool with_usage_null,
-                            const nlohmann::json& logprobs = nullptr);
+                            const nlohmann::json& logprobs = nullptr, std::int32_t index = 0);
 
 // The "logprobs" object of a choice or a chunk (ST4).
 // Chat: {"content": [{"token", "logprob", "bytes", "top_logprobs": [...]}], "refusal": null}.
