@@ -17,7 +17,8 @@
 #include <string_view>
 #include <vector>
 
-#include "gpu_ops.h"  // backends/cuda: the vendor-neutral GPU ops
+#include "gpu_graph.h"  // backends/cuda: capture and replay of queued ops
+#include "gpu_ops.h"    // backends/cuda: the vendor-neutral GPU ops
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/cpu/weight_store.h"
@@ -29,6 +30,19 @@
 #include "ulie/status.h"
 
 namespace ulie::models::gpu {
+
+// Decode graphs (ST1): a decode step shape that comes back is captured as a CUDA or HIP graph and
+// then replayed with one launch call instead of one per kernel.
+enum class DecodeGraphs : std::uint8_t {
+    kAuto,           // on with CUDA; off with HIP, where no replay has been tested on a card yet
+    kOff,            // every step runs eagerly
+    kOn,             // on with either backend
+    kBrokenCapture,  // test switch: the captured step waits for its own stream, which capture
+                     // forbids, so the fallback to eager steps runs
+};
+
+// The decode-graphs setting ("auto", "on" or "off"); kInvalidArgument for another word.
+Result<DecodeGraphs> parse_decode_graphs(std::string_view setting);
 
 // NOLINTBEGIN(readability-redundant-member-init): {} for GCC's -Wmissing-field-initializers
 // Kernel choices at create() (T27). The defaults pick the best kernel the device can run.
@@ -47,6 +61,8 @@ struct GpuKernelOptions {
     // keys splits each context into ranges of about this size, merged exactly. 0: never split
     // (every decode step runs the one-block-per-head kernel).
     std::size_t split_kv_chunk = 256;
+    // Decode graphs (ST1). Needs decode_kernel; the output is the same bits either way.
+    DecodeGraphs decode_graphs = DecodeGraphs::kAuto;
 };
 
 // NOLINTEND(readability-redundant-member-init)
@@ -74,6 +90,7 @@ public:
     // `kernels.forced_impls` (one "kernel selected" line per op); the attention choice is logged
     // as "attention selected". A vendor GEMM that is registered but fails a 1x1x1 probe falls
     // back to the generic GEMM with a warning.
+    // `logger` must outlive the model: a failed graph capture is logged when it happens.
     // Errors: kInvalidArgument (a zero limit, head_dim over ulie::gpu::kMaxPagedHeadDim),
     // kUnsupported (an op with no GPU kernel), the device's allocation and copy errors
     // (kResourceExhausted when the GPU memory is too small).
@@ -107,6 +124,14 @@ public:
     // The split-KV chunk in keys; 0 when split-KV is off.
     [[nodiscard]] std::size_t split_kv_chunk() const noexcept { return split_.chunk; }
 
+    struct GraphStats {
+        bool enabled = false;      // decode steps use graphs (false after a failed capture)
+        std::size_t captured = 0;  // graphs captured since create()
+        std::size_t launches = 0;  // steps run from a graph
+    };
+
+    [[nodiscard]] GraphStats graph_stats() const noexcept { return graph_stats_; }
+
     [[nodiscard]] std::size_t weight_bytes() const noexcept { return weight_bytes_; }
 
     // The storage type of the large weights: kF32, kBF16 or kF16 (GpuKernelOptions::weight_dtype).
@@ -139,7 +164,8 @@ private:
         std::size_t indices = 0;
         std::size_t slots = 0;
         std::size_t tiles = 0;
-        std::size_t counters = 0;  // unsigned[3]: bad ids, bad slots, bad tokens
+        std::size_t split_len = 0;  // uint32 per layer: keys per split-KV range
+        std::size_t counters = 0;   // unsigned[3]: bad ids, bad slots, bad tokens
         std::size_t total = 0;
     };
 
@@ -148,10 +174,41 @@ private:
     Result<const float*> upload(const float* host, std::size_t floats);
     Result<float*> alloc_floats(std::size_t floats);
     Result<const uint16_t*> upload16(const float* host, std::size_t floats);
+
+    // Everything about a step that the host passes to the ops by value. Two decode steps with the
+    // same shape queue exactly the same work, so one graph serves both.
+    struct StepShape {
+        std::size_t tokens = 0;
+        std::size_t seqs = 0;
+        std::size_t logit_rows = 0;
+        std::size_t splits = 1;  // split-KV ranges per context
+        std::size_t tiles = 0;   // prefill tiles; equal to tokens in a decode step
+        bool operator==(const StepShape&) const = default;
+    };
+
+    struct CachedGraph {
+        StepShape shape;
+        std::unique_ptr<ulie::gpu::StepGraph> graph{};  // null: not captured yet
+        std::size_t uses = 0;                           // steps of this shape before the capture
+        std::size_t last_used = 0;                      // graph_clock_ at the last step
+    };
+
     Status stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_tiles);
+    void select_decode_graphs(DecodeGraphs wanted, Logger* logger);
+
+    // The most keys any token of this step attends to in `layer`. Decides the split-KV ranges, on
+    // the host and in the kernel, so both must use this one function.
+    [[nodiscard]] std::size_t layer_keys(std::size_t /*layer*/) const noexcept {
+        return max_visible_;
+    }
+
+    [[nodiscard]] bool runs_decode_kernel(const StepShape& step) const noexcept;
+    Status queue_step(const StepShape& step, const cpu::TraceFn* trace);
+    bool queue_from_graph(const StepShape& step);
+    Result<ulie::gpu::StepGraph*> graph_for(const StepShape& step);
     Status linear(const float* x, std::size_t rows, std::size_t in, const float* weight,
                   const uint16_t* weight16, const float* bias, std::size_t out, float* y);
-    Status layer_forward(std::size_t layer, std::size_t n, std::size_t n_seqs, std::size_t n_tiles);
+    Status layer_forward(std::size_t layer, const StepShape& step);
     Status trace_hidden(const cpu::TraceFn* trace, cpu::TracePoint point, int layer, std::size_t n);
 
     template <typename T>
@@ -230,6 +287,13 @@ private:
     ops::Buffer host_logits_;        // pinned host, [max_seqs, vocab] then the counters
     std::size_t host_counters_ = 0;  // byte offset of the counters in host_logits_
     std::vector<float> trace_rows_;
+
+    // Declared last: graphs are destroyed before the buffers they point into.
+    Logger* logger_ = nullptr;
+    bool break_capture_ = false;  // DecodeGraphs::kBrokenCapture
+    GraphStats graph_stats_;
+    std::size_t graph_clock_ = 0;  // graph_for() calls
+    std::vector<CachedGraph> graphs_;
 };
 
 }  // namespace ulie::models::gpu

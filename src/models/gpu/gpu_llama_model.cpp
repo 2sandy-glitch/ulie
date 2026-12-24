@@ -39,6 +39,13 @@ std::size_t align_up(std::size_t n) {
 
 constexpr std::size_t kCounters = 3;  // bad ids, bad slots, bad tokens
 
+// Decode graphs (ST1). A capture costs about as much host time as one or two eager steps, and a
+// graph of a 28-layer model holds 4-6 MiB of GPU memory, so a step shape gets a graph only when it
+// comes back, and the least recently used graph goes when there are too many.
+constexpr std::size_t kCaptureAtUse = 3;  // the first two steps of a shape run eagerly
+constexpr std::size_t kMaxGraphs = 16;
+constexpr std::size_t kMaxShapes = 64;  // step shapes whose uses are counted
+
 }  // namespace
 
 Result<DType> pick_weight_dtype(std::string_view setting, const ops::Device& device,
@@ -54,6 +61,20 @@ Result<DType> pick_weight_dtype(std::string_view setting, const ops::Device& dev
                       {"reason", choice.reason}});
     }
     return choice.dtype;
+}
+
+Result<DecodeGraphs> parse_decode_graphs(std::string_view setting) {
+    if (setting == "auto") {
+        return DecodeGraphs::kAuto;
+    }
+    if (setting == "on") {
+        return DecodeGraphs::kOn;
+    }
+    if (setting == "off") {
+        return DecodeGraphs::kOff;
+    }
+    return Status::invalid_argument("decode-graphs must be auto, on or off; got \"" +
+                                    std::string(setting) + "\"");
 }
 
 GpuLlamaModel::GpuLlamaModel(ModelConfig config, cpu::LayerShape shape, ops::Device& device,
@@ -184,6 +205,7 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
                          .chunk = kernels.split_kv_chunk};
         }
     }
+    m->select_decode_graphs(kernels.decode_graphs, logger);
     ULIE_RETURN_IF_ERROR(m->stream_->synchronize());
     if (logger != nullptr) {
         const std::chrono::duration<double, std::milli> ms =
@@ -205,6 +227,28 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
                       {"wanted", m->decode_kernel_ ? "auto" : "tiled"}});
     }
     return m;
+}
+
+// Decides whether decode steps use graphs, and logs it with the reason.
+void GpuLlamaModel::select_decode_graphs(DecodeGraphs wanted, Logger* logger) {
+    logger_ = logger;
+    break_capture_ = wanted == DecodeGraphs::kBrokenCapture;
+    const bool hip = device_->kind() == ops::DeviceKind::kHip;
+    const char* reason = "asked for";
+    graph_stats_.enabled = wanted != DecodeGraphs::kOff;
+    if (!decode_kernel_) {
+        graph_stats_.enabled = false;
+        reason = "the decode attention kernel is off";
+    } else if (wanted == DecodeGraphs::kAuto) {
+        graph_stats_.enabled = !hip;
+        reason = hip ? "not tested on an AMD card yet" : "default";
+    }
+    if (logger != nullptr) {
+        logger->info("models", "decode graphs selected",
+                     {{"device", device_->id()},
+                      {"graphs", graph_stats_.enabled ? "on" : "off"},
+                      {"reason", reason}});
+    }
 }
 
 Result<float*> GpuLlamaModel::alloc_floats(std::size_t floats) {
@@ -399,6 +443,7 @@ Status GpuLlamaModel::allocate_step_buffers() {
     L.indices = section(lim.max_seqs * lim.max_blocks_per_seq * sizeof(int32_t));
     L.slots = section(t * sizeof(int64_t));
     L.tiles = section(t * sizeof(ulie::gpu::PrefillTile));
+    L.split_len = section(layers_.size() * sizeof(uint32_t));
     L.counters = section(kCounters * sizeof(unsigned));
     L.total = at;
     ULIE_ASSIGN_OR_RETURN(inputs_, device_->alloc(L.total));
@@ -483,6 +528,10 @@ Status GpuLlamaModel::stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_
     put(layout_.logit_tokens, batch.logit_tokens);
     put(layout_.indptr, batch.indptr);
     put(layout_.indices, batch.indices);
+    for (std::size_t layer = 0; layer < layers_.size(); ++layer) {
+        host_input<uint32_t>(layout_.split_len)[layer] =
+            static_cast<uint32_t>(ulie::gpu::split_kv_len(split_, layer_keys(layer)));
+    }
     std::memset(host_input<unsigned>(layout_.counters), 0, kCounters * sizeof(unsigned));
     return {};
 }
@@ -527,8 +576,14 @@ Status GpuLlamaModel::linear(const float* x, std::size_t rows, std::size_t in, c
                         : ulie::gpu::gemm_generic(*device_, g, *stream_);
 }
 
-Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_t n_seqs,
-                                    std::size_t n_tiles) {
+// The decode attention kernel serves a step when every tile is one token (and it is not switched
+// off, T27).
+bool GpuLlamaModel::runs_decode_kernel(const StepShape& step) const noexcept {
+    return decode_kernel_ && step.tiles == step.tokens;
+}
+
+Status GpuLlamaModel::layer_forward(std::size_t layer, const StepShape& step) {
+    const std::size_t n = step.tokens;
     const cpu::LayerShape& s = shape_;
     const cpu::LayerWeights& w = layers_[layer];
     const Layer16 w16 = layers16_.empty() ? Layer16{} : layers16_[layer];
@@ -557,8 +612,8 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_
     ULIE_RETURN_IF_ERROR(
         ulie::gpu::rope(d, k_, n, s.kv_heads, s.head_dim, positions, inv_freq_, st));
 
-    // KV write, then causal paged attention: the decode kernel when every tile is one token
-    // (unless switched off, T27), else the prefill kernel over the tiles.
+    // KV write, then causal paged attention: the decode kernel, or the prefill kernel over the
+    // tiles.
     ULIE_RETURN_IF_ERROR(ulie::gpu::paged_kv_write(
         d, kv_[layer], device_input<int64_t>(layout_.slots), n, k_, v_, counters + 1, st));
     const ulie::gpu::PagedAttentionArgs args{
@@ -571,21 +626,23 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_
         .out = attn_,
         .positions = positions,
         .token_seq = device_input<const int32_t>(layout_.token_seq),
-        .n_seqs = n_seqs,
+        .n_seqs = step.seqs,
         .indptr = device_input<const int32_t>(layout_.indptr),
         .indices = device_input<const int32_t>(layout_.indices)};
-    if (decode_kernel_ && n_tiles == n) {
+    if (runs_decode_kernel(step)) {
         // Split-KV when a context is longer than one chunk and the workspace holds the step.
         if (split_.chunk > 0 && n <= limits_.max_seqs) {
-            ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention_split(d, args, kv_[layer], split_,
-                                                                  max_visible_, counters + 2, st));
+            ulie::gpu::SplitKvWork split = split_;
+            split.split_len = device_input<const uint32_t>(layout_.split_len) + layer;
+            ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention_split(
+                d, args, kv_[layer], split, layer_keys(layer), counters + 2, st));
         } else {
             ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention(d, args, kv_[layer], counters + 2, st));
         }
     } else {
         ULIE_RETURN_IF_ERROR(ulie::gpu::paged_prefill_attention(
-            d, args, kv_[layer], device_input<const ulie::gpu::PrefillTile>(layout_.tiles), n_tiles,
-            counters + 2, st));
+            d, args, kv_[layer], device_input<const ulie::gpu::PrefillTile>(layout_.tiles),
+            step.tiles, counters + 2, st));
     }
 
     // o_proj (+ bias), residual; MLP: RMSNorm, down(silu(gate(x)) * up(x)), residual.
@@ -618,19 +675,13 @@ Status GpuLlamaModel::trace_hidden(const cpu::TraceFn* trace, cpu::TracePoint po
     return {};
 }
 
-Status GpuLlamaModel::forward_paged(const cpu::PagedBatch& batch, std::span<float> logits,
-                                    const cpu::TraceFn* trace) {
+// Queues one staged step: the input copy, the forward pass, and the copies of the logits and the
+// counters to pinned host memory. Depends on nothing but `step`, the model and device memory, so
+// it runs eagerly or under graph capture alike (D29). `trace` (eager only) waits for the stream.
+Status GpuLlamaModel::queue_step(const StepShape& step, const cpu::TraceFn* trace) {
     const auto vocab = static_cast<std::size_t>(config_.vocab_size);
-    const std::size_t rows = batch.logit_tokens.size();
-    if (logits.size() != rows * vocab) {
-        return Status::invalid_argument("gpu forward_paged: logits buffer has " +
-                                        std::to_string(logits.size()) + " floats, want " +
-                                        std::to_string(rows * vocab));
-    }
-    std::size_t n_tiles = 0;
-    ULIE_RETURN_IF_ERROR(stage_inputs(batch, n_tiles));
-    const std::size_t n = batch.token_ids.size();
-    const std::size_t n_seqs = batch.indptr.size() - 1;
+    const std::size_t n = step.tokens;
+    const std::size_t rows = step.logit_rows;
     ops::Device& d = *device_;
     ops::Stream& st = *stream_;
     // Queued: the staging block is not touched again before the synchronize at the end.
@@ -648,7 +699,7 @@ Status GpuLlamaModel::forward_paged(const cpu::PagedBatch& batch, std::span<floa
     }
     ULIE_RETURN_IF_ERROR(trace_hidden(trace, cpu::TracePoint::kEmbedding, -1, n));
     for (std::size_t layer = 0; layer < layers_.size(); ++layer) {
-        ULIE_RETURN_IF_ERROR(layer_forward(layer, n, n_seqs, n_tiles));
+        ULIE_RETURN_IF_ERROR(layer_forward(layer, step));
         ULIE_RETURN_IF_ERROR(
             trace_hidden(trace, cpu::TracePoint::kLayerOutput, static_cast<int>(layer), n));
     }
@@ -666,12 +717,97 @@ Status GpuLlamaModel::forward_paged(const cpu::PagedBatch& batch, std::span<floa
         ULIE_RETURN_IF_ERROR(d.copy_to_host(host_logits_.data(), buffers_[logits_buffer_], 0,
                                             rows * vocab * sizeof(float), &st));
     }
-    unsigned bad[kCounters] = {};
     std::byte* host_counters = static_cast<std::byte*>(host_logits_.data()) + host_counters_;
-    ULIE_RETURN_IF_ERROR(d.copy_to_host(host_counters, inputs_, layout_.counters,
-                                        kCounters * sizeof(unsigned), &st));
-    ULIE_RETURN_IF_ERROR(st.synchronize());
-    std::memcpy(bad, host_counters, sizeof(bad));
+    return d.copy_to_host(host_counters, inputs_, layout_.counters, kCounters * sizeof(unsigned),
+                          &st);
+}
+
+// The graph of `step`, captured at the shape's kCaptureAtUse-th use; null before that.
+Result<ulie::gpu::StepGraph*> GpuLlamaModel::graph_for(const StepShape& step) {
+    const auto older = [](const CachedGraph& a, const CachedGraph& b) {
+        return a.last_used < b.last_used;
+    };
+    ++graph_clock_;
+    auto entry = std::find_if(graphs_.begin(), graphs_.end(),
+                              [&step](const CachedGraph& g) { return g.shape == step; });
+    if (entry == graphs_.end()) {
+        if (graphs_.size() == kMaxShapes) {
+            graphs_.erase(std::min_element(graphs_.begin(), graphs_.end(), older));
+        }
+        entry = graphs_.insert(graphs_.end(), CachedGraph{.shape = step});
+    }
+    entry->last_used = graph_clock_;
+    if (entry->graph != nullptr || ++entry->uses < kCaptureAtUse) {
+        return entry->graph.get();
+    }
+    std::vector<CachedGraph*> live;
+    for (CachedGraph& g : graphs_) {
+        if (g.graph != nullptr) {
+            live.push_back(&g);
+        }
+    }
+    if (live.size() == kMaxGraphs) {
+        // Safe to destroy: every step waits for the stream before it returns.
+        CachedGraph* oldest = *std::min_element(
+            live.begin(), live.end(),
+            [&older](const CachedGraph* a, const CachedGraph* b) { return older(*a, *b); });
+        oldest->graph.reset();
+        oldest->uses = 0;
+    }
+    ULIE_ASSIGN_OR_RETURN(entry->graph,
+                          ulie::gpu::capture_graph(*device_, *stream_, [&]() -> Status {
+                              ULIE_RETURN_IF_ERROR(queue_step(step, nullptr));
+                              return break_capture_ ? stream_->synchronize() : Status{};
+                          }));
+    ++graph_stats_.captured;
+    return entry->graph.get();
+}
+
+// Queues `step` from its graph. False when it has none yet, or when graphs just failed (logged,
+// and switched off for good: the next capture would most likely fail the same way). Nothing of
+// the step is queued then, so the caller runs it eagerly.
+bool GpuLlamaModel::queue_from_graph(const StepShape& step) {
+    Result<ulie::gpu::StepGraph*> graph = graph_for(step);
+    if (graph.ok() && *graph == nullptr) {
+        return false;
+    }
+    const Status launched = graph.ok() ? (*graph)->launch(*stream_) : graph.status();
+    if (launched.ok()) {
+        ++graph_stats_.launches;
+        return true;
+    }
+    graph_stats_.enabled = false;
+    graphs_.clear();
+    if (logger_ != nullptr) {
+        logger_->warn("models", "decode graphs failed; decode steps run eagerly",
+                      {{"device", device_->id()},
+                       {"tokens", static_cast<int64_t>(step.tokens)},
+                       {"reason", std::string(launched.message())}});
+    }
+    return false;
+}
+
+Status GpuLlamaModel::forward_paged(const cpu::PagedBatch& batch, std::span<float> logits,
+                                    const cpu::TraceFn* trace) {
+    const auto vocab = static_cast<std::size_t>(config_.vocab_size);
+    const std::size_t rows = batch.logit_tokens.size();
+    if (logits.size() != rows * vocab) {
+        return Status::invalid_argument("gpu forward_paged: logits buffer has " +
+                                        std::to_string(logits.size()) + " floats, want " +
+                                        std::to_string(rows * vocab));
+    }
+    StepShape step{.tokens = batch.token_ids.size(), .logit_rows = rows};
+    ULIE_RETURN_IF_ERROR(stage_inputs(batch, step.tiles));
+    step.seqs = batch.indptr.size() - 1;
+    step.splits = ulie::gpu::split_kv_count(split_, max_visible_);
+
+    const bool use_graph = graph_stats_.enabled && trace == nullptr && runs_decode_kernel(step);
+    if (!use_graph || !queue_from_graph(step)) {
+        ULIE_RETURN_IF_ERROR(queue_step(step, trace));
+    }
+    ULIE_RETURN_IF_ERROR(stream_->synchronize());
+    unsigned bad[kCounters] = {};
+    std::memcpy(bad, static_cast<std::byte*>(host_logits_.data()) + host_counters_, sizeof(bad));
     if (bad[0] + bad[1] + bad[2] != 0) {
         // The host checks above make this a kernel or page-table bug, never a bad request.
         return Status::internal("gpu forward_paged: the kernels flagged " + std::to_string(bad[0]) +
