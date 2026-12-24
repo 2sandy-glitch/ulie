@@ -158,6 +158,7 @@ void BatchEngine::on_output(engine::EngineOutput out) {
     ev.finish = to_server(out.finish);
     ev.error = std::move(out.error);
     ev.completion_tokens = out.completion_tokens;
+    ev.cached_tokens = out.cached_tokens;
     ev.times = {.queued = out.times.queued,
                 .scheduled = out.times.scheduled,
                 .first_token = out.times.first_token};

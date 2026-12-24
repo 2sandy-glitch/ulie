@@ -82,6 +82,7 @@ struct EngineOutput {
     FinishReason finish = FinishReason::kNone;
     Status error;                   // set when finish == kError
     int64_t completion_tokens = 0;  // ids generated so far, these included
+    int64_t cached_tokens = 0;      // prompt tokens served from the prefix cache (whole blocks)
     uint64_t seed = 0;              // the seed the draws use (params.seed or the drawn one)
     RequestTimes times;             // the request's times so far (T18 metrics)
 };

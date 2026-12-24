@@ -197,9 +197,10 @@ HttpResponse ApiServer::respond_plain(const std::shared_ptr<Generation>& gen,
     }
     log_finish(*gen, outcome.finish_reason);
     HttpResponse res;
-    res.body = dump_json(completion_response(
-        gen->meta, text, outcome.finish_reason,
-        {.prompt_tokens = gen->prompt_tokens, .completion_tokens = gen->completion_tokens}));
+    res.body = dump_json(completion_response(gen->meta, text, outcome.finish_reason,
+                                             {.prompt_tokens = gen->prompt_tokens,
+                                              .completion_tokens = gen->completion_tokens,
+                                              .cached_tokens = gen->cached_tokens}));
     return res;
 }
 
@@ -247,7 +248,8 @@ void ApiServer::stream_body(Generation& gen, StreamSink& sink) {
     }
     if (gen.include_usage &&
         !send(sse_data(usage_chunk(gen.meta, {.prompt_tokens = gen.prompt_tokens,
-                                              .completion_tokens = gen.completion_tokens})))) {
+                                              .completion_tokens = gen.completion_tokens,
+                                              .cached_tokens = gen.cached_tokens})))) {
         return;
     }
     static_cast<void>(send(sse_done()));
@@ -282,6 +284,7 @@ ApiServer::Outcome ApiServer::drive(Generation& gen,
             }
         }
         gen.engine_times = event->times;
+        gen.cached_tokens = event->cached_tokens;
         if (!event->tokens.empty()) {
             const Clock::time_point now = Clock::now();
             if (gen.first_token_seen == Clock::time_point{}) {

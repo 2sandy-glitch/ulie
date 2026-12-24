@@ -67,9 +67,10 @@ in `/v1/models`.
 Non-streamed: the standard `chat.completion` or `text_completion` object with `id`, `object`,
 `created`, `model`, `system_fingerprint`, `choices` (`finish_reason` is `stop` for an
 end-of-sequence id or a stop string, `length` for `max_tokens`) and `usage` (with
-`prompt_tokens_details.cached_tokens`, 0 until prefix caching). The `id` equals the
-`X-Request-Id` response header; a client `X-Request-Id` of 1-64 characters from
-`[A-Za-z0-9._-]` is reused, otherwise a new id is made.
+`prompt_tokens_details.cached_tokens`: the prompt tokens served from the prefix cache, in whole
+blocks of 16; 0 with `prefix-caching = off`). The `id` equals the `X-Request-Id` response header; a
+client `X-Request-Id` of 1-64 characters from `[A-Za-z0-9._-]` is reused, otherwise a new id is
+made.
 
 Streamed (`Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`):
 

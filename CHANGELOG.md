@@ -28,6 +28,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   RTX A4000, Qwen2.5-3B decode 19.5 -> 28.7 tokens/s and prefill 2.8x faster. `ulie bench` records
   the weight type in `dtype`. This changes the GPU default from FP32; `f32` keeps the old path.
 
+### Fixed
+
+- `usage.prompt_tokens_details.cached_tokens` reports the prompt tokens served from the prefix cache;
+  it was always 0 (#157).
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

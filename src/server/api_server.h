@@ -90,6 +90,7 @@ private:
         StopMatcher stops{{}};
         std::int64_t prompt_tokens = 0;
         std::int64_t completion_tokens = 0;
+        std::int64_t cached_tokens = 0;
         ResponseMeta meta;
         bool include_usage = false;
         // T18 timings: server clock points and the engine's times from the latest event.

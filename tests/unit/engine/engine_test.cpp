@@ -304,6 +304,54 @@ TEST_F(TinyEngine, PrefixCacheOnEqualsOffBitwise) {
     EXPECT_EQ(stats[1].kv_blocks_used, 0);  // cached blocks are evictable, not used
 }
 
+TEST_F(TinyEngine, ReportsThePromptTokensServedFromThePrefixCache) {
+    // #157: the same 14-token prompt twice. The second time its three full blocks of 4 come from
+    // the cache, and every output says so; with the cache off nothing does.
+    for (const bool cache : {true, false}) {
+        EngineConfig c = small_config();
+        c.scheduler.enable_prefix_caching = cache;
+        std::map<uint64_t, std::vector<int64_t>> cached;  // by request, every output's value
+        auto e = Engine::create(
+            c, *model_,
+            [&cached](const EngineOutput& o) { cached[o.id].push_back(o.cached_tokens); }, nullptr);
+        ASSERT_TRUE(e.ok());
+        EngineRequest r = requests(1, 3)[0];
+        r.prompt = {9, 8, 7, 6, 5, 4, 3, 9, 8, 7, 6, 5, 4, 3};
+        r.params.max_tokens = 3;
+        for (const uint64_t id : {1U, 2U}) {
+            r.id = id;
+            ASSERT_TRUE((*e)->submit(r).ok());
+            run_to_idle(**e);
+        }
+        EXPECT_EQ(cached[1], std::vector<int64_t>(3, 0));
+        EXPECT_EQ(cached[2], std::vector<int64_t>(3, cache ? 12 : 0));
+    }
+}
+
+TEST_F(TinyEngine, BlocksFoundAgainAfterAPreemptionAreNotCachedPromptTokens) {
+    EngineConfig c = small_config();
+    c.scheduler.enable_prefix_caching = true;
+    c.scheduler.admission = AdmissionMode::kRecompute;
+    c.scheduler.max_num_batched_tokens = 16;
+    c.num_blocks = 12;  // too few for 4 running requests: some are preempted and come back
+    auto reqs = requests(6, 2);
+    std::map<uint64_t, int64_t> cached;
+    auto e = Engine::create(
+        c, *model_, [&cached](const EngineOutput& o) { cached[o.id] += o.cached_tokens; }, nullptr);
+    ASSERT_TRUE(e.ok());
+    for (EngineRequest& r : reqs) {
+        r.params.max_tokens = 12;
+        ASSERT_TRUE((*e)->submit(r).ok());
+    }
+    run_to_idle(**e);
+    const auto stats = (*e)->stats();
+    ASSERT_GT(stats.preemptions, 0U);
+    ASSERT_GT(stats.prefix_hit_tokens, 0U);  // the preempted requests did find their blocks
+    for (const auto& [id, tokens] : cached) {
+        EXPECT_EQ(tokens, 0) << "request " << id;  // all prompts differ
+    }
+}
+
 TEST_F(TinyEngine, ChunkingOffRefusesRequestsLongerThanTheBudget) {
     EngineConfig off = small_config();  // budget 8
     off.scheduler.enable_chunked_prefill = false;
