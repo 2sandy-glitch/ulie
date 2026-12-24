@@ -49,6 +49,11 @@ struct PagedBatch {
     std::span<const int32_t> logit_tokens;
 };
 
+// The layer sizes and the head_dim / 2 RoPE frequencies of a config, shared by the CPU and the GPU
+// model. make_inv_freq: kInvalidArgument for an odd head_dim or bad RoPE settings.
+LayerShape make_layer_shape(const ModelConfig& config);
+Result<std::vector<float>> make_inv_freq(const ModelConfig& config);
+
 class LlamaCpuModel {
 public:
     // Reads config.json (models::load_model_config), opens the safetensors weights, validates

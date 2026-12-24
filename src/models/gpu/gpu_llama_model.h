@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -155,11 +156,20 @@ private:
         std::size_t total = 0;
     };
 
-    Status upload_weights(const cpu::LlamaCpuModel& host);
+    // Where the weights come from: the FP32 host model or the checkpoint, by Hugging Face name and
+    // element count.
+    struct HostTensor;
+    using TensorReader = std::function<Result<HostTensor>(const std::string& name, std::size_t n)>;
+
+    static Result<std::unique_ptr<GpuLlamaModel>> create_from(
+        ModelConfig config, const TensorReader& read, std::string_view weights_from,
+        ops::Device& device, const GpuModelLimits& limits, Logger* logger,
+        const GpuKernelOptions& kernels);
+    Status upload_weights(const TensorReader& read, std::span<const float> inv_freq);
     Status allocate_step_buffers();
-    Result<const float*> upload(const float* host, std::size_t floats);
+    Result<const float*> upload(const HostTensor& t, std::size_t floats);
     Result<float*> alloc_floats(std::size_t floats);
-    Result<const uint16_t*> upload16(const float* host, std::size_t floats);
+    Result<const uint16_t*> upload16(const HostTensor& t, std::size_t floats);
     Status stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_tiles);
     Status linear(const float* x, std::size_t rows, std::size_t in, const float* weight,
                   const uint16_t* weight16, const float* bias, std::size_t out, float* y);
