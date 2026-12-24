@@ -71,7 +71,7 @@ void write_sse_chunk(SseWriter&, const ChatChunk&);
 
 ## Not in v0.1.0
 
-`n` > 1 (v0.2), tools, structured outputs, reasoning split, Anthropic Messages,
+Tools, structured outputs, reasoning split, Anthropic Messages,
 Responses API, TLS (put a reverse proxy in front).
 
 ## As built (T17, 2026-12-02)
@@ -125,6 +125,15 @@ keep-alive, mid-stream error, disconnect cancel, drain); smoke tests for `ulie s
 | `openai/openai_json.cpp` | `logprobs_json`: the chat and the completions shape |
 
 User-facing rules: [api.md](../../user-guide/api.md#41-log-probabilities-st4).
+
+## As built (ST3): several choices
+
+A `Generation` holds one `Choice` per answer (decoder, stop matcher, log-probability track, counters).
+`drive()` reads the one event stream until every choice has ended; `handle_event()` decodes one event.
+A stop string ends its choice only (`cancel_choice`); an engine error or a lost client ends the whole
+request. The metrics and the finish line count one request, with the output tokens of all choices;
+the finish reason is `stop` when every choice stopped, else `length`. The serial engine (fake engine,
+tests) runs choices one after the other.
 
 ## Decisions
 

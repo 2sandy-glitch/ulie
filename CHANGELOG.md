@@ -19,6 +19,10 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   contexts are split into ranges that run in parallel and are merged exactly; on the RTX A4000,
   one-user decode of Qwen3-0.6B at ~3,410 prompt tokens is 2.2x faster.
 
+- Several answers per request, task ST3: `n` up to `max-n` (new setting, default 8, `1` turns it off;
+  `ULIE_MAX_N`, `--max-n`) on chat and completions, plain and streamed. The prompt is computed once
+  and its KV blocks are shared with copy-on-write; answer `i` equals a single request with
+  `seed + i`. `max-queue` and the running and waiting metrics now count answers, not requests.
 - Log-probabilities, task ST4: `logprobs` / `top_logprobs` on chat and `logprobs: N` on completions,
   plain and streamed, up to 20 tokens per position. Values are the log-softmax of the raw logits,
   before temperature and the other sampling settings. New setting `logprobs` (default `on`,

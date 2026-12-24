@@ -70,7 +70,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | ST9 | Load 16-bit GPU weights without an FP32 host copy | v0.2 | B | - | not started | #169; added by D49; needed by T39 |
 | T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | not started | |
 | ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | in progress | Was stretch. First step built on `feat/ST1-decode-graphs`, not pushed; a device-selection fix was measured on that branch, not merged. Continues in its turn after T39 (D49) |
-| ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | not started | Was stretch |
+| ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | built, PR open | `feat/ST3-n-choices`, stacked on ST4. Choices are separate sequences after one prefill; seeds are seed + index ([RFC-0005](../rfcs/0005-choices-as-sequences.md), in review) |
 | ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
 | ST4 | logprobs | v0.2 | A | 14 | built, PR open | `feat/ST4-logprobs`. Chat and completions, plain and SSE, CPU and GPU runner; the limit against HF is derived from the locked FP32 logit rule ([sampler](../design/modules/sampler.md)). `sampler.cu` gets it with #43 |
 | T40 | Admission control | v0.2 | A | 15 | not started | Design in #155; step-time model #156 |
