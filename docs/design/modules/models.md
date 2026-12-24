@@ -48,7 +48,7 @@ class ModelRegistry {
 | Qwen3 (0.6B first; any size that fits) | Must, golden-tested |
 | Qwen2.5 | Must |
 | Llama 3 / 3.1 / 3.2 | Must |
-| Mistral | v0.2 (ST6: CPU, golden-tested on a tiny random model) |
+| Mistral | v0.2 (ST6 CPU, T38 GPU; golden-tested on a tiny random model) |
 
 ## Depends on
 
@@ -116,7 +116,7 @@ Anything else: `kUnsupported`, naming the string and listing the supported ones 
 | `rms_norm_eps`, `rope_theta`, `tie_word_embeddings`, `hidden_act` | Defaults 1e-6, 10000, false, `silu` (the HF defaults for all three families). `hidden_act` other than `silu` is refused |
 | `rope_scaling` / `rope_parameters` | `rope_type` or old `type`; `default` = none; `llama3` needs factor, low/high freq factors (high > low) and original max positions; `linear`, `dynamic`, `yarn`, `longrope` and unknown types refused. `rope_parameters` (transformers 5) wins and may carry `rope_theta` |
 | `torch_dtype` / `dtype` | float32, float16 or bfloat16; both keys read, must agree |
-| `use_sliding_window`, `sliding_window`, `max_window_layers`, `layer_types` | Qwen2 and Qwen3 (T37): with `use_sliding_window`, layer i uses `sliding_window` when i >= `max_window_layers`, as transformers builds `layer_types`. Absent keys take transformers' defaults (4096, 28); a null `sliding_window` means no window. An explicit `layer_types` must agree layer by layer. Llama refuses a window (transformers' Llama has none). Mistral has its own rule, see [As built (ST6)](#as-built-st6-2026-12-22). CPU only until T38: `GpuLlamaModel::create` refuses a model with a windowed layer (`kUnsupported`) |
+| `use_sliding_window`, `sliding_window`, `max_window_layers`, `layer_types` | Qwen2 and Qwen3 (T37): with `use_sliding_window`, layer i uses `sliding_window` when i >= `max_window_layers`, as transformers builds `layer_types`. Absent keys take transformers' defaults (4096, 28); a null `sliding_window` means no window. An explicit `layer_types` must agree layer by layer. Llama refuses a window (transformers' Llama has none). Mistral has its own rule, see [As built (ST6)](#as-built-st6-2026-12-22). CPU and GPU (T38) |
 | `mlp_bias: true`, `partial_rotary_factor != 1`, `quantization_config` | Refused (`kUnsupported`); quantized checkpoints arrive in v0.3 |
 | Others (`attention_dropout`, `initializer_range`, `use_cache`, ...) | Ignored; each logged at debug ("config key ignored") |
 
@@ -335,8 +335,8 @@ that is ignored fails the swa one. Regenerating gave byte-identical files. The g
 come in their own pull request, because only Santhosh locks goldens (D27); until it is merged, the
 two forward and eight tokenizer golden cases fail with "missing golden manifest".
 
-Left: the GPU refuses a windowed model until its kernels have the window (T38); the Mistral-7B run
-on the A4000 is T39 (D47).
+The GPU part came with [T38](kernels.md#as-built-t38-2026-12-24); the Mistral-7B run on the A4000 is
+T39 (D47).
 
 ## Decisions
 

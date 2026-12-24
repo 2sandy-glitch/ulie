@@ -36,7 +36,7 @@ models (GPTQ, AWQ, GGUF Q4_K) arrive in v0.3. Larger MoE models can keep some ex
 | Qwen3 (dense) | Qwen3-0.6B (reference model), larger Qwen3 dense models | v0.1 | Llama layout |
 | Qwen2.5 | Qwen2.5-0.5B-Instruct and larger | v0.1 | Llama layout |
 | Llama 3 / 3.1 / 3.2 | Llama-3.2-1B-Instruct and larger | v0.1 | Llama layout |
-| Mistral | Mistral-7B v0.1, Mistral-7B-Instruct v0.2 and v0.3 | v0.2 | Llama layout; `sliding_window` on every layer (CPU now; GPU after T38). Tiny random Mistral equals HF on CPU |
+| Mistral | Mistral-7B v0.1, Mistral-7B-Instruct v0.2 and v0.3 | v0.2 | Llama layout; `sliding_window` on every layer, on the CPU and the GPU. Tiny random Mistral equals HF on both |
 | SmolLM | SmolLM2 checkpoints | Easy add | Same layout; added through the registry |
 | MoE: Qwen3-MoE, Mixtral, OLMoE, Qwen1.5-MoE | OLMoE-1B-7B or Qwen1.5-MoE-A2.7B (small proof) | v0.5 | Larger ones with CPU-expert offload or a rented GPU |
 | Gemma, Phi | n/a | Not planned yet | Small differences; can be added through the registry on request |
