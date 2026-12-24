@@ -41,7 +41,7 @@ struct ArchEntry {
 // Every entry, supported first, in a fixed order.
 std::span<const ArchEntry> architecture_entries() noexcept;
 
-// "Qwen3ForCausalLM, Qwen2ForCausalLM, LlamaForCausalLM" (supported entries only).
+// "Qwen3ForCausalLM, Qwen2ForCausalLM, LlamaForCausalLM, MistralForCausalLM" (supported only).
 std::string supported_architectures();
 
 // The supported entry for `architecture`. A planned entry is kUnsupported naming the version it

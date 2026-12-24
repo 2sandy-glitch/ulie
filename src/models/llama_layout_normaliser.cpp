@@ -34,9 +34,15 @@ constexpr int64_t kMaxHeads = 4096;
 constexpr int64_t kMaxHeadDim = 4096;
 constexpr int64_t kMaxPositions = int64_t{1} << 31;
 
-// transformers' Qwen2 / Qwen3 defaults when the keys are absent.
+// transformers' Qwen2 / Qwen3 defaults when the keys are absent (Mistral shares the window size).
 constexpr int64_t kDefaultSlidingWindow = 4096;
 constexpr int64_t kDefaultMaxWindowLayers = 28;
+// MistralConfig's num_key_value_heads when the key is absent; the others default to the heads.
+constexpr int64_t kMistralDefaultKvHeads = 8;
+
+bool is_mistral(const ArchEntry& entry) {
+    return entry.architecture == "MistralForCausalLM";
+}
 
 Status check_size(const ConfigFields& f, std::string_view key, int64_t value, int64_t max) {
     if (value <= 0 || value > max) {
@@ -52,7 +58,7 @@ Result<int64_t> required_size(ConfigFields& f, std::string_view key, int64_t max
     return v;
 }
 
-Status read_sizes(ConfigFields& f, ModelConfig& c) {
+Status read_sizes(ConfigFields& f, const ArchEntry& entry, ModelConfig& c) {
     ULIE_ASSIGN_OR_RETURN(c.vocab_size, required_size(f, "vocab_size", kMaxVocab));
     ULIE_ASSIGN_OR_RETURN(c.hidden_size, required_size(f, "hidden_size", kMaxWidth));
     ULIE_ASSIGN_OR_RETURN(c.intermediate_size, required_size(f, "intermediate_size", kMaxWidth));
@@ -63,7 +69,9 @@ Status read_sizes(ConfigFields& f, ModelConfig& c) {
                           required_size(f, "max_position_embeddings", kMaxPositions));
 
     ULIE_ASSIGN_OR_RETURN(const std::optional<int64_t> kv, f.optional_int("num_key_value_heads"));
-    c.num_key_value_heads = kv.value_or(c.num_attention_heads);
+    const bool mistral_default = is_mistral(entry) && !f.present("num_key_value_heads");
+    c.num_key_value_heads =
+        kv.value_or(mistral_default ? kMistralDefaultKvHeads : c.num_attention_heads);
     ULIE_RETURN_IF_ERROR(check_size(f, "num_key_value_heads", c.num_key_value_heads, kMaxHeads));
     if (c.num_attention_heads % c.num_key_value_heads != 0) {
         return Status::out_of_range(
@@ -110,6 +118,12 @@ Status read_dtype(ConfigFields& f, ModelConfig& c) {
 
 Status read_attention(ConfigFields& f, const ArchEntry& entry, ModelConfig& c) {
     ULIE_ASSIGN_OR_RETURN(const std::optional<bool> bias, f.optional_bool("attention_bias"));
+    if (is_mistral(entry) && bias.value_or(false)) {
+        // transformers' Mistral builds q/k/v/o without bias whatever the key says; refuse rather
+        // than load bias weights it would not have.
+        return Status::unsupported(f.field("attention_bias") +
+                                   " is true; MistralForCausalLM has no attention bias");
+    }
     if (entry.bias_rule == AttentionBiasRule::kAlwaysQkv) {
         // Hugging Face's Qwen2 attention builds q/k/v with bias and o without, whatever the key.
         c.attention_bias = true;
@@ -177,11 +191,45 @@ Status read_layer_types(ConfigFields& f, const ModelConfig& c) {
     return {};
 }
 
+// transformers' Mistral window (ST6): sliding_window alone sets it, on every layer; an absent key
+// means 4096 (MistralConfig's default), null means no window. use_sliding_window,
+// max_window_layers and layer_types are not Mistral keys and transformers ignores them, so they
+// are accepted only when they say the same thing; anything else is refused, never run differently.
+Status read_mistral_window(ConfigFields& f, ModelConfig& c, const ArchEntry& entry) {
+    ULIE_ASSIGN_OR_RETURN(c.sliding_window, f.optional_int("sliding_window"));
+    if (!f.present("sliding_window")) {
+        c.sliding_window = kDefaultSlidingWindow;
+    }
+    if (c.sliding_window.has_value() && *c.sliding_window < 1) {
+        return Status::invalid_argument(f.field("sliding_window") + " must be >= 1 or null, got " +
+                                        std::to_string(*c.sliding_window));
+    }
+    c.use_sliding_window = c.sliding_window.has_value();
+    const std::string arch(entry.architecture);
+    ULIE_ASSIGN_OR_RETURN(const std::optional<bool> use, f.optional_bool("use_sliding_window"));
+    if (use.has_value() && *use != c.use_sliding_window) {
+        return Status::unsupported(
+            f.field("use_sliding_window") + " is " + (*use ? "true" : "false") +
+            " but sliding_window " + (c.use_sliding_window ? "sets" : "is null, so there is no") +
+            " window; " + arch + " uses sliding_window alone (as transformers does)");
+    }
+    ULIE_ASSIGN_OR_RETURN(const std::optional<int64_t> layers, f.optional_int("max_window_layers"));
+    if (c.use_sliding_window && layers.has_value() && *layers != 0) {
+        return Status::unsupported(f.field("max_window_layers") + " is " + std::to_string(*layers) +
+                                   "; " + arch +
+                                   " applies sliding_window to every layer (as transformers does)");
+    }
+    return read_layer_types(f, c);
+}
+
 // transformers' Qwen2 and Qwen3 window keys: use_sliding_window switches the window on; then
 // layers i >= max_window_layers use sliding_window. Absent keys take transformers' defaults; a
-// null sliding_window means no window. Other architectures (Llama) have no window: a window there
-// is refused rather than ignored. Mistral arrives with ST6.
+// null sliding_window means no window. Mistral has its own rule (read_mistral_window). Other
+// architectures (Llama) have no window: a window there is refused rather than ignored.
 Status read_sliding_window(ConfigFields& f, ModelConfig& c, const ArchEntry& entry) {
+    if (is_mistral(entry)) {
+        return read_mistral_window(f, c, entry);
+    }
     const bool window_key = f.present("sliding_window");
     ULIE_ASSIGN_OR_RETURN(const std::optional<bool> use, f.optional_bool("use_sliding_window"));
     ULIE_ASSIGN_OR_RETURN(c.sliding_window, f.optional_int("sliding_window"));
@@ -189,8 +237,7 @@ Status read_sliding_window(ConfigFields& f, ModelConfig& c, const ArchEntry& ent
     const bool qwen_rule =
         entry.architecture == "Qwen2ForCausalLM" || entry.architecture == "Qwen3ForCausalLM";
     if (!qwen_rule) {
-        // Configs without use_sliding_window (the Mistral style) use the window whenever
-        // sliding_window is set.
+        // Configs without use_sliding_window use the window whenever sliding_window is set.
         c.use_sliding_window = use.has_value() ? *use : c.sliding_window.has_value();
         if (c.use_sliding_window) {
             return Status::unsupported(f.field(use ? "use_sliding_window" : "sliding_window") +
@@ -240,7 +287,7 @@ Result<ModelConfig> normalise_llama_layout(ConfigFields& f, const ArchEntry& ent
         return Status::unsupported(f.field("quantization_config") +
                                    " is set; quantized checkpoints (GPTQ, AWQ) arrive in v0.3");
     }
-    ULIE_RETURN_IF_ERROR(read_sizes(f, c));
+    ULIE_RETURN_IF_ERROR(read_sizes(f, entry, c));
 
     ULIE_ASSIGN_OR_RETURN(const std::optional<double> eps, f.optional_number("rms_norm_eps"));
     c.rms_norm_eps = eps.value_or(1e-6);  // the Hugging Face default for all three
