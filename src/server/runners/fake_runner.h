@@ -18,7 +18,8 @@
 namespace ulie::server {
 
 struct FakeRunnerOptions {
-    // Token i is the byte reply[i % reply.size()].
+    // Token i is the byte reply[i % reply.size()]. Its log-probability is always -0.25; the top
+    // list is the token itself, then the next byte values, each 1 lower.
     std::string reply = "This is a reply from the ULIE fake engine. ";
     std::chrono::milliseconds token_delay{0};
     std::int64_t eos_after = -1;   // >= 0: finish with kStop after this many tokens

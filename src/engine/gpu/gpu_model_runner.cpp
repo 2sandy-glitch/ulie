@@ -35,8 +35,8 @@ Status GpuModelRunner::apply_diffs(std::span<const kv::BlockTableDiff> diffs) {
 Result<scheduler::StepResult> GpuModelRunner::execute(const scheduler::StepPlan& plan,
                                                       const scheduler::Scheduler& scheduler,
                                                       const kv::KvManager& /*kv*/) {
-    if (!plan.copies.empty()) {
-        return Status::unsupported("engine: copy-on-write block copies need forked requests");
+    for (const kv::BlockCopy& c : plan.copies) {
+        ULIE_RETURN_IF_ERROR(model_->copy_kv_block(c.src, c.dst));
     }
     ULIE_RETURN_IF_ERROR(step_.build(plan, scheduler, *rows_, mirror_));
     if (step_.tokens() == 0) {

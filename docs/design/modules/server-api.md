@@ -71,7 +71,7 @@ void write_sse_chunk(SseWriter&, const ChatChunk&);
 
 ## Not in v0.1.0
 
-Logprobs and `n` > 1 (v0.2), tools, structured outputs, reasoning split, Anthropic Messages,
+Tools, structured outputs, reasoning split, Anthropic Messages,
 Responses API, TLS (put a reverse proxy in front).
 
 ## As built (T17, 2026-12-02)
@@ -114,6 +114,38 @@ HTTP on an ephemeral port with the fake engine: auth route table, 404/405/413, q
 keep-alive, mid-stream error, disconnect cancel, drain); smoke tests for `ulie serve` usage errors;
 `sdk.openai_fake` and `sdk.openai_tiny_qwen3` (ctest label `sdk`) run the pinned `openai` SDK
 (`tools/sdk-test/`) against `ulie serve`.
+
+## As built (ST4): log-probabilities
+
+| Part | What it does |
+|---|---|
+| `openai/request_parser.cpp` | chat `logprobs` + `top_logprobs`, completions `logprobs: N`; both become `SamplingParams::logprobs`. 0-20; 400 when the `logprobs` setting is off |
+| `text/logprob_track.h/.cpp` | Keeps an entry until text that starts at or before its token's first character is released, so entries follow the text through split characters and stop-string hold-back. The end token and a stop string's tokens are never released |
+| `TextCodec::token_bytes` | The real bytes of one id (`Tokenizer::token_bytes`), also for part of a character |
+| `openai/openai_json.cpp` | `logprobs_json`: the chat and the completions shape |
+
+User-facing rules: [api.md](../../user-guide/api.md#41-log-probabilities-st4).
+
+## As built (ST3): several choices
+
+A `Generation` holds one `Choice` per answer (decoder, stop matcher, log-probability track, counters).
+`drive()` reads the one event stream until every choice has ended; `handle_event()` decodes one event.
+A stop string ends its choice only (`cancel_choice`); an engine error or a lost client ends the whole
+request. The metrics and the finish line count one request, with the output tokens of all choices;
+the finish reason is `stop` when every choice stopped, else `length`. The serial engine (fake engine,
+tests) runs choices one after the other.
+
+## As built (T40): overload
+
+| Part | What it does |
+|---|---|
+| 503 | `server_is_overloaded`; the message names the full limit (wait queue or KV cache budget). `Retry-After` is still `max(1, waiting)` seconds |
+| `http_threads()` | One HTTP thread per running and per waiting answer, plus 16. The library's default (CPU threads - 1, at least 8) made clients over that number wait unseen for a thread instead of getting a 503 |
+| Context limit | `ulie serve` lowers `max-model-len` to what the KV pool holds, with a warning |
+| Overload test | `tests/unit/server/http_load_test.cpp` |
+
+Body size stays limited per request (`max-body-bytes`), and the threads bound how many bodies are read
+at once.
 
 ## Decisions
 

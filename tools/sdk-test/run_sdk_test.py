@@ -148,6 +148,50 @@ def run_checks(client: OpenAI, bad_key_client: OpenAI, max_tokens: int) -> None:
         assert r.usage.prompt_tokens == 3, r.usage
         return f"{r.choices[0].text!r}"
 
+    @check("chat logprobs, stream equals plain")
+    def _() -> str:
+        args = dict(model=model_id, messages=messages, max_tokens=max_tokens, temperature=0,
+                    logprobs=True, top_logprobs=3)
+        choice = client.chat.completions.create(**args).choices[0]
+        plain = choice.logprobs.content
+        assert plain and all(len(t.top_logprobs) == 3 and t.logprob <= 0 for t in plain), plain
+        # Greedy: the sampled token is the best one.
+        assert all(t.top_logprobs[0].logprob == t.logprob for t in plain), plain
+        text = b"".join(bytes(t.bytes) for t in plain).decode("utf-8", "replace")
+        assert text.startswith(choice.message.content.rstrip("\ufffd")), (text, choice.message.content)
+        streamed = []
+        for c in client.chat.completions.create(**args, stream=True):
+            if c.choices and c.choices[0].logprobs:
+                streamed += c.choices[0].logprobs.content
+        assert [(t.token, t.logprob) for t in streamed] == [(t.token, t.logprob) for t in plain]
+        return f"{len(plain)} tokens, first {plain[0].token!r} {plain[0].logprob:.4f}"
+
+    @check("completions logprobs")
+    def _() -> str:
+        lp = client.completions.create(
+            model=model_id, prompt="The capital of France is", max_tokens=max_tokens, logprobs=2
+        ).choices[0].logprobs
+        n = len(lp.tokens)
+        assert n >= 1 and n == len(lp.token_logprobs) == len(lp.top_logprobs) == len(lp.text_offset)
+        assert lp.text_offset[0] == 0 and all(x <= 0 for x in lp.token_logprobs), lp
+        return f"{n} tokens"
+
+    @check("n=3 equals three runs with the seeds s, s+1, s+2")
+    def _() -> str:
+        args = dict(model=model_id, prompt="Once upon a time", max_tokens=max_tokens, temperature=1)
+        r = client.completions.create(**args, n=3, seed=5)
+        assert [c.index for c in r.choices] == [0, 1, 2], r.choices
+        single = [client.completions.create(**args, seed=5 + i) for i in range(3)]
+        assert [c.text for c in r.choices] == [s.choices[0].text for s in single]
+        assert r.usage.prompt_tokens == single[0].usage.prompt_tokens
+        assert r.usage.completion_tokens == sum(s.usage.completion_tokens for s in single)
+        streamed = ["", "", ""]
+        for chunk in client.completions.create(**args, n=3, seed=5, stream=True):
+            for c in chunk.choices:
+                streamed[c.index] += c.text
+        assert streamed == [c.text for c in r.choices], streamed
+        return f"{streamed!r}"
+
     def expect(exc: type[Exception], status: int, fn: Callable[[], object]) -> str:
         try:
             fn()
@@ -159,12 +203,12 @@ def run_checks(client: OpenAI, bad_key_client: OpenAI, max_tokens: int) -> None:
             return f"{type(e).__name__} {got} code={body.get('code')} param={body.get('param')}"
         raise AssertionError(f"no {exc.__name__} raised")
 
-    @check("bad request: n=2 -> BadRequestError")
+    @check("bad request: n=1000 -> BadRequestError")
     def _() -> str:
         return expect(
             openai.BadRequestError,
             400,
-            lambda: client.chat.completions.create(model=model_id, messages=messages, n=2),
+            lambda: client.chat.completions.create(model=model_id, messages=messages, n=1000),
         )
 
     @check("bad request: temperature=3 -> BadRequestError")

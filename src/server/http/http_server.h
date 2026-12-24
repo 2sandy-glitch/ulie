@@ -74,6 +74,12 @@ struct HttpServerOptions {
     std::size_t threads = 0;  // 0: the library default
 };
 
+// Threads for a server that runs max_running answers at once and queues max_waiting more: a
+// connection keeps its thread until its answer is complete, so each of them needs one, plus a few
+// for refusals, /health and /metrics. With fewer, extra clients would wait unseen for a thread
+// instead of getting a 503. At most 1024.
+[[nodiscard]] std::size_t http_threads(std::size_t max_running, std::size_t max_waiting) noexcept;
+
 class HttpServer {
 public:
     // The cpp-httplib implementation.

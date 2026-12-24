@@ -130,7 +130,7 @@ Flow of one step (`engine/generate/greedy_generate.cpp` for one sequence, `engin
 many): `allocate_slots(req, n)` per scheduled sequence, `export_csr(scheduled)`, build the
 flattened batch (`token_ids`, `positions`, `token_seq` = CSR row, `logit_tokens`), then
 `forward_paged`. Both drivers size the pool so no request is ever preempted (preemption is T13/T15)
-and check that `allocate_slots` returns no copy-on-write copies (no forks are made yet).
+and check that `allocate_slots` returns no copy-on-write copies (they never fork; the engine does since ST3).
 
 Tests: shuffled block ids in every kernel test; paged == contiguous bit for bit on the tiny
 random model (block sizes 1, 3, 16) and on all 4 golden models x 8 prompts (block size 16); a

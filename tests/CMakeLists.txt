@@ -131,6 +131,15 @@ ulie_add_gtest(ulie_mutation_self_tests
 target_compile_definitions(ulie_mutation_self_tests PRIVATE
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 
+# Log-probabilities of the engine (ST4) against log_softmax of the golden logits, within the limit
+# derived from the locked FP32 logit rule. Same weights and skip rule as the forward goldens.
+ulie_add_gtest(ulie_logprob_golden_tests
+  SOURCES integration/models/logprob_golden_test.cpp
+  LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_compile_definitions(ulie_logprob_golden_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
 # Batch invariance of the paged CPU forward (T14, D27): the 8 golden prompts of each model run
 # together in mixed prefill/decode batches must give every prompt bit-identical logits to running
 # it alone. Same weights and skip rule as the forward goldens.
@@ -280,6 +289,7 @@ ulie_add_gtest(ulie_sampler_tests
     unit/sampler/logit_filters_test.cpp
     unit/sampler/sampler_test.cpp
     unit/sampler/stop_checker_test.cpp
+    unit/sampler/token_logprobs_test.cpp
   LINK ulie::sampler ulie::backend_cpu
   LABELS unit)
 
@@ -294,6 +304,7 @@ ulie_add_gtest(ulie_server_tests
     unit/server/http_api_test.cpp
     unit/server/server_metrics_test.cpp
     unit/server/http_disconnect_test.cpp
+    unit/server/http_load_test.cpp
   LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
   LABELS unit)
 target_include_directories(ulie_server_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability"

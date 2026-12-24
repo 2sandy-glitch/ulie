@@ -13,26 +13,33 @@
 
 #include "engine/engine.h"
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <new>
 #include <random>
+#include <span>
+#include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "backends/cpu/cpu_kernels.h"
 #include "engine/generate/sample_generate.h"
+#include "engine/model_runner.h"
 #include "loader_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/sampling_params.h"
 #include "sampler/stop_checker.h"
+#include "sampler/token_logprobs.h"
 #include "tiny_model_util.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
@@ -62,19 +69,26 @@ constexpr const char* kConfig = R"({
 
 struct Collected {
     std::vector<int32_t> tokens;
+    std::vector<ulie::sampler::TokenLogprobs> logprobs;  // ST4: one per token, or none
     FinishReason finish = FinishReason::kNone;
     int finals = 0;
     int64_t completion = 0;
+    uint64_t seed = 0;
     ulie::engine::RequestTimes first;  // times on the first output with a token
     bool times_stable = true;          // later outputs repeat the same times
 };
+
+// Choice c of request `id` is kept under this key; choice 0 under the id itself.
+uint64_t choice_key(uint64_t id, int32_t choice) {
+    return id + (static_cast<uint64_t>(choice) * 1'000'000);
+}
 
 // Thread-safe sink target.
 class Outputs {
 public:
     void add(const EngineOutput& out) {
         const std::lock_guard<std::mutex> lock(mutex_);
-        Collected& c = by_id_[out.id];
+        Collected& c = by_id_[choice_key(out.id, out.choice)];
         if (!out.tokens.empty()) {
             if (c.tokens.empty()) {
                 c.first = out.times;
@@ -85,7 +99,9 @@ public:
             }
         }
         c.tokens.insert(c.tokens.end(), out.tokens.begin(), out.tokens.end());
+        c.logprobs.insert(c.logprobs.end(), out.logprobs.begin(), out.logprobs.end());
         c.completion = out.completion_tokens;
+        c.seed = out.seed;
         if (out.finish != FinishReason::kNone) {
             c.finish = out.finish;
             ++c.finals;
@@ -304,6 +320,337 @@ TEST_F(TinyEngine, PrefixCacheOnEqualsOffBitwise) {
     EXPECT_EQ(stats[1].kv_blocks_used, 0);  // cached blocks are evictable, not used
 }
 
+TEST_F(TinyEngine, LogprobsComeFromTheRawLogitsAndChangeNoToken) {
+    // ST4: half the requests ask for log-probabilities. Every request keeps the tokens it gets
+    // alone, and each value equals the log-softmax of the raw logits of the sequence run alone:
+    // temperature, top-k and logit bias change which token is picked, never its log-probability.
+    auto reqs = requests(8, 31);
+    for (std::size_t i = 0; i < reqs.size(); ++i) {
+        reqs[i].params.logit_bias = {{5, 1.5F}};
+        if (i % 4 < 2) {
+            reqs[i].params.logprobs = static_cast<int32_t>(i);
+        }
+    }
+    auto e = make(small_config());
+    ASSERT_NE(e, nullptr);
+    for (const auto& r : reqs) {
+        ASSERT_TRUE(e->submit(r).ok());
+    }
+    run_to_idle(*e);
+    expect_equal_alone(reqs);
+    const auto got = out_.snapshot();
+    for (const EngineRequest& r : reqs) {
+        SCOPED_TRACE(r.id);
+        const Collected& c = got.at(r.id);
+        if (!r.params.logprobs.has_value()) {
+            EXPECT_TRUE(c.logprobs.empty());
+            continue;
+        }
+        ASSERT_EQ(c.logprobs.size(), c.tokens.size());
+        ulie::sampler::StopChecker stop(r.params, {});
+        auto alone = ulie::engine::sample_generate(
+            *model_, r.prompt, r.params, *r.params.seed, stop,
+            [&](const ulie::engine::SampleStep& s) {
+                const auto want =
+                    ulie::sampler::token_logprobs(s.logits, s.token, *r.params.logprobs);
+                EXPECT_EQ(c.logprobs[s.step].logprob, want.logprob) << s.step;
+                EXPECT_EQ(c.logprobs[s.step].top, want.top) << s.step;
+                return ulie::Status{};
+            });
+        ASSERT_TRUE(alone.ok());
+    }
+}
+
+TEST_F(TinyEngine, ChoicesEqualSingleRunsWithTheirSeeds) {
+    // ST3: choice c of a request with seed s gives exactly the tokens (and log-probabilities) of a
+    // single request with seed s + c: in a roomy pool, with the prefix cache, and in a tight pool
+    // where choices are preempted and recomputed one by one. The prompt is prefilled once.
+    auto base = requests(6, 41);
+    for (std::size_t i = 0; i < base.size(); ++i) {
+        base[i].n = 1 + static_cast<int32_t>(i % 4);
+        base[i].params.temperature = i == 2 ? 0.0F : 1.3F;
+        base[i].params.logprobs = 3;
+    }
+    EngineConfig roomy = small_config();
+    EngineConfig cached = roomy;
+    cached.scheduler.enable_prefix_caching = true;
+    EngineConfig tight = roomy;
+    tight.scheduler.admission = AdmissionMode::kRecompute;
+    tight.num_blocks = 12;  // 48 tokens
+    uint64_t offset = 0;
+    for (const EngineConfig& config : {roomy, cached, tight}) {
+        auto e = make(config);
+        ASSERT_NE(e, nullptr);
+        for (EngineRequest r : base) {
+            r.id += offset;
+            ASSERT_TRUE(e->submit(r).ok());
+        }
+        run_to_idle(*e);
+        EXPECT_EQ(e->stats().kv_blocks_used, 0);
+        if (config.scheduler.admission == AdmissionMode::kRecompute) {
+            EXPECT_GT(e->stats().preemptions, 0U);
+        }
+        offset += 1000;
+    }
+    const auto got = out_.snapshot();
+    for (uint64_t run = 0; run < 3; ++run) {
+        for (const EngineRequest& r : base) {
+            for (int32_t c = 0; c < r.n; ++c) {
+                SCOPED_TRACE("run " + std::to_string(run) + " request " + std::to_string(r.id) +
+                             " choice " + std::to_string(c));
+                const Collected& g = got.at(choice_key(r.id + (1000 * run), c));
+                SamplingParams single = r.params;
+                single.seed = *r.params.seed + static_cast<uint64_t>(c);
+                EXPECT_EQ(g.tokens, alone(r.prompt, single));
+                EXPECT_EQ(g.finals, 1);
+                EXPECT_EQ(g.finish, FinishReason::kLength);
+                EXPECT_EQ(g.seed, *single.seed);
+                EXPECT_EQ(g.logprobs.size(), g.tokens.size());
+                EXPECT_TRUE(g.times_stable);
+            }
+        }
+    }
+}
+
+TEST_F(TinyEngine, ChoicesPrefillThePromptOnce) {
+    EngineConfig c = small_config();
+    c.scheduler.max_num_batched_tokens = 64;
+    auto e = make(c);
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.prompt.assign(18, 7);  // four full blocks and a shared half-filled one
+    r.params.max_tokens = 4;
+    r.n = 4;
+    ASSERT_TRUE(e->submit(r).ok());
+    EXPECT_EQ(e->stats().waiting, 4U);
+    ASSERT_TRUE(*e->step());
+    EXPECT_EQ(e->stats().running, 4U);
+    EXPECT_EQ(e->stats().kv_blocks_used, 5);  // the prompt's blocks, counted once
+    ASSERT_TRUE(*e->step());
+    EXPECT_EQ(e->stats().kv_blocks_used, 4 + 4);  // each choice has its own last block now
+    run_to_idle(*e);
+    EXPECT_EQ(e->stats().steps, 4U);  // one prefill, three decode steps
+}
+
+TEST_F(TinyEngine, AStopIdEndsOnlyItsChoiceAndCancelsWork) {
+    auto e = make(small_config());
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.params.temperature = 1.3F;
+    r.params.max_tokens = 12;
+    r.n = 3;
+    // Choice 1's third token becomes a stop id, if it is not in the others' first tokens.
+    std::vector<std::vector<int32_t>> single;
+    for (uint64_t c = 0; c < 3; ++c) {
+        SamplingParams p = r.params;
+        p.seed = *r.params.seed + c;
+        single.push_back(alone(r.prompt, p));
+    }
+    const int32_t stop = single[1][2];
+    r.params.stop_token_ids = {stop};
+    ASSERT_TRUE(e->submit(r).ok());
+    run_to_idle(*e);
+    const auto got = out_.snapshot();
+    for (int32_t c = 0; c < 3; ++c) {
+        const auto& all = single[static_cast<std::size_t>(c)];
+        const auto at = std::ranges::find(all, stop);
+        const Collected& g = got.at(choice_key(r.id, c));
+        EXPECT_EQ(g.finish, at == all.end() ? FinishReason::kLength : FinishReason::kStop) << c;
+        const std::vector<int32_t> want(all.begin(), at == all.end() ? at : at + 1);
+        EXPECT_EQ(g.tokens, want) << c;
+    }
+
+    // One choice cancelled, then the whole request, before and after the prompt is done.
+    EngineRequest again = r;
+    again.id += 1;
+    again.params.stop_token_ids.clear();
+    ASSERT_TRUE(e->submit(again).ok());
+    while (out_.snapshot()[again.id].tokens.empty()) {
+        ASSERT_TRUE(*e->step());
+    }
+    e->cancel_choice(again.id, 1);
+    ASSERT_TRUE(*e->step());
+    EXPECT_EQ(e->stats().running, 2U);
+    EXPECT_TRUE(e->check_invariants().ok()) << e->check_invariants().to_string();
+    e->cancel(again.id);
+    EngineRequest queued = again;
+    queued.id += 1;
+    ASSERT_TRUE(e->submit(queued).ok());
+    e->cancel(queued.id);
+    run_to_idle(*e);
+    const auto after = out_.snapshot();
+    for (const uint64_t id : {again.id, queued.id}) {
+        for (int32_t c = 0; c < 3; ++c) {
+            EXPECT_EQ(after.at(choice_key(id, c)).finish, FinishReason::kAbort) << id << " " << c;
+            EXPECT_EQ(after.at(choice_key(id, c)).finals, 1) << id << " " << c;
+        }
+    }
+    EXPECT_EQ(e->stats().kv_blocks_used, 0);
+}
+
+TEST_F(TinyEngine, BadChoiceCountsAreRefused) {
+    auto e = make(small_config());  // 4 running sequences at most
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.n = 0;
+    EXPECT_EQ(e->submit(r).code(), ErrorCode::kInvalidArgument);
+    r.n = 5;
+    EXPECT_EQ(e->submit(r).code(), ErrorCode::kInvalidArgument);
+}
+
+// Calls a hook in every step, between taking the inbox and publishing the counters.
+class HookedRunner final : public ulie::engine::ModelRunner {
+public:
+    HookedRunner(std::unique_ptr<ulie::engine::ModelRunner> inner, std::function<void()> hook)
+        : inner_(std::move(inner)), hook_(std::move(hook)) {}
+
+    ulie::Status apply_diffs(std::span<const ulie::kv::BlockTableDiff> diffs) override {
+        return inner_->apply_diffs(diffs);
+    }
+
+    [[nodiscard]] const ulie::kv::PageTableMirror& mirror() const noexcept override {
+        return inner_->mirror();
+    }
+
+    ulie::Result<ulie::scheduler::StepResult> execute(const ulie::scheduler::StepPlan& plan,
+                                                      const ulie::scheduler::Scheduler& scheduler,
+                                                      const ulie::kv::KvManager& kv) override {
+        hook_();
+        return inner_->execute(plan, scheduler, kv);
+    }
+
+private:
+    std::unique_ptr<ulie::engine::ModelRunner> inner_;
+    std::function<void()> hook_;
+};
+
+TEST_F(TinyEngine, ABurstDuringAStepIsRefusedAtTheDoorNotFailedLater) {
+    // Requests that arrive while a step runs: the ones over the limit get kResourceExhausted from
+    // submit() (503), and no accepted request may end with an error (500).
+    EngineConfig c = small_config();
+    c.scheduler.max_num_seqs = 2;
+    c.max_waiting = 3;
+    const auto reqs = requests(40, 77);
+    std::size_t next = 1;
+    std::size_t accepted = 1;
+    std::size_t refused = 0;
+    Engine* engine = nullptr;
+    const auto burst = [&] {
+        for (int i = 0; i < 8 && next < reqs.size(); ++i, ++next) {
+            const ulie::Status s = engine->submit(reqs[next]);
+            accepted += s.ok() ? 1U : 0U;
+            refused += s.code() == ErrorCode::kResourceExhausted ? 1U : 0U;
+        }
+    };
+    const Engine::RunnerFactory factory = [&](const ulie::engine::RowTable& rows)
+        -> ulie::Result<std::unique_ptr<ulie::engine::ModelRunner>> {
+        ULIE_ASSIGN_OR_RETURN(
+            std::unique_ptr<ulie::engine::CpuModelRunner> r,
+            ulie::engine::CpuModelRunner::create(*model_, rows, c.num_blocks, c.block_size));
+        return std::unique_ptr<ulie::engine::ModelRunner>(
+            std::make_unique<HookedRunner>(std::move(r), burst));
+    };
+    auto e = Engine::create(
+        c, model_->config(), factory, [this](EngineOutput o) { out_.add(o); }, nullptr);
+    ASSERT_TRUE(e.ok()) << e.status().to_string();
+    engine = e->get();
+    ASSERT_TRUE(engine->submit(reqs[0]).ok());
+    ASSERT_TRUE(*engine->step());
+    EXPECT_EQ(accepted, 5U);  // 2 running and 3 waiting, exactly
+    run_to_idle(*engine);
+    EXPECT_EQ(accepted + refused, reqs.size());
+    EXPECT_EQ(engine->stats().rejected_queue, refused);
+    const auto got = out_.snapshot();
+    EXPECT_EQ(got.size(), accepted);
+    for (const auto& [id, o] : got) {
+        EXPECT_NE(o.finish, FinishReason::kError) << id;
+    }
+}
+
+TEST_F(TinyEngine, KvBudgetRefusesAtTheDoorAndIsGivenBack) {
+    // T40: 64 blocks of 4 tokens and a budget of 100%: requests of 32 tokens (8 blocks) are
+    // accepted until 64 blocks are spoken for, running or not.
+    EngineConfig c = small_config();
+    c.admission_kv_percent = 100;
+    auto e = make(c);
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.prompt.assign(20, 7);
+    r.params.max_tokens = 12;
+    for (int i = 0; i < 8; ++i) {
+        r.id = 100 + static_cast<uint64_t>(i);
+        ASSERT_TRUE(e->submit(r).ok()) << i;
+    }
+    EXPECT_EQ(e->stats().kv_blocks_reserved, 64);
+    r.id = 200;
+    const ulie::Status full = e->submit(r);
+    EXPECT_EQ(full.code(), ErrorCode::kResourceExhausted);
+    EXPECT_NE(full.message().find("KV"), std::string_view::npos) << full.message();
+    EXPECT_EQ(e->stats().rejected_kv, 1U);
+    EXPECT_EQ(e->stats().rejected_queue, 0U);
+
+    e->cancel(100);  // one leaves the queue: its share is free after the next step
+    ASSERT_TRUE(*e->step());
+    EXPECT_EQ(e->stats().kv_blocks_reserved, 56);
+    EXPECT_TRUE(e->submit(r).ok());
+    run_to_idle(*e);
+    EXPECT_EQ(e->stats().kv_blocks_reserved, 0);
+    const auto got = out_.snapshot();
+    for (uint64_t id = 101; id < 108; ++id) {
+        EXPECT_EQ(got.at(id).finish, FinishReason::kLength) << id;  // accepted means served
+    }
+}
+
+TEST_F(TinyEngine, KvBudgetCountsOneRequestAsAQuarterOfThePoolAtMost) {
+    EngineConfig c = small_config();
+    c.num_blocks = 16;
+    c.admission_kv_percent = 100;
+    auto e = make(c);
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.prompt.assign(8, 7);
+    r.params.max_tokens = 52;  // 15 of the 16 blocks
+    for (uint64_t i = 0; i < 4; ++i) {
+        r.id = 100 + i;
+        EXPECT_TRUE(e->submit(r).ok()) << i;  // each counts as 4 blocks
+    }
+    r.id = 200;
+    EXPECT_EQ(e->submit(r).code(), ErrorCode::kResourceExhausted);
+
+    // A request no empty pool could hold is the caller's error, not a busy server.
+    r.n = 4;
+    r.prompt.assign(40, 7);
+    r.params.max_tokens = 24;  // 10 shared + 4 * 6 = 34 blocks
+    const ulie::Status never = e->submit(r);
+    EXPECT_EQ(never.code(), ErrorCode::kInvalidArgument) << never.to_string();
+    run_to_idle(*e);
+    EXPECT_EQ(e->stats().kv_blocks_reserved, 0);
+}
+
+TEST_F(TinyEngine, AdmissionOnAndOffGiveTheSameTokens) {
+    // The v0.2 gate's on/off check: admission decides who may enter, never what is generated.
+    const auto base = requests(8, 51);
+    for (const int64_t percent : {int64_t{0}, int64_t{400}}) {
+        EngineConfig c = small_config();
+        c.admission_kv_percent = percent;
+        auto e = make(c);
+        ASSERT_NE(e, nullptr);
+        for (EngineRequest r : base) {
+            r.id += static_cast<uint64_t>(percent) * 10;
+            ASSERT_TRUE(e->submit(r).ok());
+        }
+        EXPECT_EQ(e->stats().kv_blocks_reserved > 0, percent > 0);
+        run_to_idle(*e);
+    }
+    const auto got = out_.snapshot();
+    for (const EngineRequest& r : base) {
+        EXPECT_EQ(got.at(r.id).tokens, got.at(r.id + 4000).tokens) << r.id;
+    }
+    EngineConfig bad = small_config();
+    bad.admission_kv_percent = -1;
+    EXPECT_EQ(ulie::engine::validate(bad).code(), ErrorCode::kInvalidArgument);
+}
+
 TEST_F(TinyEngine, ChunkingOffRefusesRequestsLongerThanTheBudget) {
     EngineConfig off = small_config();  // budget 8
     off.scheduler.enable_chunked_prefill = false;
@@ -443,11 +790,16 @@ TEST_F(TinyEngine, BurstFillsFreeSlotsThenTheQueue) {
 TEST_F(TinyEngine, CancelAtRandomStepsGivesEverythingBack) {
     for (uint32_t seed = 1; seed <= 5; ++seed) {
         Outputs fresh;
-        auto created = Engine::create(
-            small_config(), *model_, [&fresh](EngineOutput o) { fresh.add(o); }, nullptr);
+        EngineConfig config = small_config();
+        config.admission_kv_percent = 1000;  // T40: never full here; the charges must balance
+        auto created =
+            Engine::create(config, *model_, [&fresh](EngineOutput o) { fresh.add(o); }, nullptr);
         ASSERT_TRUE(created.ok());
         Engine& e = **created;
-        const auto reqs = requests(12, 10 + seed);
+        auto reqs = requests(12, 10 + seed);
+        for (std::size_t i = 0; i < reqs.size(); i += 3) {
+            reqs[i].n = 2 + static_cast<int32_t>(i % 2);  // ST3: some requests have choices
+        }
         for (const auto& r : reqs) {
             ASSERT_TRUE(e.submit(r).ok());
         }
@@ -468,17 +820,20 @@ TEST_F(TinyEngine, CancelAtRandomStepsGivesEverythingBack) {
         }
         const auto got = fresh.snapshot();
         for (const auto& r : reqs) {
-            const Collected& c = got.at(r.id);
-            EXPECT_EQ(c.finals, 1) << "seed " << seed << " request " << r.id;
-            if (c.finish == FinishReason::kAbort) {
-                EXPECT_TRUE(cancelled.contains(r.id));
-                EXPECT_LE(c.completion, r.params.max_tokens);
-            } else {
-                EXPECT_EQ(c.finish, FinishReason::kLength);
-                EXPECT_EQ(c.tokens.size(), static_cast<std::size_t>(r.params.max_tokens));
+            for (int32_t choice = 0; choice < r.n; ++choice) {
+                const Collected& c = got.at(choice_key(r.id, choice));
+                EXPECT_EQ(c.finals, 1) << "seed " << seed << " request " << r.id;
+                if (c.finish == FinishReason::kAbort) {
+                    EXPECT_TRUE(cancelled.contains(r.id));
+                    EXPECT_LE(c.completion, r.params.max_tokens);
+                } else {
+                    EXPECT_EQ(c.finish, FinishReason::kLength);
+                    EXPECT_EQ(c.tokens.size(), static_cast<std::size_t>(r.params.max_tokens));
+                }
             }
         }
         EXPECT_EQ(e.stats().kv_blocks_used, 0) << "seed " << seed;
+        EXPECT_EQ(e.stats().kv_blocks_reserved, 0) << "seed " << seed;
         EXPECT_EQ(e.stats().running + e.stats().waiting, 0U);
     }
 }

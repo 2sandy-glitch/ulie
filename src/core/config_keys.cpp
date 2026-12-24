@@ -50,7 +50,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 28> kKeys{{
+constexpr std::array<ConfigKeySpec, 31> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -325,6 +325,19 @@ constexpr std::array<ConfigKeySpec, 28> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.max_queue); }},
+    {.name = "admission-kv-percent",
+     .env = "ULIE_ADMISSION_KV_PERCENT",
+     .type = ConfigValueType::kInt,
+     .default_value = "400",
+     .help = "KV cache that accepted requests may ask for, in percent of the pool; more get 503; "
+             "0 turns the check off",
+     .min_value = 0,
+     .max_value = 100000,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.admission_kv_percent = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.admission_kv_percent); }},
     {.name = "max-prompt-tokens",
      .env = "ULIE_MAX_PROMPT_TOKENS",
      .type = ConfigValueType::kInt,
@@ -385,6 +398,29 @@ constexpr std::array<ConfigKeySpec, 28> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.max_messages); }},
+    {.name = "max-n",
+     .env = "ULIE_MAX_N",
+     .type = ConfigValueType::kInt,
+     .default_value = "8",
+     .help = "Most answers (n) per request, also capped by max-num-seqs; 1 turns n > 1 off",
+     .min_value = 1,
+     .max_value = 128,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_n = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_n); }},
+    {.name = "logprobs",
+     .env = "ULIE_LOGPROBS",
+     .type = ConfigValueType::kEnum,
+     .default_value = "on",
+     .help = "Answer requests for log-probabilities (on); off refuses them with 400",
+     .choices = kOnOff,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.logprobs = t == "on";
+         return {};
+     },
+     .render = [](const Config& c) { return std::string(c.logprobs ? "on" : "off"); }},
     {.name = "drain-timeout-s",
      .env = "ULIE_DRAIN_TIMEOUT_S",
      .type = ConfigValueType::kInt,

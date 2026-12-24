@@ -58,11 +58,14 @@ Rules:
 | `max-model-len` | `ULIE_MAX_MODEL_LEN` | int, 0-16777216 | `0` | Most tokens per sequence (prompt + output); `0` = the model's `max_position_embeddings`; capped by it (T17) |
 | `max-body-bytes` | `ULIE_MAX_BODY_BYTES` | int, 1024-1073741824 | `8388608` | Largest request body; larger gets 413 (T17) |
 | `max-queue` | `ULIE_MAX_QUEUE` | int, 0-1048576 | `0` | Most requests waiting for the engine; one more gets 503 + `Retry-After`; `0` = `max-num-seqs` (T17) |
+| `admission-kv-percent` | `ULIE_ADMISSION_KV_PERCENT` | int, 0-100000 | `400` | Admission control (T40): the KV cache that all accepted requests together may need up to their `max_tokens`, in percent of the pool. One more gets 503 + `Retry-After`. Over 100 lets requests wait for blocks; one request counts as at most a quarter of the pool. `0` turns the check off, then only `max-queue` limits the queue |
 | `max-prompt-tokens` | `ULIE_MAX_PROMPT_TOKENS` | int, 0-16777216 | `0` | Most prompt tokens; `0` = `max-model-len` (T17) |
 | `max-output-tokens` | `ULIE_MAX_OUTPUT_TOKENS` | int, 0-16777216 | `0` | Largest `max_tokens`; `0` = `max-model-len` (T17) |
 | `max-stop-strings` | `ULIE_MAX_STOP_STRINGS` | int, 0-1024 | `8` | Most `stop` strings per request (T17) |
 | `max-stop-len` | `ULIE_MAX_STOP_LEN` | int, 1-65536 | `256` | Longest `stop` string, bytes (T17) |
 | `max-messages` | `ULIE_MAX_MESSAGES` | int, 1-1048576 | `1024` | Most chat messages per request (T17) |
+| `max-n` | `ULIE_MAX_N` | int, 1-128 | `8` | Most answers (`n`) per request (ST3), also capped by `max-num-seqs`. `1` turns `n` > 1 off (400) |
+| `logprobs` | `ULIE_LOGPROBS` | enum: `on`, `off` | `on` | Answer requests that ask for log-probabilities (ST4). `off` refuses them with 400. Requests that do not ask are the same either way |
 | `drain-timeout-s` | `ULIE_DRAIN_TIMEOUT_S` | int, 0-3600 | `30` | Seconds `ulie serve` lets running requests finish after SIGINT/SIGTERM (T17) |
 
 Defaults for `max-num-seqs` and `max-num-batched-tokens` are starting points; the December test

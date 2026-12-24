@@ -65,9 +65,10 @@ constexpr const char* kConfig = R"({
   "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
 })";
 
-constexpr int32_t kNumBlocks = 64;
+constexpr int32_t kChoices = 3;
+constexpr int32_t kNumBlocks = 128;  // kChoices long requests at once
 constexpr int32_t kBlockSize = 16;
-constexpr int64_t kMaxModelLen = kNumBlocks * kBlockSize;
+constexpr int64_t kMaxModelLen = 1024;
 constexpr int64_t kStepTokens = 256;
 constexpr auto kStepDelay = 3ms;  // 600 tokens take about 1.8 s
 constexpr int kLongRequest = 600;
@@ -125,6 +126,7 @@ public:
 
     ulie::Result<std::shared_ptr<RequestStream>> submit(EngineRequest request) override {
         const RequestId id = request.id;
+        const std::int32_t n = request.n;
         ulie::Result<std::shared_ptr<RequestStream>> in = inner_.submit(std::move(request));
         if (!in.ok()) {
             return in.status();
@@ -132,7 +134,8 @@ public:
         auto out = std::make_shared<RequestStream>();
         const std::scoped_lock lock(mutex_);
         ids_.push_back(id);
-        pumps_.emplace_back([this, id, src = *in, out] {
+        pumps_.emplace_back([this, id, n, src = *in, out] {
+            std::int32_t open = n;  // choices that have not ended (ST3)
             while (!stopping_.load()) {
                 std::optional<EngineEvent> event = src->next(20ms);
                 if (!event.has_value()) {
@@ -140,7 +143,7 @@ public:
                 }
                 const FinishReason finish = event->finish;
                 out->push(std::move(*event));
-                if (finish != FinishReason::kNone) {
+                if (finish != FinishReason::kNone && --open == 0) {
                     const std::scoped_lock done(mutex_);
                     finished_.emplace_back(id, finish);
                     return;
@@ -151,6 +154,10 @@ public:
     }
 
     void cancel(RequestId id) override { inner_.cancel(id); }
+
+    void cancel_choice(RequestId id, std::int32_t choice) override {
+        inner_.cancel_choice(id, choice);
+    }
 
     [[nodiscard]] EngineState state() const override { return inner_.state(); }
 
@@ -166,7 +173,7 @@ public:
         return ids_;
     }
 
-    // How the request ended in the engine ("abort", "length", ...); "" while it runs.
+    // How the request's last choice ended in the engine ("abort", "length", ...); "" while it runs.
     [[nodiscard]] std::string finish(RequestId id) const {
         const std::scoped_lock lock(mutex_);
         for (const auto& [done, reason] : finished_) {
@@ -225,7 +232,8 @@ protected:
         model_config_.generation.eos_token_ids.clear();
 
         ulie::engine::EngineConfig engine_config;
-        engine_config.scheduler.max_num_seqs = 1;  // a leaked row would starve the next request
+        // The follow-up request asks for all of them, so a leaked slot or row would starve it.
+        engine_config.scheduler.max_num_seqs = kChoices;
         engine_config.scheduler.max_num_batched_tokens = kStepTokens;
         engine_config.scheduler.enable_prefix_caching = false;  // every used block is live
         engine_config.num_blocks = kNumBlocks;
@@ -251,7 +259,7 @@ protected:
             device_ = std::move(probe->devices.front());
             const ulie::models::gpu::GpuModelLimits limits{
                 .max_tokens = static_cast<std::size_t>(kStepTokens),
-                .max_seqs = 1,
+                .max_seqs = static_cast<std::size_t>(kChoices),
                 .max_blocks_per_seq = static_cast<std::size_t>(kNumBlocks) + 1,
                 .num_blocks = static_cast<std::size_t>(kNumBlocks),
                 .block_size = static_cast<std::size_t>(kBlockSize)};
@@ -365,15 +373,16 @@ protected:
 
     // A short request after the cancelled one runs to its length limit.
     void expect_next_request_served() {
-        const auto res =
-            client()->Post("/v1/completions",
-                           json{{"model", "tiny"}, {"prompt", "hello"}, {"max_tokens", 4}}.dump(),
-                           "application/json");
+        const auto res = client()->Post(
+            "/v1/completions",
+            json{{"model", "tiny"}, {"prompt", "hello"}, {"max_tokens", 4}, {"n", kChoices}}.dump(),
+            "application/json");
         ASSERT_TRUE(res) << "no response";
         ASSERT_EQ(res->status, 200) << res->body;
         const json body = json::parse(res->body);
         EXPECT_EQ(body["choices"][0]["finish_reason"], "length");
-        EXPECT_EQ(body["usage"]["completion_tokens"], 4);
+        EXPECT_EQ(body["choices"].size(), static_cast<std::size_t>(kChoices));
+        EXPECT_EQ(body["usage"]["completion_tokens"], 4 * kChoices);
         const std::vector<RequestId> ids = channel_->ids();
         ASSERT_EQ(ids.size(), 2U);
         // The engine thread records its final event after the HTTP response is written, so wait
@@ -435,6 +444,32 @@ TEST_P(HttpDisconnect, PlainClientGivingUpAbortsTheRequestAndFreesItsKv) {
         c->Post("/v1/completions",
                 json{{"model", "tiny"}, {"prompt", "hello"}, {"max_tokens", kLongRequest}}.dump(),
                 "application/json");
+    EXPECT_FALSE(res);
+    c.reset();
+    const std::vector<RequestId> ids = channel_->ids();
+    ASSERT_EQ(ids.size(), 1U);
+    expect_cancelled(ids[0]);
+    expect_next_request_served();
+}
+
+TEST_P(HttpDisconnect, AStreamWithChoicesClosedMidStreamAbortsEveryChoice) {
+    // ST3: the choices share the prompt's KV blocks; all of them must come back.
+    const std::string body = json{
+        {"model", "tiny"},
+        {"prompt", "hello"},
+        {"max_tokens", kLongRequest},
+        {"n", kChoices},
+        {"stream", true}}.dump();
+    int chunks = 0;
+    auto c = client();
+    const auto res = c->Post(
+        "/v1/completions", {}, body.size(),
+        [&body](std::size_t offset, std::size_t length, httplib::DataSink& sink) {
+            sink.write(body.data() + offset, length);
+            return true;
+        },
+        "application/json",
+        [&chunks](const char* /*data*/, std::size_t /*len*/) { return ++chunks < 9; });
     EXPECT_FALSE(res);
     c.reset();
     const std::vector<RequestId> ids = channel_->ids();

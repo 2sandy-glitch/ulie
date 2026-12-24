@@ -147,6 +147,36 @@ Hugging Face goldens. That holds for qwen3-0.6b, tiny-qwen3, tiny-qwen2.5 and ti
 a one-time run on Qwen2.5-3B-Instruct, with 0 near-ties. The `openai` SDK test passes against
 `ulie serve --device cuda:0` (`sdk.openai_tiny_qwen3_gpu`).
 
+## As built (ST3): several choices per request
+
+`EngineRequest::n` takes one state row per choice at submit (same settings, seed + choice). The runner
+samples one token per choice from the logits row that ends the prompt, and runs the plan's
+copy-on-write block copies, in order, before the forward: `CpuPagedKvCache::copy_block` on the CPU,
+`GpuLlamaModel::copy_kv_block` (`kernels/kv_copy.cu`) on the GPU. Outputs carry the caller's request id
+and `choice`; choices after the first have internal scheduler ids from 2^63 up. `cancel(id)` ends all
+choices, `cancel_choice(id, c)` one that has produced output. `max_waiting`, `waiting` and `running`
+count sequences. Interfaces and the seed rule: [RFC-0005](../../rfcs/0005-choices-as-sequences.md).
+
+## As built (T40): admission at the door
+
+`Engine::submit` answers at once, on the caller's thread. In this order:
+
+| Check | Refused with | Why |
+|---|---|---|
+| The request alone needs more KV blocks than the pool has (`kv_need`: prompt + `max_tokens`, choices share the full prompt blocks) | `kInvalidArgument`, HTTP 400 | Waiting cannot help. Before T40 it was accepted and failed later with a 500 |
+| More than `max_waiting` sequences would wait | `kResourceExhausted`, reason `queue` | Bounds the queue. Counted exactly under the lock, not from the counters of the last step (#177) |
+| The accepted requests would need more than `admission_kv_percent` of the pool | `kResourceExhausted`, reason `kv` | Bounds the wait for KV blocks, which the queue length does not show: ten waiting requests may need one pool or ten |
+
+- A request is charged its need, but at most a quarter of the pool, so a few long ones cannot shut out
+  the rest. The charge is given back when its last choice ends, at the end of that step.
+- The scheduler's no-evict admission still decides when an accepted request starts; an accepted request
+  is never refused later for lack of KV.
+- An idle engine accepts anything that fits the pool. `admission_kv_percent` 0 turns the KV budget off.
+- The KV pool is one allocation at start-up, so load never grows it; what admission bounds is the queue.
+
+Not built: admission by predicted time to first token, a caller deadline and a time-based
+`Retry-After`. They need the step-time model (#156).
+
 ## Decisions
 
 D17, D28, D29, [ADR-0012](../../adr/0012-staged-process-model.md), ADR-0025.

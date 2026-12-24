@@ -254,6 +254,38 @@ TEST_P(GpuTwin, MixedPrefillAndDecodeStepsEqualTheCpu) {
     }
 }
 
+TEST_P(GpuTwin, ACopiedKvBlockGivesTheSameLogits) {
+    // ST3: a sequence forked with its half-filled block copied decodes to the same bits as the
+    // original, and a later write into the copy leaves the original alone.
+    Step prompt = with_table({0, 2}, {4, 9});
+    for (int32_t p = 0; p < 6; ++p) {
+        prompt.ids.push_back((p * 7 + 3) % 64);
+        prompt.positions.push_back(p);
+        prompt.token_seq.push_back(0);
+    }
+    prompt.logit_tokens = {5};
+    std::vector<float> logits(vocab_);
+    ASSERT_TRUE(gpu_->forward_paged(prompt.batch(), logits).ok());
+    ASSERT_TRUE(gpu_->copy_kv_block(9, 20).ok());
+    const auto decode = [&](int32_t last_block, int32_t token) {
+        Step d = with_table({0, 2}, {4, last_block});
+        d.ids = {token};
+        d.positions = {6};
+        d.token_seq = {0};
+        d.logit_tokens = {0};
+        std::vector<float> out(vocab_);
+        EXPECT_TRUE(gpu_->forward_paged(d.batch(), out).ok());
+        return out;
+    };
+    const std::vector<float> original = decode(9, 11);
+    const std::vector<float> other = decode(20, 12);  // writes slot 2 of the copy
+    EXPECT_NE(original, other);
+    EXPECT_EQ(decode(20, 11), original);
+    EXPECT_EQ(decode(9, 11), original);
+    EXPECT_EQ(gpu_->copy_kv_block(0, 32).code(), ulie::ErrorCode::kOutOfRange);
+    EXPECT_EQ(gpu_->copy_kv_block(-1, 0).code(), ulie::ErrorCode::kOutOfRange);
+}
+
 TEST_P(GpuTwin, BadInputsGiveTypedErrors) {
     std::vector<float> logits(vocab_);
     const std::vector<int32_t> indptr{0, 1};

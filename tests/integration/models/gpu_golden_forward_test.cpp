@@ -17,6 +17,9 @@
 // T27 (GpuFallbackGolden): the same two checks with each fast kernel switched off in turn (the
 // vendor GEMM by force-impl, the decode attention kernel by GpuKernelOptions), and the choice
 // must appear in the model's log lines.
+//
+// ST4: the engine run again with 20 log-probabilities per token, against Hugging Face within the
+// limit derived from the same FP32 logit rule (logprob_golden.h).
 
 #include <algorithm>
 #include <cmath>
@@ -43,6 +46,7 @@
 #include "engine/engine.h"
 #include "engine/gpu/gpu_model_runner.h"
 #include "gpu_device.h"
+#include "logprob_golden.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/gpu/gpu_llama_model.h"
 #include "ops/device.h"
@@ -136,6 +140,7 @@ struct Prompt {
     std::vector<float> gap;          // per step: golden top-1 minus top-2 logit
     std::vector<int32_t> topk_ids;   // [steps, k]
     std::vector<float> topk_values;  // [steps, k]
+    std::vector<float> logits_full;  // [first steps, vocab], empty when not stored
     std::size_t k = 0;
 };
 
@@ -220,6 +225,9 @@ protected:
             p.want = g.at("generated_ids").i32;
             p.topk_ids = g.at("topk_ids").i32;
             p.topk_values = g.at("topk_values").f32;
+            if (g.contains("logits_full")) {
+                p.logits_full = g.at("logits_full").f32;
+            }
             p.k = static_cast<std::size_t>(g.at("topk_ids").shape.at(1));
             ASSERT_GE(p.k, 2U);
             for (std::size_t s = 0; s < p.want.size(); ++s) {
@@ -240,8 +248,10 @@ protected:
     // The model alone: each prompt in one prefill step, then one decode step per token, greedy.
     void check_alone();
     // The engine with the GPU runner: every prompt at once, chunked prefill (a token budget of
-    // 64), greedy, each request's ids judged like the model alone.
-    void check_engine();
+    // 64), greedy, each request's ids judged like the model alone. With `logprobs` every request
+    // also asks for 20 log-probabilities per token, judged by logprob_golden.h (ST4). `n` choices
+    // per request: greedy, so every choice must give the golden ids (ST3).
+    void check_engine(bool logprobs = false, int32_t n = 1);
 
     // The JSON log lines with this msg (and this op, when not empty).
     std::vector<json> log_lines(std::string_view msg, std::string_view op = {}) const {
@@ -341,14 +351,16 @@ void GoldenRun::check_alone() {
               << ", worst prompt " << worst_ratio << " x the GPU FP32 limit\n";
 }
 
-void GoldenRun::check_engine() {
+void GoldenRun::check_engine(bool logprobs, int32_t n) {
     ulie::engine::EngineConfig config;
     config.scheduler.max_num_batched_tokens = 64;
     config.scheduler.max_num_seqs = static_cast<int32_t>(kLimits.max_seqs);
     config.num_blocks = static_cast<int32_t>(kLimits.num_blocks);
     config.block_size = static_cast<int32_t>(kLimits.block_size);
     std::map<ulie::engine::RequestId, std::vector<int32_t>> got;
+    std::map<ulie::engine::RequestId, std::vector<ulie::sampler::TokenLogprobs>> got_logprobs;
     std::map<ulie::engine::RequestId, bool> finished;
+    // Choice c of prompt i is kept under (c * 1000) + i + 1.
     GpuLlamaModel& model = *model_;
     const ulie::engine::Engine::RunnerFactory gpu = [&model,
                                                      &config](const ulie::engine::RowTable& rows)
@@ -362,10 +374,13 @@ void GoldenRun::check_engine() {
         config, model.config(), gpu,
         [&](ulie::engine::EngineOutput out) {
             EXPECT_TRUE(out.error.ok()) << out.error.to_string();
-            auto& ids = got[out.id];
+            const auto key = out.id + (static_cast<ulie::engine::RequestId>(out.choice) * 1000);
+            auto& ids = got[key];
             ids.insert(ids.end(), out.tokens.begin(), out.tokens.end());
+            auto& lps = got_logprobs[key];
+            lps.insert(lps.end(), out.logprobs.begin(), out.logprobs.end());
             if (out.finish != ulie::engine::FinishReason::kNone) {
-                finished[out.id] = true;
+                finished[key] = true;
             }
         },
         nullptr);
@@ -379,19 +394,45 @@ void GoldenRun::check_engine() {
         // samples <|endoftext|> at step 7), so the engine must not stop there either.
         r.params.ignore_eos = true;
         r.params.max_tokens = static_cast<int64_t>(prompts_[i].want.size());
+        if (logprobs) {
+            r.params.logprobs = static_cast<int32_t>(prompts_[i].k);
+        }
+        r.n = n;
         ASSERT_TRUE((*engine)->submit(std::move(r)).ok());
     }
-    for (int steps = 0; finished.size() < prompts_.size(); ++steps) {
+    for (int steps = 0; finished.size() < prompts_.size() * static_cast<std::size_t>(n); ++steps) {
         ASSERT_LT(steps, 100000) << "the engine stopped making progress";
         auto more = (*engine)->step();
         ASSERT_TRUE(more.ok()) << more.status().to_string();
         ASSERT_TRUE((*engine)->check_invariants().ok());
     }
     int near_ties = 0;
-    for (std::size_t i = 0; i < prompts_.size(); ++i) {
-        SCOPED_TRACE(prompts_[i].id);
-        compare_ids(prompts_[i], got[static_cast<ulie::engine::RequestId>(i + 1)], near_tie_,
-                    near_ties);
+    ulie_golden::LogprobStat stat;
+    for (std::size_t j = 0; j < prompts_.size() * static_cast<std::size_t>(n); ++j) {
+        const std::size_t i = j % prompts_.size();
+        const Prompt& p = prompts_[i];
+        SCOPED_TRACE(p.id);
+        const std::size_t choice = j / prompts_.size();
+        const auto id = static_cast<ulie::engine::RequestId>((choice * 1000) + i + 1);
+        const std::size_t same = compare_ids(p, got[id], near_tie_, near_ties);
+        if (logprobs) {
+            ulie_golden::LogprobGolden g;
+            g.id = p.id;
+            g.generated = p.want;
+            g.topk_ids = p.topk_ids;
+            g.topk_values = p.topk_values;
+            g.logits_full = p.logits_full;
+            g.k = p.k;
+            g.vocab = static_cast<std::size_t>(model.config().vocab_size);
+            g.rtol = logits_rtol_;
+            g.atol = logits_atol_;
+            ulie_golden::check_logprobs(g, got_logprobs[id], same, stat);
+        }
+    }
+    if (logprobs) {
+        std::cout << "[gpu golden] " << name_ << " logprobs: " << stat.absolute << " absolute and "
+                  << stat.relative << " relative values, worst " << stat.worst_ratio
+                  << " x the limit\n";
     }
     std::cout << "[gpu golden] " << name_ << " engine: " << prompts_.size() << " prompts, "
               << near_ties << " near-tie(s)\n";
@@ -411,6 +452,14 @@ TEST_P(GpuGoldenForward, GreedyIdsMatchHuggingFaceThroughTheEngine) {
     check_engine();
 }
 
+TEST_P(GpuGoldenForward, LogprobsMatchHuggingFaceThroughTheEngine) {
+    check_engine(/*logprobs=*/true);
+}
+
+TEST_P(GpuGoldenForward, EveryChoiceMatchesHuggingFaceThroughTheEngine) {
+    check_engine(/*logprobs=*/false, /*n=*/2);
+}
+
 std::string param_name(std::string name) {
     std::replace(name.begin(), name.end(), '-', '_');
     std::replace(name.begin(), name.end(), '.', '_');
@@ -427,9 +476,9 @@ INSTANTIATE_TEST_SUITE_P(Models, GpuGoldenForward,
 // T27: each fast kernel switched off in turn. The output must still equal the golden ids (same
 // rule: near-ties only) and the choice must be in the log.
 struct Fallback {
-    const char* name;        // test name part
-    const char* force_impl;  // the force-impl value (ULIE_FORCE_IMPL)
-    bool decode_kernel;      // false: decode steps run the tiled prefill attention kernel
+    const char* name;                  // test name part
+    const char* force_impl;            // the force-impl value (ULIE_FORCE_IMPL)
+    bool decode_kernel;                // false: decode steps run the tiled prefill attention kernel
     std::size_t split_kv_chunk = 256;  // ST7: keys per split-KV range; 0: split-KV off
 };
 
@@ -457,10 +506,9 @@ protected:
         auto forced = ulie::ops::parse_force_impl(f.force_impl);
         ASSERT_TRUE(forced.ok()) << forced.status().to_string();
         forced_ = std::move(forced).value();
-        load(std::get<0>(GetParam()),
-             GpuKernelOptions{.forced_impls = forced_,
-                              .decode_kernel = f.decode_kernel,
-                              .split_kv_chunk = f.split_kv_chunk});
+        load(std::get<0>(GetParam()), GpuKernelOptions{.forced_impls = forced_,
+                                                       .decode_kernel = f.decode_kernel,
+                                                       .split_kv_chunk = f.split_kv_chunk});
     }
 
     // The fallback chosen at load is the one asked for, and the log says so.
@@ -561,8 +609,8 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
                                                       .indices = blocks,
                                                       .logit_tokens = logit_tokens};
             ASSERT_TRUE(model_->forward_paged(batch, logits).ok());
-            ASSERT_TRUE(std::all_of(logits.begin(), logits.end(),
-                                    [](float v) { return std::isfinite(v); }))
+            ASSERT_TRUE(
+                std::all_of(logits.begin(), logits.end(), [](float v) { return std::isfinite(v); }))
                 << "non-finite logit at step " << s;
             done = ids.size();
             for (std::size_t j = 0; j < p.k; ++j) {
@@ -574,9 +622,10 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
             const auto top = static_cast<int32_t>(std::max_element(logits.begin(), logits.end()) -
                                                   logits.begin());
             if (top != p.want[s]) {
-                std::cout << "[gpu w16] " << name_ << " " << ulie::dtype_name(model_->weight_dtype())
-                          << " " << p.id << ": first divergence at step " << s << " of "
-                          << p.want.size() << ", golden top-1/top-2 gap " << p.gap[s] << "\n";
+                std::cout << "[gpu w16] " << name_ << " "
+                          << ulie::dtype_name(model_->weight_dtype()) << " " << p.id
+                          << ": first divergence at step " << s << " of " << p.want.size()
+                          << ", golden top-1/top-2 gap " << p.gap[s] << "\n";
                 break;
             }
             ++matched;
@@ -585,8 +634,7 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
         steps_total += p.want.size();
         steps_matched += matched;
         prompts_full += matched == p.want.size() ? 1 : 0;
-        worst_ratio =
-            std::max(worst_ratio, err_max / (logits_atol_ + (logits_rtol_ * golden_max)));
+        worst_ratio = std::max(worst_ratio, err_max / (logits_atol_ + (logits_rtol_ * golden_max)));
     }
     std::cout << "[gpu w16] " << name_ << " " << ulie::dtype_name(model_->weight_dtype()) << ": "
               << prompts_full << "/" << prompts_.size() << " prompts match every step, "
@@ -595,15 +643,14 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
               << worst_ratio << " x the GPU FP32 limit (no 16-bit rule yet, D27)\n";
 }
 
-INSTANTIATE_TEST_SUITE_P(Weights, GpuW16Golden,
-                         ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3",
-                                                              "tiny-qwen2.5", "tiny-llama3.2",
-                                                              "extra"),
-                                            ::testing::Values(ulie::DType::kBF16,
-                                                              ulie::DType::kF16)),
-                         [](const ::testing::TestParamInfo<W16Param>& param) {
-                             return param_name(std::get<0>(param.param)) + "_" +
-                                    std::string(ulie::dtype_name(std::get<1>(param.param)));
-                         });
+INSTANTIATE_TEST_SUITE_P(
+    Weights, GpuW16Golden,
+    ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
+                                         "tiny-llama3.2", "extra"),
+                       ::testing::Values(ulie::DType::kBF16, ulie::DType::kF16)),
+    [](const ::testing::TestParamInfo<W16Param>& param) {
+        return param_name(std::get<0>(param.param)) + "_" +
+               std::string(ulie::dtype_name(std::get<1>(param.param)));
+    });
 
 }  // namespace

@@ -14,6 +14,7 @@
 #include <string>
 #include <utility>
 
+#include "sampler/token_logprobs.h"
 #include "server/runners/engine_channel.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
@@ -22,14 +23,22 @@ namespace ulie::server {
 
 namespace {
 
-EngineEvent final_event(FinishReason reason, Status error, std::int64_t completion_tokens,
-                        const EngineTimes& times) {
+EngineEvent final_event(std::int32_t choice, FinishReason reason, Status error,
+                        std::int64_t completion_tokens, const EngineTimes& times) {
     EngineEvent event;
+    event.choice = choice;
     event.finish = reason;
     event.error = std::move(error);
     event.completion_tokens = completion_tokens;
     event.times = times;
     return event;
+}
+
+// Ends every choice of a request that never ran.
+void abort_all(RequestStream& stream, std::int32_t n, const EngineTimes& times) {
+    for (std::int32_t c = 0; c < n; ++c) {
+        stream.push(final_event(c, FinishReason::kAbort, {}, 0, times));
+    }
 }
 
 }  // namespace
@@ -59,6 +68,9 @@ Result<std::shared_ptr<RequestStream>> SerialEngine::submit(EngineRequest reques
     if (request.max_tokens < 1) {
         return Status::invalid_argument("max_tokens must be at least 1");
     }
+    if (request.n < 1) {
+        return Status::invalid_argument("n must be at least 1");
+    }
     auto stream = std::make_shared<RequestStream>();
     {
         const std::scoped_lock lock(mutex_);
@@ -66,6 +78,7 @@ Result<std::shared_ptr<RequestStream>> SerialEngine::submit(EngineRequest reques
             return Status::cancelled("the engine is " + std::string(engine_state_name(state_)));
         }
         if (waiting_.size() >= max_waiting_) {
+            ++rejected_;
             return Status::resource_exhausted("the wait queue is full (" +
                                               std::to_string(max_waiting_) + " requests)");
         }
@@ -86,9 +99,16 @@ void SerialEngine::cancel(RequestId id) {
     const auto it =
         std::ranges::find_if(waiting_, [id](const Pending& p) { return p.request.id == id; });
     if (it != waiting_.end()) {
-        it->stream->push(final_event(FinishReason::kAbort, {}, 0, it->times));
+        abort_all(*it->stream, it->request.n, it->times);
         waiting_.erase(it);
         idle_cv_.notify_all();
+    }
+}
+
+void SerialEngine::cancel_choice(RequestId id, std::int32_t choice) {
+    const std::scoped_lock lock(mutex_);
+    if (running_ == id) {
+        cancel_choice_.store(choice);
     }
 }
 
@@ -101,7 +121,8 @@ EngineStats SerialEngine::stats() const {
     const std::scoped_lock lock(mutex_);
     return {.waiting = waiting_.size(),
             .running = running_.has_value() ? std::size_t{1} : std::size_t{0},
-            .max_waiting = max_waiting_};
+            .max_waiting = max_waiting_,
+            .rejected_queue = rejected_};
 }
 
 void SerialEngine::begin_drain() {
@@ -123,7 +144,7 @@ bool SerialEngine::shutdown(std::chrono::milliseconds timeout) {
         if (!idle) {
             clean = false;
             for (const Pending& p : waiting_) {
-                p.stream->push(final_event(FinishReason::kAbort, {}, 0, p.times));
+                abort_all(*p.stream, p.request.n, p.times);
             }
             waiting_.clear();
             cancel_running_.store(true);
@@ -151,8 +172,11 @@ void SerialEngine::loop() {
             waiting_.pop_front();
             running_ = pending.request.id;
             cancel_running_.store(false);
+            cancel_choice_.store(-1);
         }
-        run_one(pending);
+        for (std::int32_t c = 0; c < pending.request.n; ++c) {
+            run_one(pending, c);
+        }
         {
             const std::scoped_lock lock(mutex_);
             running_.reset();
@@ -161,11 +185,19 @@ void SerialEngine::loop() {
     }
 }
 
-void SerialEngine::run_one(Pending& pending) {
+void SerialEngine::run_one(Pending& pending, std::int32_t choice) {
+    const auto cancelled = [this, choice] {
+        return cancel_running_.load() || cancel_choice_.load() == choice;
+    };
+    EngineRequest request = pending.request;
+    if (request.sampling.seed.has_value()) {
+        *request.sampling.seed += static_cast<std::uint64_t>(choice);
+    }
     std::int64_t generated = 0;
     pending.times.scheduled = Clock::now();
-    const SequenceRunner::EmitFn emit = [&](TokenId token) {
-        if (cancel_running_.load()) {
+    pending.times.first_token = {};
+    const SequenceRunner::EmitFn emit = [&](TokenId token, const sampler::TokenLogprobs* logprobs) {
+        if (cancelled()) {
             return false;
         }
         ++generated;
@@ -173,7 +205,11 @@ void SerialEngine::run_one(Pending& pending) {
             pending.times.first_token = Clock::now();
         }
         EngineEvent event;
+        event.choice = choice;
         event.tokens.push_back(token);
+        if (logprobs != nullptr) {
+            event.logprobs.push_back(*logprobs);
+        }
         event.completion_tokens = generated;
         event.times = pending.times;
         pending.stream->push(std::move(event));
@@ -181,7 +217,7 @@ void SerialEngine::run_one(Pending& pending) {
     };
     Result<FinishReason> result = Status::internal("runner did not run");
     try {
-        result = runner_->run(pending.request, emit);
+        result = runner_->run(request, emit);
     } catch (const std::bad_alloc&) {
         result = Status::resource_exhausted("engine: out of memory while running the request");
     } catch (const std::exception& e) {
@@ -196,11 +232,11 @@ void SerialEngine::run_one(Pending& pending) {
                          {"error", result.status().to_string()}});
         }
         pending.stream->push(
-            final_event(FinishReason::kError, result.status(), generated, pending.times));
+            final_event(choice, FinishReason::kError, result.status(), generated, pending.times));
         return;
     }
-    const FinishReason reason = cancel_running_.load() ? FinishReason::kAbort : *result;
-    pending.stream->push(final_event(reason, {}, generated, pending.times));
+    const FinishReason reason = cancelled() ? FinishReason::kAbort : *result;
+    pending.stream->push(final_event(choice, reason, {}, generated, pending.times));
 }
 
 }  // namespace ulie::server

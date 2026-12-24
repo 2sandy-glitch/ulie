@@ -157,6 +157,22 @@ each step its newly filled blocks are cached. Details and the done-check:
 [kv-cache](kv-cache.md#as-built-t31-2026-12-08-branch-featt31-prefix-cache). No-evict admission
 now counts only the blocks a request still needs.
 
+## As built (ST3): several choices per request
+
+A `Request` can hold `choices`, the ids of further sequences. Until its prompt is done it is one
+request that takes `width()` = 1 + choices running slots. `update()` then forks it: each choice becomes
+a running request right behind its parent, with its own first token and the parent's blocks
+(`KvManager::fork`). From there the ordinary rules hold for each sequence, preemption included.
+
+| Rule | Detail |
+|---|---|
+| Admission | Waits until all its slots are free; FCFS, nobody jumps ahead |
+| No-evict reserve | `blocks_to_finish`: full prompt blocks once, the rest per choice, plus one block for a pending copy of a shared last block. The last holder needs no copy, so the reserve is one block too high until the choices have written once |
+| Refused at `add()` | More choices than `max_num_seqs`; in no-evict mode a group that can never fit |
+| Prefix cache | A fork inherits the registered blocks, so nothing is hashed twice |
+
+Why not one group that is preempted together (FR-S19): [RFC-0005](../../rfcs/0005-choices-as-sequences.md).
+
 ## Not in v0.1.0
 
 Priority policy, cache-aware admission, depth-2 overlap, k-token steps for speculative decoding,

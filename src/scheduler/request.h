@@ -2,6 +2,7 @@
 // scheduler/request.h: Request, one sequence's scheduling state (tokens, progress, lifecycle).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 #include <utility>
@@ -36,11 +37,18 @@ struct Request {
     std::vector<TokenId> output;
     int64_t num_computed = 0;  // tokens whose KV is cached
     int32_t preemptions = 0;
+    // n > 1 (ST3): the ids of the further sequences this request becomes. Its prompt is prefilled
+    // once; the step that ends the prompt samples one token per sequence, and each id here becomes
+    // a running request of its own that shares the prompt's KV blocks. Empty from then on.
+    std::vector<RequestId> choices;
     RequestState state = RequestState::kWaiting;
 
     [[nodiscard]] int64_t num_tokens() const noexcept {
         return static_cast<int64_t>(prompt.size() + output.size());
     }
+
+    // Running slots this request takes: one per sequence, from admission on.
+    [[nodiscard]] std::size_t width() const noexcept { return 1 + choices.size(); }
 
     // The largest token count this request can reach: prompt + max_new_tokens.
     [[nodiscard]] int64_t max_tokens() const noexcept {
