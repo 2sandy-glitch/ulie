@@ -238,7 +238,8 @@ private:
     RequestId next_sequence_ = kFirstChoiceSequence;
     std::unique_ptr<ModelRunner> runner_;
     std::thread::id owner_;
-    int64_t released_ = 0;  // KV charges of requests that ended since the last publish_stats()
+    int64_t released_ = 0;   // KV charges of requests that ended since the last publish_stats()
+    std::size_t ended_ = 0;  // sequences that ended since then
 
     // Shared with other threads.
     mutable std::mutex mutex_;
@@ -246,7 +247,8 @@ private:
     std::condition_variable idle_cv_;  // wakes shutdown()
     Inbox inbox_;
     EngineStats stats_;
-    int64_t reserved_ = 0;  // KV charges of every accepted request
+    std::size_t open_sequences_ = 0;  // accepted and not ended: each has or will take a state row
+    int64_t reserved_ = 0;            // KV charges of every accepted request
     uint64_t rejected_queue_ = 0;
     uint64_t rejected_kv_ = 0;
     bool has_work_ = false;  // the scheduler holds requests (published by the engine thread)

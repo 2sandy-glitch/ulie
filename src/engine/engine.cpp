@@ -195,12 +195,10 @@ Status Engine::submit(EngineRequest request) {
         if (stop_ || draining_.load()) {
             return Status::cancelled("engine: draining, not accepting requests");
         }
-        // Sequences not yet admitted take the free running slots first; only the rest count
-        // against max_waiting. stats_ is from the last step, so this is a bound, not exact.
-        const auto seqs = static_cast<std::size_t>(config_.scheduler.max_num_seqs);
-        const std::size_t free_slots = seqs > stats_.running ? seqs - stats_.running : 0;
+        // Exact, not from stats_: a burst during a step must not take more state rows than exist.
         const auto wanted = static_cast<std::size_t>(request.n);
-        if (inbox_.sequences + stats_.waiting + wanted > config_.max_waiting + free_slots) {
+        const auto seqs = static_cast<std::size_t>(config_.scheduler.max_num_seqs);
+        if (open_sequences_ + wanted > seqs + config_.max_waiting) {
             ++rejected_queue_;
             return Status::resource_exhausted("the wait queue is full");
         }
@@ -212,6 +210,7 @@ Status Engine::submit(EngineRequest request) {
         reserved_ += request.kv_charge;
         request.queued_at = Clock::now();
         inbox_.sequences += wanted;
+        open_sequences_ += wanted;
         inbox_.submits.push_back(std::move(request));
     }
     work_cv_.notify_one();
@@ -371,6 +370,7 @@ void Engine::admit(EngineRequest& request) {
         return;
     }
     released_ += request.kv_charge;
+    ended_ += static_cast<std::size_t>(request.n);
     for (const RequestId id : held) {
         (void)rows_.release(id);
     }
@@ -386,6 +386,7 @@ Status Engine::release_row(RequestId sequence) {
     if (row >= 0) {
         const auto group = groups_.find(rows_.at(row).owner);
         released_ += rows_.at(row).kv_charge;
+        ++ended_;
         if (group != groups_.end() && --group->second.open == 0) {
             released_ += group->second.kv_charge;
             groups_.erase(group);
@@ -577,6 +578,7 @@ void Engine::publish_stats() {
         const std::lock_guard<std::mutex> lock(mutex_);
         stats_ = s;
         reserved_ -= std::exchange(released_, 0);
+        open_sequences_ -= std::exchange(ended_, 0);
         has_work_ = scheduler_->has_work();
         idle = idle_locked();
     }
@@ -621,6 +623,11 @@ Status Engine::check_invariants() const {
         const std::lock_guard<std::mutex> lock(mutex_);
         for (const EngineRequest& r : inbox_.submits) {
             charges += r.kv_charge;
+        }
+        if (open_sequences_ - ended_ != live + inbox_.sequences) {
+            return Status::internal("engine: " + std::to_string(open_sequences_ - ended_) +
+                                    " sequences counted, " +
+                                    std::to_string(live + inbox_.sequences) + " exist");
         }
         if (charges != reserved_ - released_) {
             return Status::internal("engine: " + std::to_string(reserved_ - released_) +
