@@ -48,6 +48,11 @@ public:
     // U+FFFD, exactly as Hugging Face decode does.
     [[nodiscard]] Result<std::string> decode(std::span<const TokenId> ids, bool skip_special) const;
 
+    // The bytes one id stands for, as they appear inside a text: " Paris" keeps its space, and a
+    // token that is only part of a character gives those bytes (decode() would give U+FFFD). A
+    // special token gives its name. kInvalidArgument for an id outside [0, vocab_size()).
+    [[nodiscard]] Result<std::string> token_bytes(TokenId id) const;
+
     [[nodiscard]] std::optional<TokenId> token_to_id(std::string_view token) const;
     [[nodiscard]] std::optional<std::string> id_to_token(TokenId id) const;
 
