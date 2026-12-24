@@ -69,6 +69,7 @@ Rejected, postponed and withdrawn RFCs stay in the folder. The reasoning is wort
 | [0002](0002-device-api-copies-pinned-memory.md) | Device API v2: copies, pinned host memory, stream waits | Implemented | Santhosh |
 | [0003](0003-load-gpu-blas-at-run-time.md) | Load cuBLAS and hipBLAS at run time | Accepted | Santhosh |
 | [0004](0004-gguf-reader-in-safe-rust.md) | GGUF reader in safe Rust | Accepted | Santhosh, 2026-12-15 (D41) |
+| [0006](0006-release-read-tensors.md) | Let a weight source drop tensors that were read | Review | - |
 
 ## Related
 - [../decisions.md](../decisions.md): the short decision log (D1-D37)
