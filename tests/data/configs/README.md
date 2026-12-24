@@ -1,6 +1,6 @@
 # tests/data/configs/
 
-**Owner:** Santhosh · **Status:** in progress (T08) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T08, ST6) · **Last updated:** 2026-12-22 · **Applies to:** v0.1.0 (December 2026)
 
 Unchanged copies of public Hugging Face `config.json` / `generation_config.json` files, used by
 the config normaliser tests (`tests/unit/models/`). Small text files only; no weights.
@@ -14,6 +14,10 @@ the config normaliser tests (`tests/unit/models/`). Small text files only; no we
 | `tiny-qwen2.5.config.json`, `tiny-qwen2.5.generation_config.json` | `trl-internal-testing/tiny-Qwen2ForCausalLM-2.5` | `edca82771e1fad8f0b7ce110ffe770c682043fec` |
 | `tiny-llama-3.2.config.json` | `trl-internal-testing/tiny-LlamaForCausalLM-3.2` | `ca56c655e3da5ec96243a4b470faf767a3085783` |
 | `tiny-mistral.config.json` | `trl-internal-testing/tiny-MistralForCausalLM-0.2` | `49f9e51102f6800add4544c2a6b62f3ed895dd5b` |
+| `mistral-7b-v0.1.config.json` | `mistralai/Mistral-7B-v0.1` (`sliding_window` 4096) | `27d67f1b5f57dc0953326b2601d68371d40ea8da` |
+| `mistral-7b-instruct-v0.2.config.json` | `mistralai/Mistral-7B-Instruct-v0.2` (`sliding_window` null) | `f34bdf28eac2f42ef39caa783a0790ca99ba9bc8` |
+| `mistral-7b-instruct-v0.3.config.json` | `mistralai/Mistral-7B-Instruct-v0.3` (vocabulary 32768) | `c170c708c41dac9275d15a8fff4eca08d52bab71` |
 
-Fetched 2026-12-01 from the Hub (the `main` head at that time) without a token. Do not edit
-these files: tests that need a changed config edit a copy in memory.
+Fetched 2026-12-01 from the Hub (the `main` head at that time) without a token; the three
+`mistral-7b-*` files on 2026-12-22 (ST6), the same way. Do not edit these files: tests that need
+a changed config edit a copy in memory.
