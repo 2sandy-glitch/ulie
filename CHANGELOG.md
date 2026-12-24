@@ -19,6 +19,10 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   contexts are split into ranges that run in parallel and are merged exactly; on the RTX A4000,
   one-user decode of Qwen3-0.6B at ~3,410 prompt tokens is 2.2x faster.
 
+- Admission control, task T40: new setting `admission-kv-percent` (default 400, `0` turns it off;
+  `ULIE_ADMISSION_KV_PERCENT`, `--admission-kv-percent`). When the accepted requests may need more KV
+  cache than that share of the pool, new ones get 503 + `Retry-After` at once. New counter
+  `ulie_request_rejected_total{reason="queue"|"kv"}`.
 - Several answers per request, task ST3: `n` up to `max-n` (new setting, default 8, `1` turns it off;
   `ULIE_MAX_N`, `--max-n`) on chat and completions, plain and streamed. The prompt is computed once
   and its KV blocks are shared with copy-on-write; answer `i` equals a single request with
@@ -30,12 +34,21 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ### Changed
 
+- `ulie serve` limits the context to what the KV cache holds and answers longer requests with 400;
+  before, they were accepted and failed with 500 (T40).
+- `ulie serve` starts one HTTP thread per running and waiting request, so clients over the limits get
+  their 503 instead of waiting for a thread (T40).
 - 16-bit weights on the GPU, task ST8 (#59): new setting `gpu-weight-dtype` (`auto`, `f32`, `bf16`,
   `f16`; default `auto`, `ULIE_GPU_WEIGHT_DTYPE`, `--gpu-weight-dtype`) for `ulie serve` and
   `ulie bench`. `auto` stores the projection, embedding and LM-head weights in BF16 when the GPU
   has BF16 maths, else FP16, else FP32; sums stay FP32. Half the GPU memory for the weights; on the
   RTX A4000, Qwen2.5-3B decode 19.5 -> 28.7 tokens/s and prefill 2.8x faster. `ulie bench` records
   the weight type in `dtype`. This changes the GPU default from FP32; `f32` keeps the old path.
+
+### Fixed
+
+- A burst of requests during a model step gets 503 for the ones over the limit; some were accepted and
+  then failed with 500 (#177).
 
 ## [0.1.0] - 2026-12-13
 

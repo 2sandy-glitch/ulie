@@ -135,6 +135,18 @@ request. The metrics and the finish line count one request, with the output toke
 the finish reason is `stop` when every choice stopped, else `length`. The serial engine (fake engine,
 tests) runs choices one after the other.
 
+## As built (T40): overload
+
+| Part | What it does |
+|---|---|
+| 503 | `server_is_overloaded`; the message names the full limit (wait queue or KV cache budget). `Retry-After` is still `max(1, waiting)` seconds |
+| `http_threads()` | One HTTP thread per running and per waiting answer, plus 16. The library's default (CPU threads - 1, at least 8) made clients over that number wait unseen for a thread instead of getting a 503 |
+| Context limit | `ulie serve` lowers `max-model-len` to what the KV pool holds, with a warning |
+| Overload test | `tests/unit/server/http_load_test.cpp` |
+
+Body size stays limited per request (`max-body-bytes`), and the threads bound how many bodies are read
+at once.
+
 ## Decisions
 
 D16, [ADR-0011](../../adr/0011-openai-compatible-http-api.md),

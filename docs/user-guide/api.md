@@ -152,7 +152,7 @@ Every error is JSON: `{"error": {"message", "type", "param", "code"}}`. `param` 
 | 413 | `invalid_request_error` | `request_too_large` | Body over `max-body-bytes` (8 MiB) | `APIStatusError` |
 | 429 | `rate_limit_error` | - | Reserved for per-key limits (after v1.0); never used for overload | - |
 | 500 | `server_error` | `internal_error` | The engine failed; the message has the request id, never internals | `InternalServerError` |
-| 503 | `server_error` | `server_is_overloaded`, `draining` | Wait queue full (`max-queue`), or shutting down. Always with `Retry-After` (seconds, at least 1, grows with the queue) | `APIStatusError` |
+| 503 | `server_error` | `server_is_overloaded`, `draining` | Wait queue full (`max-queue`), KV cache budget full (`admission-kv-percent`), or shutting down. The message says which. Always with `Retry-After` (seconds, at least 1, grows with the queue) | `APIStatusError` |
 
 **Retries:** the `openai` SDK retries 429 and 5xx twice by default, so one prompt may be generated
 more than once. The server never retries. Pass `max_retries=0` if that matters.
@@ -162,7 +162,7 @@ more than once. The server never retries. Pass `max_retries=0` if that matters.
 | Limit | Key | Default | Over the limit |
 |---|---|---|---|
 | Body size | `max-body-bytes` | 8 MiB | 413 |
-| Context (prompt + output) | `max-model-len` | the model's `max_position_embeddings` | 400 `context_length_exceeded` |
+| Context (prompt + output) | `max-model-len` | the model's `max_position_embeddings`, or what the KV cache holds if that is less | 400 `context_length_exceeded` |
 | Prompt tokens | `max-prompt-tokens` | `max-model-len` | 400 |
 | `max_tokens` | `max-output-tokens` | `max-model-len` | 400 |
 | Stop strings, count and bytes | `max-stop-strings`, `max-stop-len` | 8, 256 | 400 |
@@ -171,6 +171,7 @@ more than once. The server never retries. Pass `max_retries=0` if that matters.
 | `n` | `max-n`, and never more than `max-num-seqs` | 8 | 400 |
 | `top_logprobs`, completions `logprobs` | - | 20 | 400 |
 | Waiting answers (a request counts `n` times) | `max-queue` | `max-num-seqs` | 503 + `Retry-After` |
+| KV cache asked for by accepted requests | `admission-kv-percent` | 400% of the pool | 503 + `Retry-After` |
 
 ## 7. Examples
 

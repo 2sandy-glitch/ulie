@@ -73,7 +73,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | built, PR open | `feat/ST3-n-choices`, stacked on ST4. Choices are separate sequences after one prefill; seeds are seed + index ([RFC-0005](../rfcs/0005-choices-as-sequences.md), in review) |
 | ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
 | ST4 | logprobs | v0.2 | A | 14 | built, PR open | `feat/ST4-logprobs`. Chat and completions, plain and SSE, CPU and GPU runner; the limit against HF is derived from the locked FP32 logit rule ([sampler](../design/modules/sampler.md)). `sampler.cu` gets it with #43 |
-| T40 | Admission control | v0.2 | A | 15 | not started | Design in #155; step-time model #156 |
+| T40 | Admission control | v0.2 | A | 15 | built, PR open | `feat/T40-admission-control`, stacked on ST3. KV and queue budget, rejections by reason in `/metrics`. Predicted-TTFT admission and a time-based `Retry-After` stay with #155 and #156 |
 | ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | not started | Was stretch |
 | T41 | GGUF reader | v0.3 | B | 4 | done | Merged 2026-12-15; safe-Rust parser behind `ULIE_GGUF_RUST` (D41, off by default; follow-ups #151) |
 | T42 | GGUF dequant F32, F16, BF16, Q8_0 | v0.3 | B | 5 | in progress | Built on `feat/T42-gguf-dequant`, not merged |
