@@ -40,9 +40,9 @@ struct BlasApi {
     // per-matrix data types, for 16-bit weights (#59). The enum arguments are passed as int, with
     // the vendor values below (read from cuBLAS 13 and hipBLAS 3 headers).
     int (*gemm_ex)(BlasHandle handle, int trans_a, int trans_b, int m, int n, int k,
-                   const void* alpha, const void* a, int a_type, int lda, const void* b,
-                   int b_type, int ldb, const void* beta, void* c, int c_type, int ldc,
-                   int compute_type, int algo) = nullptr;
+                   const void* alpha, const void* a, int a_type, int lda, const void* b, int b_type,
+                   int ldb, const void* beta, void* c, int c_type, int ldc, int compute_type,
+                   int algo) = nullptr;
     int type_f32 = 0;      // CUDA_R_32F / HIP_R_32F
     int type_f16 = 2;      // CUDA_R_16F / HIP_R_16F
     int type_bf16 = 14;    // CUDA_R_16BF / HIP_R_16BF
