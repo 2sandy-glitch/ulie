@@ -33,6 +33,7 @@
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/sampling_params.h"
 #include "sampler/stop_checker.h"
+#include "sampler/token_logprobs.h"
 #include "tiny_model_util.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
@@ -62,6 +63,7 @@ constexpr const char* kConfig = R"({
 
 struct Collected {
     std::vector<int32_t> tokens;
+    std::vector<ulie::sampler::TokenLogprobs> logprobs;  // ST4: one per token, or none
     FinishReason finish = FinishReason::kNone;
     int finals = 0;
     int64_t completion = 0;
@@ -85,6 +87,7 @@ public:
             }
         }
         c.tokens.insert(c.tokens.end(), out.tokens.begin(), out.tokens.end());
+        c.logprobs.insert(c.logprobs.end(), out.logprobs.begin(), out.logprobs.end());
         c.completion = out.completion_tokens;
         if (out.finish != FinishReason::kNone) {
             c.finish = out.finish;
@@ -302,6 +305,47 @@ TEST_F(TinyEngine, PrefixCacheOnEqualsOffBitwise) {
     EXPECT_GT(stats[2].prefix_hit_tokens, 0U);
     EXPECT_GE(stats[1].prefix_query_tokens, stats[1].prefix_hit_tokens);
     EXPECT_EQ(stats[1].kv_blocks_used, 0);  // cached blocks are evictable, not used
+}
+
+TEST_F(TinyEngine, LogprobsComeFromTheRawLogitsAndChangeNoToken) {
+    // ST4: half the requests ask for log-probabilities. Every request keeps the tokens it gets
+    // alone, and each value equals the log-softmax of the raw logits of the sequence run alone:
+    // temperature, top-k and logit bias change which token is picked, never its log-probability.
+    auto reqs = requests(8, 31);
+    for (std::size_t i = 0; i < reqs.size(); ++i) {
+        reqs[i].params.logit_bias = {{5, 1.5F}};
+        if (i % 4 < 2) {
+            reqs[i].params.logprobs = static_cast<int32_t>(i);
+        }
+    }
+    auto e = make(small_config());
+    ASSERT_NE(e, nullptr);
+    for (const auto& r : reqs) {
+        ASSERT_TRUE(e->submit(r).ok());
+    }
+    run_to_idle(*e);
+    expect_equal_alone(reqs);
+    const auto got = out_.snapshot();
+    for (const EngineRequest& r : reqs) {
+        SCOPED_TRACE(r.id);
+        const Collected& c = got.at(r.id);
+        if (!r.params.logprobs.has_value()) {
+            EXPECT_TRUE(c.logprobs.empty());
+            continue;
+        }
+        ASSERT_EQ(c.logprobs.size(), c.tokens.size());
+        ulie::sampler::StopChecker stop(r.params, {});
+        auto alone = ulie::engine::sample_generate(
+            *model_, r.prompt, r.params, *r.params.seed, stop,
+            [&](const ulie::engine::SampleStep& s) {
+                const auto want =
+                    ulie::sampler::token_logprobs(s.logits, s.token, *r.params.logprobs);
+                EXPECT_EQ(c.logprobs[s.step].logprob, want.logprob) << s.step;
+                EXPECT_EQ(c.logprobs[s.step].top, want.top) << s.step;
+                return ulie::Status{};
+            });
+        ASSERT_TRUE(alone.ok());
+    }
 }
 
 TEST_F(TinyEngine, ChunkingOffRefusesRequestsLongerThanTheBudget) {

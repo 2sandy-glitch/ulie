@@ -176,8 +176,6 @@ TEST(ParseChat, FeaturesNotBuiltYetGet400WithTheReason) {
     const auto e = parse_chat(chat({{"n", 2}}));
     expect_unsupported(e, "n");
     EXPECT_NE(e->message.find("v0.2"), std::string::npos);
-    expect_unsupported(parse_chat(chat({{"logprobs", true}})), "logprobs");
-    expect_unsupported(parse_chat(chat({{"top_logprobs", 3}})), "top_logprobs");
     expect_unsupported(parse_chat(chat({{"tools", json::array({{{"type", "function"}}})}})),
                        "tools");
     expect_unsupported(parse_chat(chat({{"tool_choice", "auto"}})), "tool_choice");
@@ -301,12 +299,57 @@ TEST(ParseCompletion, PromptErrors) {
 }
 
 TEST(ParseCompletion, UnsupportedFields) {
-    expect_400(parse_completion(completion({{"logprobs", 2}})), "logprobs",
-               "unsupported_parameter");
     expect_400(parse_completion(completion({{"echo", true}})), "echo", "unsupported_parameter");
     expect_400(parse_completion(completion({{"best_of", 2}})), "best_of", "unsupported_parameter");
     expect_400(parse_completion(completion({{"suffix", "x"}})), "suffix", "unsupported_parameter");
     EXPECT_FALSE(parse_completion(completion({{"echo", false}, {"best_of", 1}})).has_value());
+}
+
+TEST(ParseLogprobs, ChatUsesABoolAndACount) {
+    ChatRequest req;
+    ASSERT_FALSE(parse_chat(chat({}), &req));
+    EXPECT_FALSE(req.params.sampling.logprobs.has_value());
+    req = {};
+    ASSERT_FALSE(parse_chat(chat({{"logprobs", true}}), &req));
+    EXPECT_EQ(req.params.sampling.logprobs, 0);
+    req = {};
+    ASSERT_FALSE(parse_chat(chat({{"logprobs", true}, {"top_logprobs", 20}}), &req));
+    EXPECT_EQ(req.params.sampling.logprobs, 20);
+    req = {};
+    ASSERT_FALSE(parse_chat(chat({{"logprobs", false}, {"top_logprobs", 0}}), &req));
+    EXPECT_FALSE(req.params.sampling.logprobs.has_value());
+
+    expect_400(parse_chat(chat({{"logprobs", 3}})), "logprobs");
+    expect_400(parse_chat(chat({{"logprobs", true}, {"top_logprobs", 21}})), "top_logprobs");
+    expect_400(parse_chat(chat({{"logprobs", true}, {"top_logprobs", -1}})), "top_logprobs");
+    expect_400(parse_chat(chat({{"top_logprobs", 3}})), "top_logprobs");  // needs logprobs: true
+}
+
+TEST(ParseLogprobs, CompletionsUseACount) {
+    CompletionRequest req;
+    ASSERT_FALSE(parse_completion(completion({{"logprobs", nullptr}}), &req));
+    EXPECT_FALSE(req.params.sampling.logprobs.has_value());
+    for (const int n : {0, 5, 20}) {
+        req = {};
+        ASSERT_FALSE(parse_completion(completion({{"logprobs", n}}), &req)) << n;
+        EXPECT_EQ(req.params.sampling.logprobs, n);
+    }
+    expect_400(parse_completion(completion({{"logprobs", 21}})), "logprobs");
+    expect_400(parse_completion(completion({{"logprobs", -1}})), "logprobs");
+    expect_400(parse_completion(completion({{"logprobs", true}})), "logprobs");
+    expect_400(parse_completion(completion({{"top_logprobs", 2}})), "top_logprobs");
+}
+
+TEST(ParseLogprobs, TheServerCanTurnThemOff) {
+    RequestLimits off = limits();
+    off.logprobs = false;
+    ChatRequest c;
+    CompletionRequest t;
+    expect_400(ulie::server::parse_chat_request(chat({{"logprobs", true}}), off, c), "logprobs",
+               "unsupported_parameter");
+    expect_400(ulie::server::parse_completion_request(completion({{"logprobs", 0}}), off, t),
+               "logprobs", "unsupported_parameter");
+    EXPECT_FALSE(ulie::server::parse_chat_request(chat({{"logprobs", false}}), off, c));
 }
 
 TEST(TokenLimits, DefaultsAndContext) {

@@ -147,6 +147,20 @@ TEST(Tokenizer, OpenFromFile) {
     EXPECT_EQ(tok->vocab_size(), 258);
 }
 
+TEST(Tokenizer, TokenBytesAreTheRealBytesOfOneToken) {
+    // ST4: the bytes of the byte-level vocabulary, also where one id is only part of a character.
+    const Tokenizer tok = make_tokenizer();
+    for (TokenId b = 0; b < 256; ++b) {
+        auto bytes = tok.token_bytes(b);
+        ASSERT_TRUE(bytes.ok()) << bytes.status().to_string();
+        EXPECT_EQ(*bytes, std::string(1, static_cast<char>(static_cast<unsigned char>(b)))) << b;
+    }
+    EXPECT_EQ(tok.token_bytes(256).value_or(""), "he");
+    EXPECT_EQ(tok.token_bytes(257).value_or(""), "<|end|>");  // special tokens show their name
+    EXPECT_EQ(tok.token_bytes(258).status().code(), ErrorCode::kInvalidArgument);
+    EXPECT_EQ(tok.token_bytes(-1).status().code(), ErrorCode::kInvalidArgument);
+}
+
 TEST(StreamingDecoder, HoldsBackSplitTamilAndEmoji) {
     const Tokenizer tok = make_tokenizer();
     const std::string text = "தமிழ் 👍🏽 ok ☀️";
