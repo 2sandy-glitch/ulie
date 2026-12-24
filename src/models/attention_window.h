@@ -19,4 +19,16 @@ namespace ulie::models {
     return layer >= c.max_window_layers.value_or(0) ? *c.sliding_window : 0;
 }
 
+// The window after which KV blocks may be freed (KvManager::free_outside_window): the shared window
+// when every layer uses the same one, else 0 (a full or wider layer still reads the old blocks).
+[[nodiscard]] inline int64_t kv_free_window(const ModelConfig& c) noexcept {
+    const int64_t first = c.num_hidden_layers > 0 ? attention_window(c, 0) : 0;
+    for (int64_t layer = 1; layer < c.num_hidden_layers; ++layer) {
+        if (attention_window(c, layer) != first) {
+            return 0;
+        }
+    }
+    return first;
+}
+
 }  // namespace ulie::models

@@ -60,6 +60,10 @@ Result<DType> pick_weight_dtype(std::string_view setting, const ops::Device& dev
 GpuLlamaModel::GpuLlamaModel(ModelConfig config, cpu::LayerShape shape, ops::Device& device,
                              const GpuModelLimits& limits)
     : config_(std::move(config)), shape_(shape), device_(&device), limits_(limits) {
+    windows_.resize(static_cast<std::size_t>(config_.num_hidden_layers));
+    for (std::size_t i = 0; i < windows_.size(); ++i) {
+        windows_[i] = static_cast<std::size_t>(attention_window(config_, static_cast<int64_t>(i)));
+    }
 }
 
 GpuLlamaModel::~GpuLlamaModel() {
@@ -81,16 +85,6 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
         return Status::invalid_argument(
             "gpu model: head_dim " + std::to_string(host.layer_shape().head_dim) +
             " is over the paged attention limit of " + std::to_string(ulie::gpu::kMaxPagedHeadDim));
-    }
-    // The GPU attention kernels have no window mask before T38; running full attention instead
-    // would give wrong tokens without an error.
-    for (int64_t layer = 0; layer < host.config().num_hidden_layers; ++layer) {
-        if (const int64_t window = attention_window(host.config(), layer); window > 0) {
-            return Status::unsupported("gpu model: layer " + std::to_string(layer) +
-                                       " uses sliding-window attention (window " +
-                                       std::to_string(window) +
-                                       "), which runs on the CPU only for now; use --device cpu");
-        }
     }
     if (kernels.weight_dtype != DType::kF32 && kernels.weight_dtype != DType::kBF16 &&
         kernels.weight_dtype != DType::kF16) {
@@ -584,12 +578,15 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_
         .token_seq = device_input<const int32_t>(layout_.token_seq),
         .n_seqs = n_seqs,
         .indptr = device_input<const int32_t>(layout_.indptr),
-        .indices = device_input<const int32_t>(layout_.indices)};
+        .indices = device_input<const int32_t>(layout_.indices),
+        .window = windows_[layer]};
     if (decode_kernel_ && n_tiles == n) {
         // Split-KV when a context is longer than one chunk and the workspace holds the step.
         if (split_.chunk > 0 && n <= limits_.max_seqs) {
+            const std::size_t max_keys =
+                args.window > 0 ? std::min(max_visible_, args.window) : max_visible_;
             ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention_split(d, args, kv_[layer], split_,
-                                                                  max_visible_, counters + 2, st));
+                                                                  max_keys, counters + 2, st));
         } else {
             ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention(d, args, kv_[layer], counters + 2, st));
         }

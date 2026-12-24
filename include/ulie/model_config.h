@@ -98,7 +98,6 @@ struct ModelConfig {
     std::optional<int64_t> pad_token_id;
 
     // Sliding window (T37 Qwen2/Qwen3, ST6 Mistral); per-layer windows: models/attention_window.h.
-    // CPU only until T38.
     bool use_sliding_window = false;
     std::optional<int64_t> sliding_window;
     std::optional<int64_t> max_window_layers;

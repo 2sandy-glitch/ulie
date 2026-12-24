@@ -48,15 +48,7 @@ LlamaCpuModel::LlamaCpuModel(ModelConfig config, WeightStore weights,
 }
 
 std::size_t LlamaCpuModel::kv_free_window() const noexcept {
-    if (windows_.empty() || windows_.front() == 0) {
-        return 0;
-    }
-    for (const std::size_t w : windows_) {
-        if (w != windows_.front()) {
-            return 0;  // a full or differently windowed layer still needs the old blocks
-        }
-    }
-    return windows_.front();
+    return static_cast<std::size_t>(models::kv_free_window(config_));
 }
 
 Result<LlamaCpuModel> LlamaCpuModel::from_parts(ModelConfig config, WeightStore weights,
