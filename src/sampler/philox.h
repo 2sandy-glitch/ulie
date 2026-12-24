@@ -23,8 +23,9 @@ using PhiloxBlock = std::array<uint32_t, 4>;
 
 // Which draw: the request's seed, the stream inside the request, and the position.
 // - seed: the request's seed (or one drawn at random when the request has none).
-// - stream: the sequence index inside the request (the choice index when n > 1; 0 otherwise).
-//   Never the server's request id, so the same seed gives the same text in a new request.
+// - stream: 0. Choice c of a request with n > 1 draws with seed + c instead (ST3), so a single
+//   request can repeat it. Never the server's request id, so the same seed gives the same text in
+//   a new request.
 // - position: the position of the token being sampled in its sequence.
 // Nothing else goes in, so a draw never depends on batch make-up, batch order or step count (D29).
 struct DrawKey {

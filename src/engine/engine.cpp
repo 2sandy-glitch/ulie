@@ -30,17 +30,18 @@ namespace ulie::engine {
 
 namespace {
 
-// One output with every field set (the struct has defaults; this keeps -Wextra quiet).
-EngineOutput output(RequestId id, std::vector<int32_t> tokens, FinishReason finish, Status error,
-                    int64_t completion_tokens, uint64_t seed, RequestTimes times = {}) {
+// One output of the sequence that holds `state`.
+EngineOutput output(const RowState& state, std::vector<int32_t> tokens, FinishReason finish,
+                    Status error, int64_t completion_tokens) {
     EngineOutput o;
-    o.id = id;
+    o.id = state.owner;
+    o.choice = state.choice;
     o.tokens = std::move(tokens);
     o.finish = finish;
     o.error = std::move(error);
     o.completion_tokens = completion_tokens;
-    o.seed = seed;
-    o.times = times;
+    o.seed = state.seed;
+    o.times = state.times;
     return o;
 }
 
@@ -146,6 +147,14 @@ Status Engine::submit(EngineRequest request) {
         }
     }
     ULIE_RETURN_IF_ERROR(sampler::validate(request.params, vocab));
+    if (request.n < 1 || request.n > config_.scheduler.max_num_seqs) {
+        return Status::invalid_argument("engine: n = " + std::to_string(request.n) +
+                                        " must be 1 to max_num_seqs (" +
+                                        std::to_string(config_.scheduler.max_num_seqs) + ")");
+    }
+    if (request.id >= kFirstChoiceSequence) {
+        return Status::invalid_argument("engine: request ids must be below 2^63");
+    }
     const int64_t max_pos = model_config_->max_position_embeddings;
     const auto total = static_cast<int64_t>(request.prompt.size()) + request.params.max_tokens;
     if (max_pos > 0 && total > max_pos) {
@@ -164,14 +173,16 @@ Status Engine::submit(EngineRequest request) {
         if (stop_ || draining_.load()) {
             return Status::cancelled("engine: draining, not accepting requests");
         }
-        // Requests not yet admitted take the free running slots first; only the rest count
+        // Sequences not yet admitted take the free running slots first; only the rest count
         // against max_waiting. stats_ is from the last step, so this is a bound, not exact.
         const auto seqs = static_cast<std::size_t>(config_.scheduler.max_num_seqs);
         const std::size_t free_slots = seqs > stats_.running ? seqs - stats_.running : 0;
-        if (inbox_.submits.size() + stats_.waiting >= config_.max_waiting + free_slots) {
+        const auto wanted = static_cast<std::size_t>(request.n);
+        if (inbox_.sequences + stats_.waiting + wanted > config_.max_waiting + free_slots) {
             return Status::resource_exhausted("engine: the wait queue is full");
         }
         request.queued_at = Clock::now();
+        inbox_.sequences += wanted;
         inbox_.submits.push_back(std::move(request));
     }
     work_cv_.notify_one();
@@ -179,9 +190,13 @@ Status Engine::submit(EngineRequest request) {
 }
 
 void Engine::cancel(RequestId id) {
+    cancel_choice(id, kAllChoices);
+}
+
+void Engine::cancel_choice(RequestId id, int32_t choice) {
     {
         const std::lock_guard<std::mutex> lock(mutex_);
-        inbox_.cancels.push_back(id);
+        inbox_.cancels.emplace_back(id, choice);
     }
     work_cv_.notify_one();
 }
@@ -238,7 +253,7 @@ bool Engine::shutdown(std::chrono::milliseconds timeout) {
 EngineStats Engine::stats() const {
     const std::lock_guard<std::mutex> lock(mutex_);
     EngineStats s = stats_;
-    s.waiting += inbox_.submits.size();
+    s.waiting += inbox_.sequences;
     return s;
 }
 
@@ -271,15 +286,18 @@ void Engine::check_owner() {
 }
 
 void Engine::admit(EngineRequest& request) {
-    const RequestId id = request.id;
-    const Result<int32_t> row = rows_.acquire(id);
-    if (!row.ok()) {
-        sink_(output(id, {}, FinishReason::kError, row.status(), 0, 0));
-        return;
+    scheduler::Request req;
+    req.id = request.id;
+    req.max_new_tokens = request.params.max_tokens;
+    for (int32_t c = 1; c < request.n; ++c) {
+        req.choices.push_back(next_sequence_++);
     }
-    RowState& state = rows_.at(*row);
+    std::vector<RequestId> sequences = {request.id};
+    sequences.insert(sequences.end(), req.choices.begin(), req.choices.end());
+
+    RowState state;
+    state.owner = request.id;
     state.params = request.params;
-    state.seed = sampler::resolve_seed(request.params);
     state.times.queued = request.queued_at;
     if (!request.params.ignore_eos) {
         state.eos_ids = model_eos_;
@@ -289,55 +307,105 @@ void Engine::admit(EngineRequest& request) {
             state.eos_ids.push_back(s);
         }
     }
-    scheduler::Request req;
-    req.id = id;
-    req.prompt = std::move(request.prompt);
-    req.max_new_tokens = request.params.max_tokens;
-    const Status added = scheduler_->add(std::move(req));
-    if (!added.ok()) {
-        const uint64_t seed = state.seed;
+    const uint64_t seed = sampler::resolve_seed(request.params);
+    std::vector<RequestId> held;  // rows taken so far
+    Status admitted = groups_.contains(request.id)
+                          ? Status::already_exists("engine: request id already in use")
+                          : Status();
+    for (std::size_t c = 0; c < sequences.size() && admitted.ok(); ++c) {
+        const Result<int32_t> row = rows_.acquire(sequences[c]);
+        if (!row.ok()) {
+            admitted = row.status();
+            break;
+        }
+        held.push_back(sequences[c]);
+        state.request = sequences[c];
+        state.choice = static_cast<int32_t>(c);
+        state.seed = seed + c;  // wraps past 2^64
+        state.in_use = true;
+        rows_.at(*row) = state;
+    }
+    if (admitted.ok()) {
+        req.prompt = std::move(request.prompt);
+        admitted = scheduler_->add(std::move(req));
+    }
+    if (admitted.ok()) {
+        if (request.n > 1) {
+            groups_[request.id] = {.sequences = std::move(sequences),
+                                   .open = static_cast<std::size_t>(request.n)};
+        }
+        return;
+    }
+    for (const RequestId id : held) {
         (void)rows_.release(id);
-        sink_(output(id, {}, FinishReason::kError, added, 0, seed));
+    }
+    for (int32_t c = 0; c < request.n; ++c) {
+        state.choice = c;
+        state.seed = seed + static_cast<uint64_t>(c);
+        sink_(output(state, {}, FinishReason::kError, admitted, 0));
     }
 }
 
-void Engine::cancel_now(RequestId id) {
-    const scheduler::Request* req = scheduler_->find(id);
+Status Engine::release_row(RequestId sequence) {
+    const int32_t row = rows_.find(sequence);
+    if (row >= 0) {
+        const auto group = groups_.find(rows_.at(row).owner);
+        if (group != groups_.end() && --group->second.open == 0) {
+            groups_.erase(group);
+        }
+    }
+    return rows_.release(sequence);
+}
+
+void Engine::end_sequence(RequestId sequence, FinishReason finish, const Status& error) {
+    const scheduler::Request* req = scheduler_->find(sequence);
     if (req == nullptr) {
         return;  // unknown or already finished
     }
     const auto done = static_cast<int64_t>(req->output.size());
-    const int32_t row = rows_.find(id);
-    const uint64_t seed = row >= 0 ? rows_.at(row).seed : 0;
-    const RequestTimes times = row >= 0 ? rows_.at(row).times : RequestTimes{};
-    (void)scheduler_->abort(id);
-    (void)rows_.release(id);
-    sink_(output(id, {}, FinishReason::kAbort, {}, done, seed, times));
+    std::vector<RequestId> ended = {sequence};
+    ended.insert(ended.end(), req->choices.begin(), req->choices.end());  // not forked yet
+    (void)scheduler_->abort(sequence);
+    for (const RequestId id : ended) {
+        const int32_t row = rows_.find(id);
+        if (row < 0) {
+            continue;
+        }
+        EngineOutput out = output(rows_.at(row), {}, finish, error, done);
+        (void)release_row(id);
+        if (finish == FinishReason::kError && log_ != nullptr) {
+            log_->warn("engine", "request failed",
+                       {{"request", std::to_string(out.id)},
+                        {"choice", static_cast<int64_t>(out.choice)},
+                        {"error", error.to_string()}});
+        }
+        sink_(std::move(out));
+    }
 }
 
-void Engine::fail(RequestId id, const Status& error) {
-    const scheduler::Request* req = scheduler_->find(id);
-    if (req == nullptr) {
-        return;
+void Engine::cancel_now(RequestId id, int32_t choice) {
+    std::vector<RequestId> sequences = {id};
+    if (const auto group = groups_.find(id); group != groups_.end()) {
+        sequences = group->second.sequences;
     }
-    const auto done = static_cast<int64_t>(req->output.size());
-    const int32_t row = rows_.find(id);
-    const uint64_t seed = row >= 0 ? rows_.at(row).seed : 0;
-    const RequestTimes times = row >= 0 ? rows_.at(row).times : RequestTimes{};
-    (void)scheduler_->abort(id);
-    (void)rows_.release(id);
-    if (log_ != nullptr) {
-        log_->warn("engine", "request failed",
-                   {{"request", std::to_string(id)}, {"error", error.to_string()}});
+    if (choice != kAllChoices) {
+        const scheduler::Request* first = scheduler_->find(id);
+        if (choice < 0 || std::cmp_greater_equal(choice, sequences.size()) ||
+            (first != nullptr && !first->choices.empty())) {
+            return;  // no such choice, or the prompt work is still shared
+        }
+        sequences = {sequences[static_cast<std::size_t>(choice)]};
     }
-    sink_(output(id, {}, FinishReason::kError, error, done, seed, times));
+    for (const RequestId sequence : sequences) {
+        end_sequence(sequence, FinishReason::kAbort, {});
+    }
 }
 
 void Engine::fail_all(const Status& error) {
     std::vector<RequestId> ids(scheduler_->running().begin(), scheduler_->running().end());
     ids.insert(ids.end(), scheduler_->waiting().begin(), scheduler_->waiting().end());
     for (const RequestId id : ids) {
-        fail(id, error);
+        end_sequence(id, FinishReason::kError, error);
     }
 }
 
@@ -351,14 +419,14 @@ Result<bool> Engine::step() {
     for (EngineRequest& r : in.submits) {
         admit(r);
     }
-    for (const RequestId id : in.cancels) {
-        cancel_now(id);
+    for (const auto& [id, choice] : in.cancels) {
+        cancel_now(id, choice);
     }
     if (in.cancel_all) {
         std::vector<RequestId> ids(scheduler_->running().begin(), scheduler_->running().end());
         ids.insert(ids.end(), scheduler_->waiting().begin(), scheduler_->waiting().end());
         for (const RequestId id : ids) {
-            cancel_now(id);
+            end_sequence(id, FinishReason::kAbort, {});
         }
     }
 
@@ -371,11 +439,15 @@ Result<bool> Engine::step() {
         }
         ULIE_RETURN_IF_ERROR(runner_->apply_diffs(kv_->take_diffs()));
         const Clock::time_point now = Clock::now();
-        for (const scheduler::ScheduledItem& item : plan->items) {
-            const int32_t row = rows_.find(item.id);
+        const auto mark_scheduled = [&](RequestId id) {
+            const int32_t row = rows_.find(id);
             if (row >= 0 && rows_.at(row).times.scheduled == Clock::time_point{}) {
                 rows_.at(row).times.scheduled = now;
             }
+        };
+        for (const scheduler::ScheduledItem& item : plan->items) {
+            mark_scheduled(item.id);
+            std::ranges::for_each(scheduler_->find(item.id)->choices, mark_scheduled);
         }
         if (plan->items.empty()) {
             fail_all(Status::resource_exhausted(
@@ -428,9 +500,6 @@ Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, scheduler::StepR
         if (state.times.first_token == Clock::time_point{}) {
             state.times.first_token = Clock::now();
         }
-        const uint64_t seed = state.seed;
-        const RequestTimes times = state.times;
-        const bool logprobs = state.params.logprobs.has_value();
         const auto done =
             static_cast<int64_t>(live != nullptr ? live->output.size() : fin->output.size());
         const bool stop = std::ranges::find(state.eos_ids, token) != state.eos_ids.end();
@@ -443,12 +512,12 @@ Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, scheduler::StepR
         } else if (fin != finished.end()) {
             finish = FinishReason::kLength;
         }
-        if (finish != FinishReason::kNone) {
-            ULIE_RETURN_IF_ERROR(rows_.release(id));
-        }
-        EngineOutput out = output(id, {token}, finish, {}, done, seed, times);
-        if (logprobs) {
+        EngineOutput out = output(state, {token}, finish, {}, done);
+        if (state.params.logprobs.has_value()) {
             out.logprobs.push_back(std::move(result.logprobs[i]));
+        }
+        if (finish != FinishReason::kNone) {
+            ULIE_RETURN_IF_ERROR(release_row(id));
         }
         sink_(std::move(out));
     }
@@ -457,8 +526,8 @@ Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, scheduler::StepR
 
 void Engine::publish_stats() {
     EngineStats s;
-    s.waiting = scheduler_->waiting().size();
-    s.running = scheduler_->running().size();
+    s.waiting = scheduler_->waiting_sequences();
+    s.running = scheduler_->running_sequences();
     s.max_waiting = config_.max_waiting;
     s.steps = scheduler_->num_steps();
     s.preemptions = scheduler_->num_preemptions();
@@ -484,22 +553,31 @@ Status Engine::check_invariants() const {
     if (runner_->mirror() != kv_->snapshot()) {
         return Status::internal("engine: the diff-built page table differs from the KV manager");
     }
-    const std::size_t live = scheduler_->running().size() + scheduler_->waiting().size();
+    const std::size_t live = scheduler_->running_sequences() + scheduler_->waiting_sequences();
     if (rows_.in_use() != live) {
         return Status::internal("engine: " + std::to_string(rows_.in_use()) + " rows in use for " +
-                                std::to_string(live) + " live requests");
+                                std::to_string(live) + " live sequences");
     }
-    for (const RequestId id : scheduler_->running()) {
-        if (rows_.find(id) < 0) {
-            return Status::internal("engine: running request " + std::to_string(id) +
-                                    " holds no row");
+    std::vector<RequestId> ids(scheduler_->running().begin(), scheduler_->running().end());
+    ids.insert(ids.end(), scheduler_->waiting().begin(), scheduler_->waiting().end());
+    std::size_t grouped = 0;
+    for (const RequestId id : ids) {
+        std::vector<RequestId> sequences = scheduler_->find(id)->choices;
+        sequences.push_back(id);
+        for (const RequestId sequence : sequences) {
+            const int32_t row = rows_.find(sequence);
+            if (row < 0) {
+                return Status::internal("engine: sequence " + std::to_string(sequence) +
+                                        " holds no row");
+            }
+            grouped += groups_.contains(rows_.at(row).owner) ? 1U : 0U;
         }
     }
-    for (const RequestId id : scheduler_->waiting()) {
-        if (rows_.find(id) < 0) {
-            return Status::internal("engine: waiting request " + std::to_string(id) +
-                                    " holds no row");
-        }
+    for (const auto& [id, group] : groups_) {
+        grouped -= group.open;
+    }
+    if (grouped != 0) {
+        return Status::internal("engine: the open choices of the groups differ from the live ones");
     }
     return {};
 }
