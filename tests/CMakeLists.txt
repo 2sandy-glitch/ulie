@@ -228,8 +228,8 @@ endif()
 if(TARGET ulie_engine_gpu)
   # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
   ulie_add_gtest(ulie_models_gpu_tests
-    SOURCES unit/models_gpu/gpu_llama_model_test.cpp
-    LINK ulie::models_gpu
+    SOURCES unit/models_gpu/gpu_llama_model_test.cpp unit/models_gpu/gpu_windowed_engine_test.cpp
+    LINK ulie::engine_gpu ulie::models_gpu
     LABELS unit)
   target_include_directories(ulie_models_gpu_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
