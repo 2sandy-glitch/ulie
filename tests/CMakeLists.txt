@@ -285,7 +285,7 @@ ulie_add_gtest(ulie_sampler_tests
 
 # Server and API (T17): request parsing and limits, JSON and SSE shapes, auth, the serial engine,
 # the whole API through real HTTP on an ephemeral 127.0.0.1 port with the fake engine, and
-# disconnect cancels with the real engine loop (T33).
+# disconnect cancels with the real engine loop (T33); cached_tokens in the usage object (#157).
 ulie_add_gtest(ulie_server_tests
   SOURCES
     unit/server/request_parser_test.cpp
@@ -294,6 +294,7 @@ ulie_add_gtest(ulie_server_tests
     unit/server/http_api_test.cpp
     unit/server/server_metrics_test.cpp
     unit/server/http_disconnect_test.cpp
+    unit/server/cached_tokens_usage_test.cpp
   LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
   LABELS unit)
 target_include_directories(ulie_server_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability"

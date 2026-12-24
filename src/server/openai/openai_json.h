@@ -25,6 +25,7 @@ struct ResponseMeta {
 struct Usage {
     std::int64_t prompt_tokens = 0;
     std::int64_t completion_tokens = 0;
+    std::int64_t cached_tokens = 0;  // of the prompt tokens, served from the prefix cache
 };
 
 nlohmann::json usage_json(const Usage& usage);
