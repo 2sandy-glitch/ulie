@@ -1,6 +1,6 @@
 # Module: models
 
-**Owner:** Santhosh · **Status:** in progress (T08, T11) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T08, T11, ST6) · **Last updated:** 2026-12-22 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/models/`. Part of [architecture v2](../README.md).
 
@@ -48,7 +48,7 @@ class ModelRegistry {
 | Qwen3 (0.6B first; any size that fits) | Must, golden-tested |
 | Qwen2.5 | Must |
 | Llama 3 / 3.1 / 3.2 | Must |
-| Mistral | v0.2 |
+| Mistral | v0.2 (ST6: CPU, golden-tested on a tiny random model) |
 
 ## Depends on
 
@@ -101,7 +101,7 @@ row. nlohmann::json stays out of public headers.
 | `Qwen3ForCausalLM` | supported | `attention_bias` switches q/k/v/o bias (default false) | yes | default |
 | `Qwen2ForCausalLM` (Qwen2, Qwen2.5) | supported | q/k/v bias always, o never (as HF Qwen2); key ignored | no | default |
 | `LlamaForCausalLM` (Llama 3, 3.1, 3.2) | supported | `attention_bias` switches q/k/v/o bias | no | default, llama3 |
-| `MistralForCausalLM` | planned v0.2 | n/a | n/a | refused: "planned for v0.2" |
+| `MistralForCausalLM` (7B v0.1, v0.2, v0.3) | supported (ST6) | never; `attention_bias: true` refused | no | default, llama3 |
 
 Anything else: `kUnsupported`, naming the string and listing the supported ones (FR-M22).
 
@@ -111,12 +111,12 @@ Anything else: `kUnsupported`, naming the string and listing the supported ones 
 |---|---|
 | `architectures` | Non-empty list of strings; the first is used (extra names logged at debug) |
 | `vocab_size`, `hidden_size`, `intermediate_size`, `num_hidden_layers`, `num_attention_heads`, `max_position_embeddings` | Required JSON integers, 1..cap (caps keep every shape product inside int64) |
-| `num_key_value_heads` | Default: heads. Must divide heads |
+| `num_key_value_heads` | Default: heads (Mistral: 8 when the key is absent, heads when null, as `MistralConfig`). Must divide heads |
 | `head_dim` | Default: hidden / heads (must divide evenly, else refused naming `head_dim`) |
 | `rms_norm_eps`, `rope_theta`, `tie_word_embeddings`, `hidden_act` | Defaults 1e-6, 10000, false, `silu` (the HF defaults for all three families). `hidden_act` other than `silu` is refused |
 | `rope_scaling` / `rope_parameters` | `rope_type` or old `type`; `default` = none; `llama3` needs factor, low/high freq factors (high > low) and original max positions; `linear`, `dynamic`, `yarn`, `longrope` and unknown types refused. `rope_parameters` (transformers 5) wins and may carry `rope_theta` |
 | `torch_dtype` / `dtype` | float32, float16 or bfloat16; both keys read, must agree |
-| `use_sliding_window`, `sliding_window`, `max_window_layers`, `layer_types` | Qwen2 and Qwen3 (T37): with `use_sliding_window`, layer i uses `sliding_window` when i >= `max_window_layers`, as transformers builds `layer_types`. Absent keys take transformers' defaults (4096, 28); a null `sliding_window` means no window. An explicit `layer_types` must agree layer by layer. Llama refuses a window (transformers' Llama has none). Mistral: ST6. CPU only until T38 |
+| `use_sliding_window`, `sliding_window`, `max_window_layers`, `layer_types` | Qwen2 and Qwen3 (T37): with `use_sliding_window`, layer i uses `sliding_window` when i >= `max_window_layers`, as transformers builds `layer_types`. Absent keys take transformers' defaults (4096, 28); a null `sliding_window` means no window. An explicit `layer_types` must agree layer by layer. Llama refuses a window (transformers' Llama has none). Mistral has its own rule, see [As built (ST6)](#as-built-st6-2026-12-22). CPU only until T38 |
 | `mlp_bias: true`, `partial_rotary_factor != 1`, `quantization_config` | Refused (`kUnsupported`); quantized checkpoints arrive in v0.3 |
 | Others (`attention_dropout`, `initializer_range`, `use_cache`, ...) | Ignored; each logged at debug ("config key ignored") |
 
@@ -238,6 +238,50 @@ The golden test runs every prompt on the contiguous cache (all HF checks), then 
 prefill activations. `tests/integration/models/batched_forward_test.cpp` (label `golden`) runs the
 8 prompts of each model together with the blocked GEMM in 3 schedules and requires every prompt's
 logits bit-identical to running it alone; it passes for all 4 models.
+
+## As built (ST6, 2026-12-22)
+
+Branch `feat/ST6-mistral` (stacked on `feat/T37-sliding-window`). Mistral needs no new engine
+code: it is the Llama layout with T37's sliding window on every layer. Public API unchanged.
+
+| Item | What changed |
+|---|---|
+| Registry | `MistralForCausalLM` is `kSupported` (was planned v0.2); `supported_architectures()` now ends with it. Bias rule `kFromConfig`, no QK norm, weight map = the Llama layout (no Mistral-only names) |
+| Normaliser | `read_mistral_window` in `llama_layout_normaliser.cpp`; `attention_bias: true` refused for Mistral |
+| Weight map, CPU forward | Unchanged. The tiny checkpoint's explicit `head_dim` 8 (hidden 8 / 4 heads would give 2) goes through the existing `head_dim` path |
+
+Mistral window rule (transformers 5.24 `MistralConfig` and `MistralAttention`):
+
+| `config.json` | ULIE |
+|---|---|
+| `sliding_window` absent | 4096 on every layer (MistralConfig's default) |
+| `sliding_window: null` | No window (Mistral-7B-Instruct v0.2, v0.3) |
+| `sliding_window: N`, N >= 1 | Window N on every layer (Mistral-7B v0.1: 4096); `max_window_layers` stays unset, so `attention_window()` gives N for every layer |
+| `sliding_window` 0 or negative | `kInvalidArgument` naming the key; a string or fraction is `kParseError` |
+| `use_sliding_window`, `max_window_layers`, `layer_types` | Not Mistral keys; transformers ignores them. Accepted only when they agree (`use_sliding_window` equal to "window set", `max_window_layers` 0 when a window is set, `layer_types` all `sliding_attention` or all `full_attention` to match); otherwise `kUnsupported`, so ULIE never runs a different model from transformers |
+| `attention_bias: true` | `kUnsupported`: transformers' Mistral builds q/k/v/o without bias whatever the key says |
+| Other keys | The shared Llama-layout rules (RoPE `default` / `llama3`, SiLU only, no MLP bias, no quantization) |
+
+Tests (written and run failing first, then the code):
+
+| Test | What |
+|---|---|
+| `tests/unit/models/model_config_test.cpp` | Real configs of Mistral-7B v0.1 (window 4096), Instruct v0.2 (null), Instruct v0.3 (vocab 32768) and the tiny Mistral (`tests/data/configs`, revisions in its README); window set, null, absent; agreeing and contradicting extra keys; key/value heads absent and null; bad values; attention bias; shared refusals |
+| `arch_registry_test.cpp` | Mistral supported; the supported list names four architectures |
+| `real_model_config_test.cpp` | The tiny Mistral's config and weights validate from the HF cache |
+| `golden_forward_test.cpp`, `golden_tokenizer_test.cpp` | New slugs `tiny-mistral` (`trl-internal-testing/tiny-MistralForCausalLM-0.2`, no window) and `tiny-mistral-swa` (`config_overrides: {sliding_window: 3}`, so the window matters on every prompt) |
+
+Golden result (CPU preset, GCC Release, OpenBLAS, 2026-12-22; goldens generated with
+`make_goldens.py` into a staging folder outside the repo, linked into a scratch copy for the run):
+greedy ids exact on all 8 prompts for both slugs, paged bit-identical to contiguous, embedding
+bit-exact; worst use of the limit 0.062 (tiny-mistral, `long` final norm) and 0.051
+(tiny-mistral-swa, `long` final norm). The two goldens give different greedy ids, so a window
+that is ignored fails the swa one. Regenerating gave byte-identical files. The golden files
+come in their own pull request, because only Santhosh locks goldens (D27); until it is merged, the
+two forward and eight tokenizer golden cases fail with "missing golden manifest".
+
+Left: the GPU refuses a windowed model until its kernels have the window (T38); the Mistral-7B run
+on the A4000 is T39 (D47).
 
 ## Decisions
 
