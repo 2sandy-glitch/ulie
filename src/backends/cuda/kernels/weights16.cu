@@ -51,7 +51,8 @@ Status embedding_w16(ops::Device& device, const uint16_t* table, DType w_dtype, 
     if (w_dtype != DType::kBF16 && w_dtype != DType::kF16) {
         return Status::invalid_argument(device.id() + ": embedding_w16 table must be bf16 or f16");
     }
-    ULIE_RETURN_IF_ERROR(to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice"));
+    ULIE_RETURN_IF_ERROR(
+        to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice"));
     if (n_ids == 0 || dim == 0) {
         return {};
     }

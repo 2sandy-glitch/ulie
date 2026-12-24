@@ -92,7 +92,8 @@ public:
         if (bytes == 0) {
             return Status::invalid_argument(id() + ": alloc of 0 bytes");
         }
-        ULIE_RETURN_IF_ERROR(check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
+        ULIE_RETURN_IF_ERROR(
+            check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
         void* data = nullptr;
         const cudaError_t e = cudaMalloc(&data, bytes);
         if (e == cudaErrorMemoryAllocation) {
@@ -109,7 +110,8 @@ public:
         if (bytes == 0) {
             return Status::invalid_argument(id() + ": alloc_host of 0 bytes");
         }
-        ULIE_RETURN_IF_ERROR(check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
+        ULIE_RETURN_IF_ERROR(
+            check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
         void* data = nullptr;
         ULIE_RETURN_IF_ERROR(check(cudaMallocHost(&data, bytes), "cudaMallocHost"));
         pinned_ += bytes;
@@ -117,7 +119,8 @@ public:
     }
 
     Result<std::unique_ptr<ops::Stream>> create_stream() override {
-        ULIE_RETURN_IF_ERROR(check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
+        ULIE_RETURN_IF_ERROR(
+            check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
         cudaStream_t stream = nullptr;
         ULIE_RETURN_IF_ERROR(
             check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking), "cudaStreamCreate"));
@@ -125,7 +128,8 @@ public:
     }
 
     Result<std::unique_ptr<ops::Event>> create_event() override {
-        ULIE_RETURN_IF_ERROR(check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
+        ULIE_RETURN_IF_ERROR(
+            check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
         cudaEvent_t event = nullptr;
         ULIE_RETURN_IF_ERROR(
             check(cudaEventCreateWithFlags(&event, cudaEventDisableTiming), "cudaEventCreate"));
@@ -206,7 +210,8 @@ private:
     // Without a stream: done on return. Else queued on it (truly async only from pinned memory).
     Status copy(void* dst, const void* src, size_t bytes, cudaMemcpyKind kind,
                 ops::Stream* stream) {
-        ULIE_RETURN_IF_ERROR(check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
+        ULIE_RETURN_IF_ERROR(
+            check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
         if (stream == nullptr) {
             // Not cudaMemcpy: from pageable memory it may return once the data is in the driver's
             // staging buffer, before it reaches the device, and ULIE's non-blocking streams do not

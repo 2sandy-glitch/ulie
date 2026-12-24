@@ -144,7 +144,7 @@ TEST(GpuUseDevice, CachesTheCurrentDeviceAndKeepsItAfterAFailure) {
     ASSERT_GE(ordinal, 0);
     EXPECT_EQ(ulie::gpu::use_device(ordinal), 0);
     EXPECT_EQ(ulie::gpu::use_device(ordinal), 0);  // cached: no runtime call
-    EXPECT_NE(ulie::gpu::use_device(4096), 0);      // no such device
+    EXPECT_NE(ulie::gpu::use_device(4096), 0);     // no such device
     EXPECT_EQ(ulie::gpu::use_device(ordinal), 0);
     auto buf = dev->alloc(64);  // the device is still usable
     ASSERT_TRUE(buf.ok()) << buf.status().to_string();

@@ -121,7 +121,8 @@ Status gemm_vendor(ops::Device& device, const ops::GemmArgs& g, ops::Stream& str
     if (g.m == 0 || g.n == 0) {
         return {};
     }
-    ULIE_RETURN_IF_ERROR(to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice"));
+    ULIE_RETURN_IF_ERROR(
+        to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice"));
     ULIE_ASSIGN_OR_RETURN(const BlasHandle handle, blas_handle_for(*api, ordinal));
     if (const int st = api->set_stream(handle, stream.native_handle()); st != 0) {
         return Status::device_error(device.id() + ": " + api->name + " set stream failed (status " +
@@ -146,7 +147,8 @@ Status gemm_generic(ops::Device& device, const ops::GemmArgs& g, ops::Stream& st
     if (g.m == 0 || g.n == 0) {
         return {};
     }
-    ULIE_RETURN_IF_ERROR(to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice"));
+    ULIE_RETURN_IF_ERROR(
+        to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice"));
     const dim3 block(kTile, kTile);
     const dim3 grid(static_cast<unsigned>((g.n + kTile - 1) / kTile),
                     static_cast<unsigned>((g.m + kTile - 1) / kTile));

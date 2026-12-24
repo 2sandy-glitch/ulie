@@ -37,7 +37,8 @@ Status begin(const ops::Device& device, const char* op) {
     if (ordinal < 0) {
         return Status::invalid_argument(device.id() + ": " + op + " needs a GPU device");
     }
-    return to_status(static_cast<cudaError_t>(use_device(ordinal)), device.id() + ": cudaSetDevice");
+    return to_status(static_cast<cudaError_t>(use_device(ordinal)),
+                     device.id() + ": cudaSetDevice");
 }
 
 Status launched(const ops::Device& device, const char* op) {
