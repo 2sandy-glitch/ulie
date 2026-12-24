@@ -148,6 +148,27 @@ def run_checks(client: OpenAI, bad_key_client: OpenAI, max_tokens: int) -> None:
         assert r.usage.prompt_tokens == 3, r.usage
         return f"{r.choices[0].text!r}"
 
+    @check("usage.cached_tokens, chat and completions, plain and stream")
+    def _() -> str:
+        # The second of two equal prompts is served from the prefix cache (on by default) in whole
+        # blocks of 16 tokens; the fake engine has no cache and always reports 0.
+        text = "one two three four five six seven eight " * 8
+        out = []
+        for create, args in (
+            (client.chat.completions.create, {"messages": [{"role": "user", "content": text}]}),
+            (client.completions.create, {"prompt": text}),
+        ):
+            args = dict(args, model=model_id, max_tokens=2)
+            create(**args)
+            usage = create(**args).usage
+            cached = usage.prompt_tokens_details.cached_tokens
+            want = 0 if model_id == "ulie-fake" else (usage.prompt_tokens - 1) // 16 * 16
+            assert cached == want, (cached, want, usage)
+            chunks = list(create(**args, stream=True, stream_options={"include_usage": True}))
+            assert chunks[-1].usage.prompt_tokens_details.cached_tokens == want, chunks[-1].usage
+            out.append(f"{cached} of {usage.prompt_tokens}")
+        return ", ".join(out)
+
     def expect(exc: type[Exception], status: int, fn: Callable[[], object]) -> str:
         try:
             fn()
