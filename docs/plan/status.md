@@ -62,7 +62,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 
 | Task | Title | Version | Track | Target day | Status | Notes |
 |---|---|---|---|---|---|---|
-| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | built, PR pending | `feat/T37-sliding-window`: window mask in dense and paged CPU attention, blocks outside the window freed, Qwen2/Qwen3 window config; tiny-qwen2.5-swa golden (window 3 on layer 1) equals HF, ids exact on 8 prompts; golden files await locking. GPU runner must refuse windowed models until T38 |
+| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | built, PR pending | `feat/T37-sliding-window`: window mask in dense and paged CPU attention, blocks outside the window freed, Qwen2/Qwen3 window config; tiny-qwen2.5-swa golden (window 3 on layer 1) equals HF, ids exact on 8 prompts; golden files locked 2026-12-24. The GPU model refuses windowed models until T38 |
 | ST6 | Mistral through the Llama-layout builder | v0.2 | B | 9 | not started | Was stretch |
 | ST8 | 16-bit weights on the GPU | v0.2 | A | - | in progress | #59; branch `feat/ST8-bf16-weights`: built and measured. Qwen3-0.6B BF16/FP16 ids equal HF on 8/8 prompts; Qwen2.5-3B decode 19.5 -> 28.7 tok/s ([results](../../results/models/2026-12-22-pc-1-bf16-weights/README.md)). Waits for the 16-bit tolerance rule (D27) |
 | T38 | Sliding window in GPU kernels | v0.2 | B | 12 | not started | |
