@@ -65,6 +65,11 @@ Status convert_tensor_to_f32(const loader::TensorInfo& info, std::span<const std
     return {};
 }
 
+Status convert_tensor_to_half(const loader::TensorInfo& info, std::span<const std::byte> /*bytes*/,
+                              DType /*to*/, std::span<uint16_t> /*out*/) {
+    return Status::unsupported(info.name + ": not built yet (ST9)");
+}
+
 Result<WeightStore> WeightStore::load(const ModelConfig& config,
                                       const loader::WeightSource& source) {
     ULIE_RETURN_IF_ERROR(validate_weights(config, source));

@@ -212,6 +212,12 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
     return m;
 }
 
+Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::load(
+    const std::filesystem::path& /*model_dir*/, ops::Device& /*device*/,
+    const GpuModelLimits& /*limits*/, Logger* /*logger*/, const GpuKernelOptions& /*kernels*/) {
+    return Status::unsupported("gpu model: load is not built yet (ST9)");
+}
+
 Result<float*> GpuLlamaModel::alloc_floats(std::size_t floats) {
     ULIE_ASSIGN_OR_RETURN(ops::Buffer b, device_->alloc(std::max<std::size_t>(floats, 1) * 4));
     auto* p = static_cast<float*>(b.data());

@@ -77,6 +77,12 @@ public:
     [[nodiscard]] virtual std::span<const std::byte> bytes(
         const TensorInfo& info) const noexcept = 0;
 
+    // A hint that the caller has read this tensor and does not need it in memory now (RFC-0006):
+    // the pages of a mapped file leave the process's resident set and stay in the OS page cache.
+    // bytes() keeps working; reading it again maps the pages back in. Does nothing for files read
+    // into memory, on systems without such a hint, or when `info` does not belong to this source.
+    virtual void release(const TensorInfo& info) const noexcept { static_cast<void>(info); }
+
     // A host TensorView (device kHostDevice) of the tensor, without copying. The memory is
     // read-only (writing through the view faults) and lives as long as this WeightSource. Data is
     // not guaranteed to be aligned to the element size; consumers that need alignment check it.

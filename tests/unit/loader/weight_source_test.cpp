@@ -72,6 +72,34 @@ TEST_P(WeightSourceModes, SingleFileViewsPointIntoTheFile) {
     expect_error(ws.view("nope").status(), ErrorCode::kNotFound, "no tensor named 'nope'");
 }
 
+// release() is a hint: the bytes stay readable and unchanged, mapped or read into memory, and a
+// tensor of another source is ignored (ST9).
+TEST_P(WeightSourceModes, ReleasedTensorsStayReadable) {
+    const TempDir dir;
+    const auto path = dir / "model.safetensors";
+    // Several pages of data, so whole pages can go.
+    const Bytes file = valid_file({{"a", "F16", {8192}, 16384}, {"b", "F16", {8192}, 16384}});
+    write_file(path, file);
+    const auto src = WeightSource::open_safetensors(path, OpenOptions{GetParam()});
+    ASSERT_TRUE(src.ok()) << src.status().to_string();
+    for (int round = 0; round < 2; ++round) {
+        for (const auto& info : (*src)->tensors()) {
+            const auto bytes = (*src)->bytes(info);
+            ASSERT_EQ(bytes.size(), info.nbytes);
+            for (size_t i = 0; i < bytes.size(); ++i) {
+                ASSERT_EQ(bytes[i], file[info.offset + i]) << info.name << " byte " << i;
+            }
+            (*src)->release(info);
+        }
+    }
+    ulie::loader::TensorInfo foreign = (*src)->tensors()[0];
+    foreign.file_index = 5;
+    (*src)->release(foreign);
+    foreign.file_index = 0;
+    foreign.offset = 1U << 30U;
+    (*src)->release(foreign);
+}
+
 INSTANTIATE_TEST_SUITE_P(MapAndRead, WeightSourceModes,
                          ::testing::Values(MapMode::kMapOrRead, MapMode::kRead));
 

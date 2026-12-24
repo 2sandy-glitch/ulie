@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
@@ -82,6 +83,17 @@ public:
                                                          const GpuModelLimits& limits,
                                                          Logger* logger,
                                                          const GpuKernelOptions& kernels = {});
+
+    // The same model from a checkpoint folder (config.json and safetensors), without a host model
+    // to keep. With a 16-bit weight_dtype each tensor goes from its file dtype to the upload
+    // buffer in chunks (ST9, #169), so the host never holds the FP32 weights; kF32 builds the
+    // FP32 host copy, uploads it and frees it. The device weights equal create()'s bit for bit.
+    // Errors: also those of load_model_config, WeightSource::open_safetensors and
+    // validate_weights.
+    static Result<std::unique_ptr<GpuLlamaModel>> load(const std::filesystem::path& model_dir,
+                                                       ops::Device& device,
+                                                       const GpuModelLimits& limits, Logger* logger,
+                                                       const GpuKernelOptions& kernels = {});
 
     GpuLlamaModel(const GpuLlamaModel&) = delete;
     GpuLlamaModel& operator=(const GpuLlamaModel&) = delete;
