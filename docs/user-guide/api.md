@@ -49,13 +49,14 @@ Any other path gets 404, and a wrong method on a known path gets 405, both as JS
 | `stop` | yes | yes | String or array; at most `max-stop-strings` (8), each 1 to `max-stop-len` (256) bytes. Matched across token boundaries; the stop text is not returned |
 | `stream` | yes | yes | Server-sent events, section 4 |
 | `stream_options.include_usage` | yes | yes | A final usage chunk. `stream_options` without `stream: true` gets 400 |
-| `n` | `1` | `1` | `n > 1` gets 400 "arrives in v0.2" |
-| `logprobs`, `top_logprobs` | `false`/`0` | absent | Anything else gets 400 (v0.2) |
+| `n` | yes | yes | 1 to `max-n`: several answers from one prompt, section 4.2 |
+| `logprobs`, `top_logprobs` | bool, 0-20 | - | Log-probabilities of the output tokens, section 4.1. `top_logprobs` needs `logprobs: true` |
+| `logprobs` (count) | - | 0-20 | The same in the completions format; `0` gives the sampled token's value only |
 | `chat_template_kwargs` (extension) | yes | - | Only `enable_thinking` (bool), for Qwen3; other keys get 400 |
 | `presence_penalty`, `frequency_penalty`, `min_p`, `repetition_penalty`, `logit_bias`, `use_beam_search` | yes | yes | Range-checked; only the neutral value is accepted until the sampler supports them |
 | `response_format` | `{"type":"text"}` | - | Other formats get 400 |
 | `tools`, `tool_choice`, `functions`, `function_call` | empty / `"none"` | - | Otherwise 400 |
-| `echo`, `best_of`, `suffix` | - | `false`, `1`, absent | Otherwise 400 |
+| `echo`, `best_of`, `suffix` | - | `false`, equal to `n`, absent | Otherwise 400 |
 | `chat_template`, `code_revision`, `revision`, `trust_remote_code` | always 400 | always 400 | Deny-list: templates and code come only from the server's model (FR-A18) |
 | `user`, `metadata`, `safety_identifier`, `reasoning_effort`, `store`, any other unknown field | ignored | ignored | Logged by name only, at `debug` (FR-A19), so newer clients keep working |
 
@@ -97,6 +98,46 @@ data: [DONE]
 - If the client disconnects (or a write fails), the request is cancelled in the engine. A
   non-streamed request is cancelled too when its client goes away.
 
+### 4.1 Log-probabilities (ST4)
+
+Ask with `logprobs: true` and `top_logprobs: N` on chat, or `logprobs: N` on completions. Each
+choice (plain) or each text chunk (streamed) then carries a `logprobs` object:
+
+| Endpoint | Shape |
+|---|---|
+| chat | `{"content": [{"token", "logprob", "bytes", "top_logprobs": [{"token", "logprob", "bytes"}, ...]}, ...], "refusal": null}` |
+| completions | `{"tokens": [...], "token_logprobs": [...], "top_logprobs": [{token: logprob, ...}, ...], "text_offset": [...]}` |
+
+- **Which distribution:** the natural-log softmax of the model's raw logits, **before**
+  `temperature`, `top_p`, `top_k`, penalties and logit bias (FR-D10). A sampled token can therefore
+  be outside the top list, and the values are the same at any temperature. The OpenAI reference
+  does not state this point.
+- **Which tokens:** the tokens of the returned text. The end-of-sequence token and the tokens of a
+  matched stop string are left out, so `usage.completion_tokens` can be larger than the list.
+- **Order:** highest first, ties to the lower token id. In completions the map also holds the
+  sampled token, so it can have N + 1 entries; two tokens with the same text share one entry (the
+  higher value).
+- **Partial characters:** a token that holds only part of a character shows U+FFFD in chat, where
+  `bytes` is exact, and `bytes:\xe0` in completions. An id that the tokenizer does not know (some
+  models pad their vocabulary) is `token_id:N` with `bytes: null`.
+- `text_offset` counts characters from the start of the returned text.
+- **Streaming:** an entry is sent with the chunk that holds the first character of its token.
+- **GPU:** the values come from the logits the GPU computed. With the default 16-bit weights they
+  differ more from an FP32 run than with `--gpu-weight-dtype f32`.
+- `--logprobs off` refuses these requests with 400.
+
+### 4.2 Several answers (`n` > 1, ST3)
+
+- The prompt is computed once and its KV cache is shared; each answer then runs on its own and takes
+  one of the `max-num-seqs` slots.
+- **Seeds:** answer `i` uses `seed + i`. It is the same text as a single request with that seed (on
+  the CPU always; on the GPU batch sizes can change logits in the last bits). With `temperature: 0`
+  all answers are equal.
+- Plain: `choices` in index order. Streamed: chunks of different answers are mixed; use `index`. Each
+  answer has its own role chunk (chat) and its own finish chunk.
+- `usage` counts the prompt once and the output tokens of all answers.
+- `max_tokens`, `stop` and `logprobs` apply to each answer.
+
 ## 5. Errors
 
 Every error is JSON: `{"error": {"message", "type", "param", "code"}}`. `param` names the field
@@ -127,8 +168,9 @@ more than once. The server never retries. Pass `max_retries=0` if that matters.
 | Stop strings, count and bytes | `max-stop-strings`, `max-stop-len` | 8, 256 | 400 |
 | Chat messages | `max-messages` | 1024 | 400 |
 | Token ids in `prompt` | vocabulary size | - | 400 |
-| `n` | - | 1 | 400 |
-| Waiting requests | `max-queue` | `max-num-seqs` | 503 + `Retry-After` |
+| `n` | `max-n`, and never more than `max-num-seqs` | 8 | 400 |
+| `top_logprobs`, completions `logprobs` | - | 20 | 400 |
+| Waiting answers (a request counts `n` times) | `max-queue` | `max-num-seqs` | 503 + `Retry-After` |
 
 ## 7. Examples
 
@@ -171,5 +213,5 @@ The SDK compatibility test is `tools/sdk-test/run_sdk_test.py` (`ctest -L sdk`).
 
 ## After v0.1.0
 
-`n > 1` and logprobs (v0.2), structured outputs and tools, reasoning split, Anthropic Messages API,
+Structured outputs and tools, reasoning split, Anthropic Messages API,
 Responses API, embeddings. TLS stays at a reverse proxy.

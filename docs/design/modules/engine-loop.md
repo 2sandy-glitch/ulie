@@ -147,6 +147,16 @@ Hugging Face goldens. That holds for qwen3-0.6b, tiny-qwen3, tiny-qwen2.5 and ti
 a one-time run on Qwen2.5-3B-Instruct, with 0 near-ties. The `openai` SDK test passes against
 `ulie serve --device cuda:0` (`sdk.openai_tiny_qwen3_gpu`).
 
+## As built (ST3): several choices per request
+
+`EngineRequest::n` takes one state row per choice at submit (same settings, seed + choice). The runner
+samples one token per choice from the logits row that ends the prompt, and runs the plan's
+copy-on-write block copies, in order, before the forward: `CpuPagedKvCache::copy_block` on the CPU,
+`GpuLlamaModel::copy_kv_block` (`kernels/kv_copy.cu`) on the GPU. Outputs carry the caller's request id
+and `choice`; choices after the first have internal scheduler ids from 2^63 up. `cancel(id)` ends all
+choices, `cancel_choice(id, c)` one that has produced output. `max_waiting`, `waiting` and `running`
+count sequences. Interfaces and the seed rule: [RFC-0005](../../rfcs/0005-choices-as-sequences.md).
+
 ## Decisions
 
 D17, D28, D29, [ADR-0012](../../adr/0012-staged-process-model.md), ADR-0025.

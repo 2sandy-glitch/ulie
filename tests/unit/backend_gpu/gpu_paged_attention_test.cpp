@@ -608,10 +608,18 @@ TEST(GpuSplitKv, RefusesAMissingOrSmallWorkspace) {
     const int32_t zero = 0;
     const ulie::gpu::PagedKvView kv{
         .k = &dummy, .v = &dummy, .num_blocks = 1, .block_size = 1, .kv_heads = 1, .head_dim = 4};
-    const ulie::gpu::PagedAttentionArgs a{.n_tokens = 1, .n_heads = 1, .n_kv_heads = 1,
-                                          .head_dim = 4, .scale = 1.0F, .q = &dummy,
-                                          .out = &dummy, .positions = &zero, .token_seq = &zero,
-                                          .n_seqs = 1, .indptr = &zero, .indices = &zero};
+    const ulie::gpu::PagedAttentionArgs a{.n_tokens = 1,
+                                          .n_heads = 1,
+                                          .n_kv_heads = 1,
+                                          .head_dim = 4,
+                                          .scale = 1.0F,
+                                          .q = &dummy,
+                                          .out = &dummy,
+                                          .positions = &zero,
+                                          .token_seq = &zero,
+                                          .n_seqs = 1,
+                                          .indptr = &zero,
+                                          .indices = &zero};
     EXPECT_EQ(ulie::gpu::paged_attention_split(*g.dev, a, kv, {.max_splits = 4, .chunk = 2}, 8,
                                                nullptr, *g.stream)
                   .code(),

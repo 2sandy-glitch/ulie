@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // server/runners/serial_engine.h: an EngineChannel that runs one request at a time on one engine
-// thread, with a bounded wait queue. It serves until the T15 engine loop (continuous batching)
-// lands.
+// thread, its choices (n > 1) one after the other, with a bounded wait queue. It serves until the
+// T15 engine loop (continuous batching) lands.
 #pragma once
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -15,6 +16,7 @@
 #include <optional>
 #include <thread>
 
+#include "sampler/token_logprobs.h"
 #include "server/runners/engine_channel.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
@@ -24,9 +26,10 @@ namespace ulie::server {
 // Generates one request to the end on the engine thread.
 class SequenceRunner {
 public:
-    // Hands one generated id to the client. Returns false when the request was cancelled: the
-    // runner then stops as soon as it can and returns kAbort.
-    using EmitFn = std::function<bool(TokenId)>;
+    // Hands one generated id to the client, with its log-probabilities when the request asked for
+    // them (else nullptr). Returns false when the request was cancelled: the runner then stops
+    // as soon as it can and returns kAbort.
+    using EmitFn = std::function<bool(TokenId, const sampler::TokenLogprobs*)>;
 
     SequenceRunner() = default;
     SequenceRunner(const SequenceRunner&) = delete;
@@ -56,6 +59,7 @@ public:
 
     [[nodiscard]] Result<std::shared_ptr<RequestStream>> submit(EngineRequest request) override;
     void cancel(RequestId id) override;
+    void cancel_choice(RequestId id, std::int32_t choice) override;
     [[nodiscard]] EngineState state() const override;
     [[nodiscard]] EngineStats stats() const override;
     void begin_drain() override;
@@ -69,7 +73,7 @@ private:
     };
 
     void loop();
-    void run_one(Pending& pending);
+    void run_one(Pending& pending, std::int32_t choice);
 
     std::unique_ptr<SequenceRunner> runner_;
     const std::size_t max_waiting_;
@@ -83,6 +87,7 @@ private:
     EngineState state_ = EngineState::kLoading;
     bool stop_ = false;
     std::atomic<bool> cancel_running_{false};
+    std::atomic<std::int32_t> cancel_choice_{-1};  // the running request's choice to stop
     std::thread thread_;
 };
 

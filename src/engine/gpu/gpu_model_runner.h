@@ -34,8 +34,8 @@ public:
 
     Status apply_diffs(std::span<const kv::BlockTableDiff> diffs) override;
 
-    // Runs the plan: StepBatch::build, the GPU forward, StepBatch::sample. Copy-on-write copies
-    // are kUnsupported (as on the CPU). Forward and sampler errors pass on.
+    // Runs the plan's copy-on-write copies in order, then StepBatch::build, the GPU forward and
+    // StepBatch::sample. Forward and sampler errors pass on.
     Result<scheduler::StepResult> execute(const scheduler::StepPlan& plan,
                                           const scheduler::Scheduler& scheduler,
                                           const kv::KvManager& kv) override;

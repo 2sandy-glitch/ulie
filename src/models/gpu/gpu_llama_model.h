@@ -114,6 +114,10 @@ public:
 
     [[nodiscard]] std::size_t kv_bytes() const noexcept { return kv_bytes_; }
 
+    // Copies every layer's keys and values of KV block src into block dst (the copy-on-write copy,
+    // kv::BlockCopy), queued before the next forward. kOutOfRange for an id outside the pool.
+    Status copy_kv_block(int32_t src, int32_t dst);
+
     // The same contract as cpu::LlamaCpuModel::forward_paged, with the KV pool inside the model:
     // writes every token's keys and values, runs paged attention through the page table and
     // writes the logits of batch.logit_tokens to `logits` (host memory, [logit_tokens, vocab]).
@@ -177,6 +181,7 @@ private:
     // host struct (cpu::LayerWeights) with device addresses.
     std::vector<ops::Buffer> buffers_;
     std::vector<cpu::LayerWeights> layers_;
+
     // 16-bit copies of the seven projections per layer (weight_dtype_ kBF16 / kF16); the matching
     // pointers in layers_ are then null.
     struct Layer16 {
@@ -188,6 +193,7 @@ private:
         const uint16_t* up_proj = nullptr;
         const uint16_t* down_proj = nullptr;
     };
+
     std::vector<Layer16> layers16_;
     DType weight_dtype_ = DType::kF32;
     bool vendor_gemm16_ = false;  // 16-bit GEMM through the vendor GemmEx, else generic
@@ -201,8 +207,8 @@ private:
     std::size_t weight_bytes_ = 0;
 
     std::vector<ulie::gpu::PagedKvView> kv_;  // one per layer
-    ulie::gpu::SplitKvWork split_;              // split-KV workspace; chunk 0: off
-    std::size_t max_visible_ = 0;               // this step's longest context, in keys
+    ulie::gpu::SplitKvWork split_;            // split-KV workspace; chunk 0: off
+    std::size_t max_visible_ = 0;             // this step's longest context, in keys
     std::size_t kv_bytes_ = 0;
 
     // Workspace for limits_.max_tokens tokens.

@@ -33,12 +33,15 @@ struct Totals {
     uint64_t preemptions = 0;
     uint64_t chunked = 0;  // plan items that stopped short of the request's tokens
     uint64_t hits = 0;     // requests whose first step started past token 0 (prefix cache hit)
+    uint64_t copies = 0;   // copy-on-write block copies
 };
 
 // prefix_cache: turn on prefix caching (T31) and build prompts from 3 shared random prefixes plus
 // a random tail, so requests really share blocks. Off keeps the original workloads unchanged.
+// choices: every other request asks for 2 to 4 sequences (ST3); the fake executor gives each its
+// own first token, so a write into a shared block would show in another choice's output.
 void run_trials(AdmissionMode mode, int trials, uint32_t seed, Totals& totals,
-                bool prefix_cache = false) {
+                bool prefix_cache = false, bool choices = false) {
     std::mt19937 rng(seed);
     const int32_t block_sizes[] = {1, 2, 4, 16, 64};
     const int64_t budgets[] = {1, 3, 8, 32, 256, 2048};
@@ -47,11 +50,15 @@ void run_trials(AdmissionMode mode, int trials, uint32_t seed, Totals& totals,
     const int64_t thresholds[] = {0, 0, 0, 5};
     for (int trial = 0; trial < trials; ++trial) {
         const int32_t bs = choose(rng, block_sizes);
-        const SchedulerConfig cfg{.max_num_batched_tokens = choose(rng, budgets),
-                                  .max_num_seqs = choose(rng, seqs),
-                                  .long_prefill_token_threshold = choose(rng, thresholds),
-                                  .admission = mode,
-                                  .enable_prefix_caching = prefix_cache};
+        SchedulerConfig cfg{.max_num_batched_tokens = choose(rng, budgets),
+                            .max_num_seqs = choose(rng, seqs),
+                            .long_prefill_token_threshold = choose(rng, thresholds),
+                            .admission = mode,
+                            .enable_prefix_caching = prefix_cache};
+        if (choices) {
+            cfg.max_num_seqs = std::max(cfg.max_num_seqs, 4);
+        }
+        size_t sequences = 0;
         const uint32_t max_arrival = choose(rng, {0U, 5U, 50U});
         std::vector<testing::TimedRequest> reqs;
         int64_t biggest = 0;
@@ -71,17 +78,24 @@ void run_trials(AdmissionMode mode, int trials, uint32_t seed, Totals& totals,
             if (prefix_cache) {
                 t.request.prompt = bases[pick(rng, 0, 2)];
             }
-            const size_t shared = t.request.prompt.size();
-            t.request.prompt.resize(shared + pick(rng, prefix_cache ? 0 : 1, 120));
-            if (t.request.prompt.empty()) {
-                t.request.prompt.push_back(1);
-            }
-            for (size_t i = shared; i < t.request.prompt.size(); ++i) {
-                t.request.prompt[i] = static_cast<TokenId>(rng() % static_cast<uint32_t>(kVocab));
+            // Never empty: a shared prefix has at least one token, and without one the tail has.
+            const uint32_t tail = pick(rng, prefix_cache ? 0 : 1, 120);
+            for (uint32_t i = 0; i < tail; ++i) {
+                t.request.prompt.push_back(
+                    static_cast<TokenId>(rng() % static_cast<uint32_t>(kVocab)));
             }
             t.request.max_new_tokens = pick(rng, 1, 30);
             t.arrival_step = pick(rng, 0, max_arrival);
-            biggest = std::max(biggest, t.request.max_tokens());
+            int64_t need = t.request.max_tokens();
+            if (choices && id % 2 == 0) {
+                const uint32_t extra = pick(rng, 1, 3);
+                for (uint32_t c = 1; c <= extra; ++c) {
+                    t.request.choices.push_back((id * 10) + 1000 + c);
+                }
+                need *= mode == AdmissionMode::kNoEvict ? 1 + static_cast<int64_t>(extra) : 1;
+            }
+            sequences += 1 + t.request.choices.size();
+            biggest = std::max(biggest, need);
             reqs.push_back(std::move(t));
         }
         // S3's tight_pool: the largest request plus a little slack, so preemption happens.
@@ -90,14 +104,19 @@ void run_trials(AdmissionMode mode, int trials, uint32_t seed, Totals& totals,
         const auto run =
             testing::run_engine(cfg, {.num_blocks = blocks, .block_size = bs}, reqs, exec);
         ASSERT_TRUE(run.status.ok()) << run.status.to_string() << " (trial " << trial << ")";
-        ASSERT_EQ(run.finished.size(), reqs.size());
+        ASSERT_EQ(run.finished.size(), sequences);
         for (const Request& r : run.finished) {
-            ASSERT_EQ(r.output, fake_reference(r.prompt, r.max_new_tokens, kVocab))
+            const int32_t choice = r.id < 1000 ? 0 : static_cast<int32_t>(r.id % 10);
+            ASSERT_EQ(r.output, fake_reference(r.prompt, r.max_new_tokens, kVocab, choice))
                 << "trial " << trial << " request " << r.id;
         }
         std::vector<bool> started(reqs.size(), false);
         for (const auto& s : run.steps) {
+            totals.copies += s.plan.copies.size();
             for (const ScheduledItem& it : s.plan.items) {
+                if (it.id >= 1000) {
+                    continue;  // a forked choice: its prompt was prefilled by its request
+                }
                 const auto i = static_cast<size_t>(it.id);
                 if (!started[i]) {
                     started[i] = true;
@@ -131,6 +150,22 @@ TEST(SchedulerProperty, PrefixCachingKeepsOutputsInBothModes) {
         run_trials(mode, 40, 3, t, /*prefix_cache=*/true);
         EXPECT_EQ(t.requests, 40U * 30U);
         EXPECT_GT(t.hits, 0U);
+    }
+}
+
+TEST(SchedulerProperty, ChoicesKeepTheirOwnOutputsInEveryMode) {
+    // ST3: groups in recompute mode (tight pools, so choices are preempted one by one) and in
+    // no-evict mode, with and without the prefix cache. Ref counts are checked after every step
+    // and no block may be left at the end.
+    for (const bool cache : {false, true}) {
+        Totals recompute;
+        run_trials(AdmissionMode::kRecompute, 40, 5, recompute, cache, /*choices=*/true);
+        EXPECT_GT(recompute.preemptions, 0U);
+        EXPECT_GT(recompute.copies, 0U);
+        Totals no_evict;
+        run_trials(AdmissionMode::kNoEvict, 40, 6, no_evict, cache, /*choices=*/true);
+        EXPECT_EQ(no_evict.preemptions, 0U);
+        EXPECT_GT(no_evict.copies, 0U);
     }
 }
 

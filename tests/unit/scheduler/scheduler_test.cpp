@@ -389,5 +389,111 @@ TEST(Scheduler, StateNames) {
     EXPECT_EQ(request_state_name(RequestState::kFinished), "finished");
 }
 
+// ---- n > 1: one prompt, several sequences (ST3) ------------------------------------------------
+
+Request make_group(RequestId id, int32_t prompt_len, int64_t max_new,
+                   std::vector<RequestId> choices) {
+    Request r = make_req(id, prompt_len, max_new);
+    r.choices = std::move(choices);
+    return r;
+}
+
+TEST(SchedulerChoices, ThePromptIsPrefilledOnceThenEveryChoiceDecodes) {
+    Harness h({.max_num_batched_tokens = 6, .max_num_seqs = 8}, 64, 4);
+    ASSERT_TRUE(h.sched().add(make_group(1, 10, 3, {11, 12, 13})).ok());
+    EXPECT_EQ(h.sched().waiting_sequences(), 4U);
+    EXPECT_EQ(h.step().items, items({{.id = 1, .num_computed = 0, .num_tokens = 6}}));
+    EXPECT_EQ(h.sched().running_sequences(), 4U);  // the slots are taken from the start
+    EXPECT_EQ(h.sched().find(11), nullptr);        // no sequence before the prompt is done
+    EXPECT_EQ(h.step().items, items({{.id = 1, .num_computed = 6, .num_tokens = 4}}));
+
+    // Forked: 10 tokens in 3 blocks, each held by all four sequences, no block copied yet.
+    ASSERT_EQ(h.sched().running(), (std::vector<RequestId>{1, 11, 12, 13}));
+    EXPECT_EQ(h.kv().pool().num_used(), 3);
+    for (const kv::BlockId b : h.kv().table(1)->blocks()) {
+        EXPECT_EQ(h.kv().pool().ref_count(b).value(), 4);
+    }
+    // Every choice got its own first token.
+    EXPECT_NE(h.sched().find(1)->output, h.sched().find(11)->output);
+
+    // The next step writes into the shared partial block: all but the last holder copy it.
+    const StepPlan p = h.step();
+    EXPECT_EQ(p.items, items({{.id = 1, .num_computed = 10, .num_tokens = 1},
+                              {.id = 11, .num_computed = 10, .num_tokens = 1},
+                              {.id = 12, .num_computed = 10, .num_tokens = 1},
+                              {.id = 13, .num_computed = 10, .num_tokens = 1}}));
+    EXPECT_EQ(p.copies.size(), 3U);
+    EXPECT_EQ(h.kv().pool().num_used(), 2 + 4);  // two shared full blocks, one own block each
+    std::vector<RequestId> finished;
+    h.step(&finished);
+    EXPECT_EQ(finished, (std::vector<RequestId>{1, 11, 12, 13}));
+    EXPECT_EQ(h.kv().pool().num_used(), 0);
+}
+
+TEST(SchedulerChoices, AWholeNumberOfBlocksNeedsNoCopyAndOneTokenEndsAtTheFork) {
+    Harness h({.max_num_batched_tokens = 64, .max_num_seqs = 8}, 64, 4);
+    ASSERT_TRUE(h.sched().add(make_group(1, 8, 2, {11})).ok());
+    h.step();
+    EXPECT_TRUE(h.step().copies.empty());
+    ASSERT_TRUE(h.sched().add(make_group(2, 5, 1, {21, 22})).ok());
+    std::vector<RequestId> finished;
+    h.step(&finished);  // max_new_tokens = 1: done with the prompt
+    EXPECT_EQ(finished, (std::vector<RequestId>{2, 21, 22}));
+    EXPECT_FALSE(h.sched().has_work());
+    EXPECT_EQ(h.kv().pool().num_used(), 0);
+}
+
+TEST(SchedulerChoices, AGroupWaitsForAllItsSlots) {
+    Harness h({.max_num_batched_tokens = 64, .max_num_seqs = 4}, 64, 4);
+    ASSERT_TRUE(h.sched().add(make_req(1, 4, 2)).ok());
+    ASSERT_TRUE(h.sched().add(make_req(2, 4, 9)).ok());
+    ASSERT_TRUE(h.sched().add(make_group(3, 4, 2, {31, 32})).ok());
+    h.step();
+    EXPECT_EQ(h.sched().waiting_sequences(), 3U);  // 2 slots free, 3 needed
+    h.step();                                      // request 1 ends
+    EXPECT_EQ(h.step().items.back().id, 3U);
+}
+
+TEST(SchedulerChoices, NoEvictReservesEveryChoiceAndSharesThePrompt) {
+    // Prompt 8 (2 shared blocks), 8 new tokens (2 blocks per choice): 3 choices need 8 blocks.
+    const SchedulerConfig cfg{
+        .max_num_batched_tokens = 64, .max_num_seqs = 8, .admission = AdmissionMode::kNoEvict};
+    Harness tight(cfg, 7, 4);
+    EXPECT_EQ(tight.sched().add(make_group(1, 8, 8, {11, 12})).code(),
+              ErrorCode::kResourceExhausted);
+    Harness fits(cfg, 8, 4);
+    ASSERT_TRUE(fits.sched().add(make_group(1, 8, 8, {11, 12})).ok());
+    ASSERT_TRUE(fits.sched().add(make_req(2, 1, 1)).ok());
+    std::vector<RequestId> finished;
+    while (fits.sched().has_work()) {
+        ASSERT_FALSE(fits.step(&finished).items.empty());
+    }
+    EXPECT_EQ(finished, (std::vector<RequestId>{1, 11, 12, 2}));  // 2 waited for the blocks
+    EXPECT_EQ(fits.sched().num_preemptions(), 0U);
+}
+
+TEST(SchedulerChoices, AbortBeforeAndAfterTheFork) {
+    Harness h({.max_num_batched_tokens = 4, .max_num_seqs = 8}, 64, 4);
+    ASSERT_TRUE(h.sched().add(make_group(1, 6, 5, {11, 12})).ok());
+    h.step();
+    ASSERT_TRUE(h.sched().abort(1).ok());  // half the prompt done: the whole group goes
+    EXPECT_FALSE(h.sched().has_work());
+    EXPECT_EQ(h.kv().pool().num_used(), 0);
+    ASSERT_TRUE(h.sched().add(make_group(2, 6, 5, {21, 22})).ok());
+    h.step();
+    h.step();
+    ASSERT_TRUE(h.sched().abort(2).ok());  // forked: only this sequence
+    EXPECT_EQ(h.sched().running(), (std::vector<RequestId>{21, 22}));
+    EXPECT_TRUE(h.sched().check_invariants().ok());
+}
+
+TEST(SchedulerChoices, BadGroupsAreRefused) {
+    Harness h({.max_num_batched_tokens = 64, .max_num_seqs = 2}, 64, 4);
+    EXPECT_EQ(h.sched().add(make_group(1, 4, 2, {11, 12})).code(), ErrorCode::kInvalidArgument);
+    EXPECT_EQ(h.sched().add(make_group(1, 4, 2, {1})).code(), ErrorCode::kAlreadyExists);
+    ASSERT_TRUE(h.sched().add(make_group(1, 4, 2, {11})).ok());
+    EXPECT_EQ(h.sched().add(make_req(11, 4, 2)).code(), ErrorCode::kAlreadyExists);
+}
+
 }  // namespace
 }  // namespace ulie::scheduler

@@ -33,9 +33,11 @@ struct RequestTimes {
 };
 
 struct RowState {
-    RequestId request = 0;
+    RequestId request = 0;           // the sequence's id in the scheduler
+    RequestId owner = 0;             // the engine request it belongs to (== request for choice 0)
+    int32_t choice = 0;              // its place in that request, 0 to n - 1 (ST3)
     sampler::SamplingParams params;  // validated at submit
-    uint64_t seed = 0;               // resolved at submit (params.seed or a fresh one)
+    uint64_t seed = 0;               // of this choice: the request's (or a fresh one) + choice
     std::vector<int32_t> eos_ids;    // finish with "stop" on these; empty with ignore_eos
     RequestTimes times;
     bool in_use = false;

@@ -64,6 +64,8 @@ struct Config {
     int64_t max_stop_strings = 0;
     int64_t max_stop_len = 0;
     int64_t max_messages = 0;
+    int64_t max_n = 0;     // most answers per request; 1: n > 1 is off (ST3)
+    bool logprobs = true;  // answer requests for log-probabilities (ST4)
     int64_t drain_timeout_s = 0;
 
     std::string config_file;           // the file that was read; empty: none

@@ -50,7 +50,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 28> kKeys{{
+constexpr std::array<ConfigKeySpec, 30> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -385,6 +385,29 @@ constexpr std::array<ConfigKeySpec, 28> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.max_messages); }},
+    {.name = "max-n",
+     .env = "ULIE_MAX_N",
+     .type = ConfigValueType::kInt,
+     .default_value = "8",
+     .help = "Most answers (n) per request, also capped by max-num-seqs; 1 turns n > 1 off",
+     .min_value = 1,
+     .max_value = 128,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_n = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_n); }},
+    {.name = "logprobs",
+     .env = "ULIE_LOGPROBS",
+     .type = ConfigValueType::kEnum,
+     .default_value = "on",
+     .help = "Answer requests for log-probabilities (on); off refuses them with 400",
+     .choices = kOnOff,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.logprobs = t == "on";
+         return {};
+     },
+     .render = [](const Config& c) { return std::string(c.logprobs ? "on" : "off"); }},
     {.name = "drain-timeout-s",
      .env = "ULIE_DRAIN_TIMEOUT_S",
      .type = ConfigValueType::kInt,

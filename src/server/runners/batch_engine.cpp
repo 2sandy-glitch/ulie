@@ -83,11 +83,14 @@ Result<std::shared_ptr<RequestStream>> BatchEngine::submit(EngineRequest request
     e.params.top_p = static_cast<float>(request.sampling.top_p);
     e.params.top_k = static_cast<int32_t>(request.sampling.top_k);
     e.params.seed = request.sampling.seed;
+    e.n = request.n;
     e.params.max_tokens = request.max_tokens;
+    e.params.logprobs = request.sampling.logprobs;
     auto stream = std::make_shared<RequestStream>();
     {
         const std::lock_guard<std::mutex> lock(mutex_);
-        if (!streams_.emplace(request.id, stream).second) {
+        const Live live{.stream = stream, .open = request.n};
+        if (!streams_.emplace(request.id, live).second) {
             return Status::invalid_argument("engine: request id already in use");
         }
     }
@@ -102,6 +105,10 @@ Result<std::shared_ptr<RequestStream>> BatchEngine::submit(EngineRequest request
 
 void BatchEngine::cancel(RequestId id) {
     engine_->cancel(id);
+}
+
+void BatchEngine::cancel_choice(RequestId id, std::int32_t choice) {
+    engine_->cancel_choice(id, choice);
 }
 
 EngineState BatchEngine::state() const {
@@ -148,13 +155,15 @@ void BatchEngine::on_output(engine::EngineOutput out) {
         if (it == streams_.end()) {
             return;
         }
-        stream = it->second;
-        if (out.finish != engine::FinishReason::kNone) {
+        stream = it->second.stream;
+        if (out.finish != engine::FinishReason::kNone && --it->second.open == 0) {
             streams_.erase(it);
         }
     }
     EngineEvent ev;
+    ev.choice = out.choice;
     ev.tokens = std::move(out.tokens);
+    ev.logprobs = std::move(out.logprobs);
     ev.finish = to_server(out.finish);
     ev.error = std::move(out.error);
     ev.completion_tokens = out.completion_tokens;

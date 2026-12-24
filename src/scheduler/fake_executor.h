@@ -20,8 +20,9 @@ namespace ulie::scheduler {
 TokenId fake_next_token(std::span<const TokenId> prefix, int32_t vocab);
 
 // S3's reference: max_new tokens generated one at a time without any cache.
-std::vector<TokenId> fake_reference(std::span<const TokenId> prompt, int64_t max_new,
-                                    int32_t vocab);
+// Choice c > 0 of a request (ST3) starts from the first token + c, so the sequences differ.
+std::vector<TokenId> fake_reference(std::span<const TokenId> prompt, int64_t max_new, int32_t vocab,
+                                    int32_t choice = 0);
 
 class FakeExecutor final : public Executor {
 public:
