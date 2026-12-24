@@ -78,6 +78,7 @@ Result<std::shared_ptr<RequestStream>> SerialEngine::submit(EngineRequest reques
             return Status::cancelled("the engine is " + std::string(engine_state_name(state_)));
         }
         if (waiting_.size() >= max_waiting_) {
+            ++rejected_;
             return Status::resource_exhausted("the wait queue is full (" +
                                               std::to_string(max_waiting_) + " requests)");
         }
@@ -120,7 +121,8 @@ EngineStats SerialEngine::stats() const {
     const std::scoped_lock lock(mutex_);
     return {.waiting = waiting_.size(),
             .running = running_.has_value() ? std::size_t{1} : std::size_t{0},
-            .max_waiting = max_waiting_};
+            .max_waiting = max_waiting_,
+            .rejected_queue = rejected_};
 }
 
 void SerialEngine::begin_drain() {

@@ -115,6 +115,9 @@ struct EngineStats {
     // Prefix caching, in tokens since start (0 when the engine has no prefix cache).
     std::uint64_t prefix_query_tokens = 0;
     std::uint64_t prefix_hit_tokens = 0;
+    // Submits refused since start, by the limit that was full (T40).
+    std::uint64_t rejected_queue = 0;
+    std::uint64_t rejected_kv = 0;
 };
 
 class EngineChannel {
@@ -127,7 +130,8 @@ public:
     virtual ~EngineChannel() = default;
 
     // Admits a request; its events arrive on the returned stream. Errors:
-    //   kResourceExhausted  the wait queue is full (the server answers 503 + Retry-After)
+    //   kResourceExhausted  the wait queue or the KV budget is full; the message says which (the
+    //                       server answers 503 + Retry-After)
     //   kCancelled          draining or stopped (503 draining)
     //   kInvalidArgument    a request the server should have rejected (empty prompt, ...)
     [[nodiscard]] virtual Result<std::shared_ptr<RequestStream>> submit(EngineRequest request) = 0;

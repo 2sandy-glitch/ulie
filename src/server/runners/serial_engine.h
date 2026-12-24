@@ -86,6 +86,7 @@ private:
     std::optional<RequestId> running_;
     EngineState state_ = EngineState::kLoading;
     bool stop_ = false;
+    std::uint64_t rejected_ = 0;  // submits refused by the full queue
     std::atomic<bool> cancel_running_{false};
     std::atomic<std::int32_t> cancel_choice_{-1};  // the running request's choice to stop
     std::thread thread_;
