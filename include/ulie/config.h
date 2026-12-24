@@ -58,9 +58,10 @@ struct Config {
     std::string served_model_name;  // empty: the model's repo id or folder name
     int64_t max_model_len = 0;      // 0: the model's max_position_embeddings
     int64_t max_body_bytes = 0;
-    int64_t max_queue = 0;          // 0: max_num_seqs
-    int64_t max_prompt_tokens = 0;  // 0: max_model_len
-    int64_t max_output_tokens = 0;  // 0: max_model_len
+    int64_t max_queue = 0;             // 0: max_num_seqs
+    int64_t admission_kv_percent = 0;  // KV budget of accepted requests; 0: off (T40)
+    int64_t max_prompt_tokens = 0;     // 0: max_model_len
+    int64_t max_output_tokens = 0;     // 0: max_model_len
     int64_t max_stop_strings = 0;
     int64_t max_stop_len = 0;
     int64_t max_messages = 0;

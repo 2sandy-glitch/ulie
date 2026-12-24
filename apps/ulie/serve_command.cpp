@@ -215,6 +215,7 @@ Result<engine::EngineConfig> make_engine_config(const Config& config, const mode
     ec.scheduler.enable_chunked_prefill = config.chunked_prefill;
     ec.scheduler.enable_prefix_caching = config.prefix_caching;
     ec.max_waiting = std::max<std::size_t>(max_queue, 1);
+    ec.admission_kv_percent = config.admission_kv_percent;
     ec.block_size = 16;
     const ulie::cpu::CpuKvLayout layout{
         .num_layers = static_cast<std::size_t>(mc.num_hidden_layers),
@@ -248,6 +249,22 @@ server::RequestLimits make_limits(const Config& config, const Backend& backend) 
     // Every choice needs a running slot of its own.
     limits.max_n = std::min(config.max_n, config.max_num_seqs);
     return limits;
+}
+
+// A sequence longer than the whole KV pool can never run, so the context ends there: such requests
+// get 400 with the limit, and a chat without max_tokens asks for what the pool can hold.
+void limit_to_kv_pool(const engine::EngineConfig& ec, server::RequestLimits& limits, Logger& log) {
+    const int64_t pool_tokens = static_cast<int64_t>(ec.num_blocks) * ec.block_size;
+    if (limits.max_model_len <= pool_tokens) {
+        return;
+    }
+    log.warn("serve", "the KV cache holds less than the model's context; limiting requests to it",
+             {{"max_model_len", limits.max_model_len},
+              {"kv_tokens", pool_tokens},
+              {"hint", "raise --kv-cache-mib"}});
+    limits.max_model_len = pool_tokens;
+    limits.max_prompt_tokens = std::min(limits.max_prompt_tokens, pool_tokens);
+    limits.max_output_tokens = std::min(limits.max_output_tokens, pool_tokens);
 }
 
 }  // namespace
@@ -308,6 +325,7 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
         if (!engine_config.ok()) {
             return fail(err, kExitUsage, std::string(engine_config.status().message()));
         }
+        limit_to_kv_pool(*engine_config, options.limits, log);
         Result<std::unique_ptr<server::BatchEngine>> batch = Status::internal("no engine");
 #ifdef ULIE_SERVE_GPU
         if (backend.device) {  // T25: the weights go to the GPU once; the host copy is dropped
@@ -368,6 +386,7 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
                   {"max_num_batched_tokens", engine_config->scheduler.max_num_batched_tokens},
                   {"chunked_prefill", engine_config->scheduler.enable_chunked_prefill},
                   {"prefix_caching", engine_config->scheduler.enable_prefix_caching},
+                  {"admission_kv_percent", engine_config->admission_kv_percent},
                   {"kv_blocks", engine_config->num_blocks},
                   {"kv_block_size", engine_config->block_size},
                   {"kv_tokens",
@@ -382,6 +401,8 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
 
     server::HttpServerOptions http_options;
     http_options.max_body_bytes = static_cast<size_t>(config.max_body_bytes);
+    http_options.threads =
+        server::http_threads(static_cast<size_t>(config.max_num_seqs), max_queue);
     const std::unique_ptr<server::HttpServer> http = server::HttpServer::create(http_options);
     http->set_handler([&api](const server::HttpRequest& request) { return api.handle(request); });
     http->set_error_body([](int status) { return server::ApiServer::error_body(status); });
