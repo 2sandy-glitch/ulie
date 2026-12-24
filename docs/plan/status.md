@@ -72,7 +72,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | in progress | Was stretch. First step built on `feat/ST1-decode-graphs`, not pushed; a device-selection fix was measured on that branch, not merged. Continues in its turn after T39 (D49) |
 | ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | not started | Was stretch |
 | ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
-| ST4 | logprobs | v0.2 | A | 14 | not started | Was stretch |
+| ST4 | logprobs | v0.2 | A | 14 | built, PR open | `feat/ST4-logprobs`. Chat and completions, plain and SSE, CPU and GPU runner; the limit against HF is derived from the locked FP32 logit rule ([sampler](../design/modules/sampler.md)). `sampler.cu` gets it with #43 |
 | T40 | Admission control | v0.2 | A | 15 | not started | Design in #155; step-time model #156 |
 | ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | not started | Was stretch |
 | T41 | GGUF reader | v0.3 | B | 4 | done | Merged 2026-12-15; safe-Rust parser behind `ULIE_GGUF_RUST` (D41, off by default; follow-ups #151) |

@@ -19,6 +19,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   contexts are split into ranges that run in parallel and are merged exactly; on the RTX A4000,
   one-user decode of Qwen3-0.6B at ~3,410 prompt tokens is 2.2x faster.
 
+- Log-probabilities, task ST4: `logprobs` / `top_logprobs` on chat and `logprobs: N` on completions,
+  plain and streamed, up to 20 tokens per position. Values are the log-softmax of the raw logits,
+  before temperature and the other sampling settings. New setting `logprobs` (default `on`,
+  `ULIE_LOGPROBS`, `--logprobs`); `off` refuses such requests.
+
 ### Changed
 
 - 16-bit weights on the GPU, task ST8 (#59): new setting `gpu-weight-dtype` (`auto`, `f32`, `bf16`,
