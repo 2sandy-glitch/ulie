@@ -115,6 +115,11 @@ inline constexpr size_t kMaxPagedHeadDim = 256;
 Status paged_kv_write(ops::Device& device, const PagedKvView& kv, const int64_t* slots, size_t n,
                       const float* k, const float* v, unsigned* bad_slots, ops::Stream& stream);
 
+// Copies block src's keys and values into block dst of the layer (kernels/kv_copy.cu, ST3), queued
+// on `stream` in call order. kOutOfRange for a block outside the layer.
+Status paged_kv_copy_block(ops::Device& device, const PagedKvView& kv, size_t src, size_t dst,
+                           ops::Stream& stream);
+
 // The arguments of cpu::PagedAttentionArgs, every pointer in device memory.
 struct PagedAttentionArgs {
     size_t n_tokens = 0;

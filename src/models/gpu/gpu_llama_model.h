@@ -114,6 +114,10 @@ public:
 
     [[nodiscard]] std::size_t kv_bytes() const noexcept { return kv_bytes_; }
 
+    // Copies every layer's keys and values of KV block src into block dst (the copy-on-write copy,
+    // kv::BlockCopy), queued before the next forward. kOutOfRange for an id outside the pool.
+    Status copy_kv_block(int32_t src, int32_t dst);
+
     // The same contract as cpu::LlamaCpuModel::forward_paged, with the KV pool inside the model:
     // writes every token's keys and values, runs paged attention through the page table and
     // writes the logits of batch.logit_tokens to `logits` (host memory, [logit_tokens, vocab]).

@@ -618,6 +618,18 @@ Status GpuLlamaModel::trace_hidden(const cpu::TraceFn* trace, cpu::TracePoint po
     return {};
 }
 
+Status GpuLlamaModel::copy_kv_block(int32_t src, int32_t dst) {
+    if (src < 0 || dst < 0) {
+        return Status::out_of_range("gpu model: copy_kv_block id outside the pool");
+    }
+    for (const ulie::gpu::PagedKvView& layer : kv_) {
+        ULIE_RETURN_IF_ERROR(
+            ulie::gpu::paged_kv_copy_block(*device_, layer, static_cast<std::size_t>(src),
+                                           static_cast<std::size_t>(dst), *stream_));
+    }
+    return {};
+}
+
 Status GpuLlamaModel::forward_paged(const cpu::PagedBatch& batch, std::span<float> logits,
                                     const cpu::TraceFn* trace) {
     const auto vocab = static_cast<std::size_t>(config_.vocab_size);
