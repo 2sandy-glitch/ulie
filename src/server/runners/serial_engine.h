@@ -15,6 +15,7 @@
 #include <optional>
 #include <thread>
 
+#include "sampler/token_logprobs.h"
 #include "server/runners/engine_channel.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
@@ -24,9 +25,10 @@ namespace ulie::server {
 // Generates one request to the end on the engine thread.
 class SequenceRunner {
 public:
-    // Hands one generated id to the client. Returns false when the request was cancelled: the
-    // runner then stops as soon as it can and returns kAbort.
-    using EmitFn = std::function<bool(TokenId)>;
+    // Hands one generated id to the client, with its log-probabilities when the request asked for
+    // them (else nullptr). Returns false when the request was cancelled: the runner then stops
+    // as soon as it can and returns kAbort.
+    using EmitFn = std::function<bool(TokenId, const sampler::TokenLogprobs*)>;
 
     SequenceRunner() = default;
     SequenceRunner(const SequenceRunner&) = delete;

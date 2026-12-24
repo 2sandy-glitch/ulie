@@ -4,10 +4,12 @@
 #include "server/runners/cpu_greedy_runner.h"
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <utility>
 
 #include "engine/generate/greedy_generate.h"
+#include "sampler/token_logprobs.h"
 #include "server/runners/engine_channel.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
@@ -34,7 +36,12 @@ Result<FinishReason> CpuGreedyRunner::run(const EngineRequest& request, const Em
     bool cancelled = false;
     const Result<engine::GreedyResult> result = engine::greedy_generate(
         model_, request.prompt, options, [&](const engine::GreedyStep& step) -> Status {
-            if (!emit(step.token)) {
+            std::optional<sampler::TokenLogprobs> logprobs;
+            if (request.sampling.logprobs.has_value()) {
+                logprobs =
+                    sampler::token_logprobs(step.logits, step.token, *request.sampling.logprobs);
+            }
+            if (!emit(step.token, logprobs.has_value() ? &*logprobs : nullptr)) {
                 cancelled = true;
                 return Status::cancelled("request cancelled");
             }

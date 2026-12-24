@@ -17,12 +17,14 @@
 
 #include <nlohmann/json.hpp>
 
+#include "sampler/token_logprobs.h"
 #include "server/http/api_error.h"
 #include "server/http/auth.h"
 #include "server/http/http_server.h"
 #include "server/openai/openai_json.h"
 #include "server/openai/request_types.h"
 #include "server/runners/engine_channel.h"
+#include "server/text/logprob_track.h"
 #include "server/text/stop_matcher.h"
 #include "server/text/text_codec.h"
 #include "server_metrics.h"
@@ -88,6 +90,7 @@ private:
         std::shared_ptr<RequestStream> events;
         std::unique_ptr<TokenDecoder> decoder;
         StopMatcher stops{{}};
+        std::optional<LogprobTrack> logprobs;  // set when the request asked for them
         std::int64_t prompt_tokens = 0;
         std::int64_t completion_tokens = 0;
         ResponseMeta meta;
@@ -121,10 +124,16 @@ private:
     HttpResponse respond_plain(const std::shared_ptr<Generation>& gen, const HttpRequest& request);
     void stream_body(Generation& gen, StreamSink& sink);
 
+    // Sendable text and the log-probabilities of its tokens (always empty when not asked for).
+    using TextFn = std::function<bool(std::string_view, std::vector<LogprobEntry>)>;
+
     // Reads events until the request ends. on_text gets sendable text (false: client gone);
     // on_idle runs at least once per poll interval (false: client gone).
-    Outcome drive(Generation& gen, const std::function<bool(std::string_view)>& on_text,
-                  const std::function<bool()>& on_idle);
+    Outcome drive(Generation& gen, const TextFn& on_text, const std::function<bool()>& on_idle);
+
+    // The engine's log-probabilities of one token with the token texts filled in.
+    [[nodiscard]] LogprobEntry logprob_entry(TokenId token,
+                                             const sampler::TokenLogprobs& values) const;
 
     [[nodiscard]] std::optional<ApiError> check_model(
         const std::optional<std::string>& model) const;
