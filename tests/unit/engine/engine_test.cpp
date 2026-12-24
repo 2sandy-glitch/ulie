@@ -18,19 +18,23 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <new>
 #include <random>
+#include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "backends/cpu/cpu_kernels.h"
 #include "engine/generate/sample_generate.h"
+#include "engine/model_runner.h"
 #include "loader_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/sampling_params.h"
@@ -492,6 +496,75 @@ TEST_F(TinyEngine, BadChoiceCountsAreRefused) {
     EXPECT_EQ(e->submit(r).code(), ErrorCode::kInvalidArgument);
     r.n = 5;
     EXPECT_EQ(e->submit(r).code(), ErrorCode::kInvalidArgument);
+}
+
+// Calls a hook in every step, between taking the inbox and publishing the counters.
+class HookedRunner final : public ulie::engine::ModelRunner {
+public:
+    HookedRunner(std::unique_ptr<ulie::engine::ModelRunner> inner, std::function<void()> hook)
+        : inner_(std::move(inner)), hook_(std::move(hook)) {}
+
+    ulie::Status apply_diffs(std::span<const ulie::kv::BlockTableDiff> diffs) override {
+        return inner_->apply_diffs(diffs);
+    }
+
+    [[nodiscard]] const ulie::kv::PageTableMirror& mirror() const noexcept override {
+        return inner_->mirror();
+    }
+
+    ulie::Result<ulie::scheduler::StepResult> execute(const ulie::scheduler::StepPlan& plan,
+                                                      const ulie::scheduler::Scheduler& scheduler,
+                                                      const ulie::kv::KvManager& kv) override {
+        hook_();
+        return inner_->execute(plan, scheduler, kv);
+    }
+
+private:
+    std::unique_ptr<ulie::engine::ModelRunner> inner_;
+    std::function<void()> hook_;
+};
+
+TEST_F(TinyEngine, ABurstDuringAStepIsRefusedAtTheDoorNotFailedLater) {
+    // Requests that arrive while a step runs: the ones over the limit get kResourceExhausted from
+    // submit() (503), and no accepted request may end with an error (500).
+    EngineConfig c = small_config();
+    c.scheduler.max_num_seqs = 2;
+    c.max_waiting = 3;
+    const auto reqs = requests(40, 77);
+    std::size_t next = 1;
+    std::size_t accepted = 1;
+    std::size_t refused = 0;
+    Engine* engine = nullptr;
+    const auto burst = [&] {
+        for (int i = 0; i < 8 && next < reqs.size(); ++i, ++next) {
+            const ulie::Status s = engine->submit(reqs[next]);
+            accepted += s.ok() ? 1U : 0U;
+            refused += s.code() == ErrorCode::kResourceExhausted ? 1U : 0U;
+        }
+    };
+    const Engine::RunnerFactory factory = [&](const ulie::engine::RowTable& rows)
+        -> ulie::Result<std::unique_ptr<ulie::engine::ModelRunner>> {
+        ULIE_ASSIGN_OR_RETURN(
+            std::unique_ptr<ulie::engine::CpuModelRunner> r,
+            ulie::engine::CpuModelRunner::create(*model_, rows, c.num_blocks, c.block_size));
+        return std::unique_ptr<ulie::engine::ModelRunner>(
+            std::make_unique<HookedRunner>(std::move(r), burst));
+    };
+    auto e = Engine::create(
+        c, model_->config(), factory, [this](EngineOutput o) { out_.add(o); }, nullptr);
+    ASSERT_TRUE(e.ok()) << e.status().to_string();
+    engine = e->get();
+    ASSERT_TRUE(engine->submit(reqs[0]).ok());
+    ASSERT_TRUE(*engine->step());
+    EXPECT_EQ(accepted, 5U);  // 2 running and 3 waiting, exactly
+    run_to_idle(*engine);
+    EXPECT_EQ(accepted + refused, reqs.size());
+    EXPECT_EQ(engine->stats().rejected_queue, refused);
+    const auto got = out_.snapshot();
+    EXPECT_EQ(got.size(), accepted);
+    for (const auto& [id, o] : got) {
+        EXPECT_NE(o.finish, FinishReason::kError) << id;
+    }
 }
 
 TEST_F(TinyEngine, KvBudgetRefusesAtTheDoorAndIsGivenBack) {
