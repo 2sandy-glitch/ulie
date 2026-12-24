@@ -52,17 +52,23 @@ struct EngineConfig {
     int32_t num_blocks = 1024;     // KV pool, blocks of block_size tokens
     int32_t block_size = 16;       // tokens per KV block
     std::size_t max_waiting = 64;  // sequences submitted but not running; more: kResourceExhausted
-    int32_t loop_depth = 1;        // only 1 in v0.1.0 (D28); 2 is T55
+    // Admission (T40): the KV blocks that all accepted requests, running or waiting, may need up to
+    // their max_tokens, in percent of the pool. One more is kResourceExhausted. Over 100 lets
+    // requests queue for blocks. One request counts as at most a quarter of the pool, so a few
+    // long ones cannot shut out the rest. 0: off, only max_waiting limits the queue.
+    int64_t admission_kv_percent = 0;
+    int32_t loop_depth = 1;  // only 1 in v0.1.0 (D28); 2 is T55
 };
 
 // kInvalidArgument naming the field (scheduler limits as scheduler::validate; blocks >= 1;
-// max_waiting >= 1); kUnsupported for loop_depth != 1.
+// max_waiting >= 1; admission_kv_percent 0 to 100000); kUnsupported for loop_depth != 1.
 Status validate(const EngineConfig& config);
 
 struct EngineRequest {
     RequestId id = 0;               // unique among live requests, below 2^63
     std::vector<int32_t> prompt;    // not empty; ids below the vocabulary
     Clock::time_point queued_at{};  // set by submit(); callers leave it
+    int64_t kv_charge = 0;          // blocks counted against the KV budget; set by submit()
     // Answers to generate (ST3), 1 to max_num_seqs. The prompt is prefilled once, then each choice
     // runs as its own sequence over the shared prompt KV. Choice c samples with seed + c, so it
     // equals a single request with that seed.
@@ -111,6 +117,9 @@ struct EngineStats {
     uint64_t prefix_hit_tokens = 0;
     int32_t kv_blocks_used = 0;
     int32_t kv_blocks_total = 0;
+    int64_t kv_blocks_reserved = 0;  // counted against the KV budget by the accepted requests
+    uint64_t rejected_queue = 0;     // submits refused since start, by the limit that was full
+    uint64_t rejected_kv = 0;
 };
 
 class Engine {
@@ -137,9 +146,10 @@ public:
     ~Engine();  // shutdown(0)
 
     // Thread-safe. Checks the request (prompt, ids, sampling params, prompt + max_tokens within
-    // the model's positions) and queues it. kInvalidArgument for a bad request,
-    // kResourceExhausted when more than max_waiting sequences would wait, kCancelled when draining
-    // or stopped. The request's outputs arrive through the sink.
+    // the model's positions, KV need within the whole pool) and queues it. kInvalidArgument for a
+    // bad request, kResourceExhausted when more than max_waiting sequences would wait or the KV
+    // budget is full (the message says which), kCancelled when draining or stopped. The request's
+    // outputs arrive through the sink.
     Status submit(EngineRequest request);
 
     // Thread-safe. Every choice of the request still running ends with kAbort at the next step
@@ -194,6 +204,7 @@ private:
     struct Group {
         std::vector<RequestId> sequences;
         std::size_t open = 0;  // not ended yet
+        int64_t kv_charge = 0;
     };
 
     void loop();
@@ -209,6 +220,9 @@ private:
                        std::vector<scheduler::Request>& finished);
     void publish_stats();
     [[nodiscard]] bool idle_locked() const;
+    // Blocks the request needs in the pool to reach max_tokens: full prompt blocks once, the rest
+    // per choice (in recompute mode one choice, since they can take turns).
+    [[nodiscard]] int64_t kv_need(const EngineRequest& request) const;
 
     const EngineConfig config_;
     const models::ModelConfig* model_config_;
@@ -224,6 +238,7 @@ private:
     RequestId next_sequence_ = kFirstChoiceSequence;
     std::unique_ptr<ModelRunner> runner_;
     std::thread::id owner_;
+    int64_t released_ = 0;  // KV charges of requests that ended since the last publish_stats()
 
     // Shared with other threads.
     mutable std::mutex mutex_;
@@ -231,6 +246,9 @@ private:
     std::condition_variable idle_cv_;  // wakes shutdown()
     Inbox inbox_;
     EngineStats stats_;
+    int64_t reserved_ = 0;  // KV charges of every accepted request
+    uint64_t rejected_queue_ = 0;
+    uint64_t rejected_kv_ = 0;
     bool has_work_ = false;  // the scheduler holds requests (published by the engine thread)
     bool stop_ = false;
     std::atomic<bool> draining_{false};

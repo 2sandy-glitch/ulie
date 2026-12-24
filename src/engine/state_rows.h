@@ -40,6 +40,7 @@ struct RowState {
     uint64_t seed = 0;               // of this choice: the request's (or a fresh one) + choice
     std::vector<int32_t> eos_ids;    // finish with "stop" on these; empty with ignore_eos
     RequestTimes times;
+    int64_t kv_charge = 0;  // given back when the row is released; 0 with n > 1 (Group holds it)
     bool in_use = false;
 };
 

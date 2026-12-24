@@ -74,6 +74,9 @@ Status validate(const EngineConfig& config) {
     if (config.max_waiting < 1) {
         return Status::invalid_argument("engine: max_waiting must be at least 1");
     }
+    if (config.admission_kv_percent < 0 || config.admission_kv_percent > 100'000) {
+        return Status::invalid_argument("engine: admission_kv_percent must be 0 to 100000");
+    }
     if (config.loop_depth != 1) {
         return Status::unsupported("engine: loop depth " + std::to_string(config.loop_depth) +
                                    " is not built; v0.1.0 runs depth 1 (depth 2 is T55)");
@@ -135,6 +138,14 @@ Engine::~Engine() {
     shutdown(std::chrono::milliseconds(0));
 }
 
+int64_t Engine::kv_need(const EngineRequest& request) const {
+    const auto prompt = static_cast<int64_t>(request.prompt.size());
+    const int64_t bs = config_.block_size;
+    const int64_t whole = (prompt + request.params.max_tokens + bs - 1) / bs;
+    const bool shared_pool = config_.scheduler.admission == scheduler::AdmissionMode::kNoEvict;
+    return whole + (shared_pool ? (request.n - 1) * (whole - (prompt / bs)) : 0);
+}
+
 Status Engine::submit(EngineRequest request) {
     const int64_t vocab = model_config_->vocab_size;
     if (request.prompt.empty()) {
@@ -168,6 +179,17 @@ Status Engine::submit(EngineRequest request) {
                                         ") exceeds max_num_batched_tokens (" +
                                         std::to_string(budget) + ") with chunked prefill off");
     }
+    const int64_t need = kv_need(request);
+    if (need > config_.num_blocks) {
+        return Status::invalid_argument(
+            "engine: prompt plus max_tokens needs " + std::to_string(need) + " KV blocks of " +
+            std::to_string(config_.block_size) + " tokens; the whole pool has " +
+            std::to_string(config_.num_blocks));
+    }
+    const int64_t kv_budget = config_.num_blocks * config_.admission_kv_percent / 100;
+    if (config_.admission_kv_percent > 0) {
+        request.kv_charge = std::min<int64_t>(need, std::max(1, config_.num_blocks / 4));
+    }
     {
         const std::lock_guard<std::mutex> lock(mutex_);
         if (stop_ || draining_.load()) {
@@ -179,8 +201,15 @@ Status Engine::submit(EngineRequest request) {
         const std::size_t free_slots = seqs > stats_.running ? seqs - stats_.running : 0;
         const auto wanted = static_cast<std::size_t>(request.n);
         if (inbox_.sequences + stats_.waiting + wanted > config_.max_waiting + free_slots) {
-            return Status::resource_exhausted("engine: the wait queue is full");
+            ++rejected_queue_;
+            return Status::resource_exhausted("the wait queue is full");
         }
+        // An idle engine takes any request that fits the pool, whatever the percentage.
+        if (reserved_ > 0 && reserved_ + request.kv_charge > kv_budget) {
+            ++rejected_kv_;
+            return Status::resource_exhausted("the KV cache budget is full");
+        }
+        reserved_ += request.kv_charge;
         request.queued_at = Clock::now();
         inbox_.sequences += wanted;
         inbox_.submits.push_back(std::move(request));
@@ -254,6 +283,9 @@ EngineStats Engine::stats() const {
     const std::lock_guard<std::mutex> lock(mutex_);
     EngineStats s = stats_;
     s.waiting += inbox_.sequences;
+    s.kv_blocks_reserved = reserved_;
+    s.rejected_queue = rejected_queue_;
+    s.rejected_kv = rejected_kv_;
     return s;
 }
 
@@ -299,6 +331,7 @@ void Engine::admit(EngineRequest& request) {
     state.owner = request.id;
     state.params = request.params;
     state.times.queued = request.queued_at;
+    state.kv_charge = request.n > 1 ? 0 : request.kv_charge;
     if (!request.params.ignore_eos) {
         state.eos_ids = model_eos_;
     }
@@ -332,10 +365,12 @@ void Engine::admit(EngineRequest& request) {
     if (admitted.ok()) {
         if (request.n > 1) {
             groups_[request.id] = {.sequences = std::move(sequences),
-                                   .open = static_cast<std::size_t>(request.n)};
+                                   .open = static_cast<std::size_t>(request.n),
+                                   .kv_charge = request.kv_charge};
         }
         return;
     }
+    released_ += request.kv_charge;
     for (const RequestId id : held) {
         (void)rows_.release(id);
     }
@@ -350,7 +385,9 @@ Status Engine::release_row(RequestId sequence) {
     const int32_t row = rows_.find(sequence);
     if (row >= 0) {
         const auto group = groups_.find(rows_.at(row).owner);
+        released_ += rows_.at(row).kv_charge;
         if (group != groups_.end() && --group->second.open == 0) {
+            released_ += group->second.kv_charge;
             groups_.erase(group);
         }
     }
@@ -539,6 +576,7 @@ void Engine::publish_stats() {
     {
         const std::lock_guard<std::mutex> lock(mutex_);
         stats_ = s;
+        reserved_ -= std::exchange(released_, 0);
         has_work_ = scheduler_->has_work();
         idle = idle_locked();
     }
@@ -561,6 +599,7 @@ Status Engine::check_invariants() const {
     std::vector<RequestId> ids(scheduler_->running().begin(), scheduler_->running().end());
     ids.insert(ids.end(), scheduler_->waiting().begin(), scheduler_->waiting().end());
     std::size_t grouped = 0;
+    int64_t charges = 0;
     for (const RequestId id : ids) {
         std::vector<RequestId> sequences = scheduler_->find(id)->choices;
         sequences.push_back(id);
@@ -571,10 +610,23 @@ Status Engine::check_invariants() const {
                                         " holds no row");
             }
             grouped += groups_.contains(rows_.at(row).owner) ? 1U : 0U;
+            charges += rows_.at(row).kv_charge;
         }
     }
     for (const auto& [id, group] : groups_) {
         grouped -= group.open;
+        charges += group.kv_charge;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        for (const EngineRequest& r : inbox_.submits) {
+            charges += r.kv_charge;
+        }
+        if (charges != reserved_ - released_) {
+            return Status::internal("engine: " + std::to_string(reserved_ - released_) +
+                                    " KV blocks reserved for requests that need " +
+                                    std::to_string(charges));
+        }
     }
     if (grouped != 0) {
         return Status::internal("engine: the open choices of the groups differ from the live ones");
