@@ -17,6 +17,7 @@ namespace ulie::sampler {
 inline constexpr float kMaxTemperature = 2.0F;      // the OpenAI range is [0, 2]
 inline constexpr float kGreedyTemperature = 1e-5F;  // below this, sampling is greedy arg-max
 inline constexpr float kMaxLogitBias = 100.0F;      // the OpenAI range is [-100, 100]
+inline constexpr int32_t kMaxLogprobs = 20;         // the OpenAI top_logprobs cap
 inline constexpr std::size_t kMaxStopStrings = 16;
 inline constexpr std::size_t kMaxStopStringBytes = 256;
 
@@ -37,6 +38,9 @@ struct SamplingParams {
     bool ignore_eos = false;              // keep generating past the model's EOS ids
     // Added to the logits before temperature (OpenAI logit_bias): {token id, bias}.
     std::vector<std::pair<int32_t, float>> logit_bias;
+    // Log-probabilities (sampler/token_logprobs.h). Empty: none. N: the sampled token's, and those
+    // of the N best tokens (0 to kMaxLogprobs).
+    std::optional<int32_t> logprobs;
 };
 
 // Checks every field against the limits above and `vocab_size` (token ids must be below it).

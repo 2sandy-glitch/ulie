@@ -99,7 +99,9 @@ inline void check_logprobs(const LogprobGolden& g,
             const auto it = lp.find(ids[j]);
             if (it == lp.end()) {
                 // Only an id tied with the last place, within the limit, may be missing.
-                EXPECT_LE(std::fabs(static_cast<double>(values[j]) - values[g.k - 1]), limit)
+                EXPECT_LE(std::fabs(static_cast<double>(values[j]) -
+                                    static_cast<double>(values[g.k - 1])),
+                          limit)
                     << "step " << s << ": golden top id " << ids[j] << " is missing";
                 continue;
             }
