@@ -16,9 +16,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -32,6 +34,8 @@
 #include "ops/device.h"
 #include "ops/ops_registry.h"
 #include "tiny_model_util.h"
+#include "ulie/dtype.h"
+#include "ulie/log.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
 
@@ -292,6 +296,185 @@ INSTANTIATE_TEST_SUITE_P(Families, GpuTwin,
                          ::testing::Combine(::testing::Values(kQwen3, kQwen2, kLlama, kLlamaPlain),
                                             ::testing::Bool()),
                          family_name);
+
+// ---- Decode graphs (ST1) ------------------------------------------------------------------------
+
+using ulie::DType;
+using ulie::models::gpu::DecodeGraphs;
+
+// One checkpoint on the GPU several times, with different graph settings and one set of steps.
+class GpuDecodeGraphs : public ::testing::TestWithParam<std::tuple<const char*, DType>> {
+protected:
+    void SetUp() override {
+        auto probe = ulie::gpu::device_probe().probe();
+        if (!probe.ok() || probe->devices.empty()) {
+            GTEST_SKIP() << "no GPU";
+        }
+        device_ = std::move(probe->devices.front());
+        const char* text = std::get<0>(GetParam());
+        write_text(dir_ / "config.json", text);
+        auto config = ulie::models::parse_model_config(text);
+        ASSERT_TRUE(config.ok()) << config.status().to_string();
+        ulie::models::cpu::testing::write_model(*config, dir_ / "model.safetensors",
+                                                !config->tie_word_embeddings);
+        auto cpu = LlamaCpuModel::load(dir_.path(), nullptr);
+        ASSERT_TRUE(cpu.ok()) << cpu.status().to_string();
+        cpu_ = std::make_unique<LlamaCpuModel>(std::move(cpu).value());
+        vocab_ = static_cast<std::size_t>(cpu_->config().vocab_size);
+    }
+
+    std::unique_ptr<GpuLlamaModel> make(DecodeGraphs graphs, bool generic = false,
+                                        std::size_t split_chunk = 8) {
+        // Ranges of 8 keys, so the contexts below (up to 32 keys) cross several split counts.
+        ulie::models::gpu::GpuKernelOptions kernels{.weight_dtype = std::get<1>(GetParam()),
+                                                    .split_kv_chunk = split_chunk,
+                                                    .decode_graphs = graphs};
+        if (generic) {
+            kernels.forced_impls = kGenericGemm;
+        }
+        auto gpu = GpuLlamaModel::create(*cpu_, *device_, kLimits, &log_, kernels);
+        EXPECT_TRUE(gpu.ok()) << gpu.status().to_string();
+        return gpu.ok() ? std::move(gpu).value() : nullptr;
+    }
+
+    static constexpr std::size_t kPrefills = 4;  // the first steps of run()
+
+    // Four sequences of 8 shuffled blocks: a prefill step each, then decode steps whose batch
+    // size and members change. Returns the logits of every step.
+    std::vector<std::vector<float>> run(GpuLlamaModel& model) {
+        std::vector<std::vector<int32_t>> tables(4);
+        for (int32_t b = 0; b < 32; ++b) {
+            tables[static_cast<std::size_t>(b % 4)].push_back((b * 13 + 5) % 32);
+        }
+        std::vector<int32_t> length{12, 5, 9, 3};
+        std::vector<std::vector<float>> out;
+        const auto step = [&](const std::vector<std::size_t>& members, bool prefill) {
+            Step s;
+            s.indptr = {0};
+            for (std::size_t row = 0; row < members.size(); ++row) {
+                const std::size_t m = members[row];
+                s.indices.insert(s.indices.end(), tables[m].begin(), tables[m].end());
+                s.indptr.push_back(static_cast<int32_t>(s.indices.size()));
+                const int32_t first = prefill ? 0 : length[m];
+                const int32_t last = prefill ? length[m] : ++length[m];
+                for (int32_t p = first; p < last; ++p) {
+                    s.ids.push_back((p * 11 + static_cast<int32_t>(m) * 17 + 2) % 64);
+                    s.positions.push_back(p);
+                    s.token_seq.push_back(static_cast<int32_t>(row));
+                }
+                s.logit_tokens.push_back(static_cast<int32_t>(s.ids.size() - 1));
+            }
+            std::vector<float> logits(s.logit_tokens.size() * vocab_);
+            const ulie::Status status = model.forward_paged(s.batch(), logits);
+            EXPECT_TRUE(status.ok()) << status.to_string();
+            out.push_back(std::move(logits));
+        };
+        for (std::size_t m = 0; m < kPrefills; ++m) {
+            step({m}, true);
+        }
+        const std::vector<std::vector<std::size_t>> batches{
+            {0, 1, 2, 3}, {3, 1, 0, 2}, {2}, {0, 3}, {1}, {3, 0, 2}, {0, 1, 2, 3}, {1, 2}};
+        for (int round = 0; round < 3; ++round) {
+            for (const auto& b : batches) {
+                step(b, false);
+            }
+        }
+        return out;
+    }
+
+    static void expect_same_bits(const std::vector<std::vector<float>>& a,
+                                 const std::vector<std::vector<float>>& b) {
+        ASSERT_EQ(a.size(), b.size());
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            ASSERT_EQ(a[i].size(), b[i].size());
+            EXPECT_EQ(std::memcmp(a[i].data(), b[i].data(), a[i].size() * sizeof(float)), 0)
+                << "step " << i;
+        }
+    }
+
+    [[nodiscard]] int lines_with(std::string_view text) const {
+        return static_cast<int>(std::count_if(
+            lines_.begin(), lines_.end(),
+            [text](const std::string& line) { return line.find(text) != std::string::npos; }));
+    }
+
+    std::vector<std::string> lines_;
+    ulie::Logger log_{
+        ulie::LogOptions{.level = ulie::LogLevel::kInfo,
+                         .format = ulie::LogFormat::kJson,
+                         .sink = [this](std::string_view line) { lines_.emplace_back(line); }}};
+    std::unique_ptr<ulie::ops::Device> device_;
+    TempDir dir_;
+    std::unique_ptr<LlamaCpuModel> cpu_;
+    std::size_t vocab_ = 0;
+};
+
+// The ST1 done-check on tiny models: every step's logits are the eager ones bit for bit, with
+// batch sizes, sequence order and split-KV range counts that change between steps.
+TEST_P(GpuDecodeGraphs, ReplayEqualsEagerBitForBit) {
+    for (const bool generic : {false, true}) {
+        SCOPED_TRACE(generic ? "generic gemm" : "best gemm");
+        auto eager = make(DecodeGraphs::kOff, generic);
+        auto graphs = make(DecodeGraphs::kOn, generic);
+        ASSERT_TRUE(eager && graphs);
+        const auto want = run(*eager);
+        const auto got = run(*graphs);
+        expect_same_bits(got, want);
+        EXPECT_EQ(eager->graph_stats().captured, 0U);
+        EXPECT_EQ(eager->graph_stats().launches, 0U);
+        EXPECT_TRUE(graphs->graph_stats().enabled);
+        EXPECT_GT(graphs->graph_stats().captured, 0U);
+        // Shapes that come back get their graph; then only known graphs are launched.
+        for (int pass = 0; pass < 3; ++pass) {
+            expect_same_bits(run(*graphs), want);
+        }
+        const auto before = graphs->graph_stats();
+        const auto last = run(*graphs);
+        expect_same_bits(last, want);
+        EXPECT_EQ(graphs->graph_stats().captured, before.captured);
+        EXPECT_EQ(graphs->graph_stats().launches, before.launches + last.size() - kPrefills);
+    }
+    EXPECT_EQ(lines_with("decode graphs failed"), 0);
+}
+
+// More step shapes than graphs are kept (ranges of 2 keys, so contexts of 4 to 28 keys have up to
+// 14 range counts): old graphs are dropped and captured again, and the bits stay the eager ones.
+TEST_P(GpuDecodeGraphs, DroppingOldGraphsKeepsTheOutput) {
+    auto eager = make(DecodeGraphs::kOff, false, 2);
+    auto graphs = make(DecodeGraphs::kOn, false, 2);
+    ASSERT_TRUE(eager && graphs);
+    const auto want = run(*eager);
+    for (int pass = 0; pass < 6; ++pass) {
+        expect_same_bits(run(*graphs), want);
+    }
+    EXPECT_GT(graphs->graph_stats().captured, 16U);
+    EXPECT_TRUE(graphs->graph_stats().enabled);
+}
+
+// A capture that breaks (the captured step waits for its own stream, which capture forbids)
+// gives one warning, and every step still runs, eagerly.
+TEST_P(GpuDecodeGraphs, FailedCaptureFallsBackToEagerWithOneWarning) {
+    auto eager = make(DecodeGraphs::kOff);
+    auto broken = make(DecodeGraphs::kBrokenCapture);
+    ASSERT_TRUE(eager && broken);
+    EXPECT_TRUE(broken->graph_stats().enabled);
+    expect_same_bits(run(*broken), run(*eager));
+    EXPECT_FALSE(broken->graph_stats().enabled);
+    EXPECT_EQ(broken->graph_stats().launches, 0U);
+    EXPECT_EQ(lines_with("decode graphs failed; decode steps run eagerly"), 1);
+}
+
+std::string graphs_name(
+    const ::testing::TestParamInfo<std::tuple<const char*, DType>>& param_info) {
+    const char* config = std::get<0>(param_info.param);
+    const std::string name = config == kQwen3 ? "qwen3" : config == kQwen2 ? "qwen2" : "llama";
+    return name + "_" + std::string(ulie::dtype_name(std::get<1>(param_info.param)));
+}
+
+INSTANTIATE_TEST_SUITE_P(Families, GpuDecodeGraphs,
+                         ::testing::Combine(::testing::Values(kQwen3, kQwen2, kLlama),
+                                            ::testing::Values(DType::kF32, DType::kBF16)),
+                         graphs_name);
 
 TEST(GpuLlamaModel, ZeroLimitIsRefused) {
     auto probe = ulie::gpu::device_probe().probe();
