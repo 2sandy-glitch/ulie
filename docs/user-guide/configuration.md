@@ -63,6 +63,7 @@ Rules:
 | `max-stop-strings` | `ULIE_MAX_STOP_STRINGS` | int, 0-1024 | `8` | Most `stop` strings per request (T17) |
 | `max-stop-len` | `ULIE_MAX_STOP_LEN` | int, 1-65536 | `256` | Longest `stop` string, bytes (T17) |
 | `max-messages` | `ULIE_MAX_MESSAGES` | int, 1-1048576 | `1024` | Most chat messages per request (T17) |
+| `logprobs` | `ULIE_LOGPROBS` | enum: `on`, `off` | `on` | Answer requests that ask for log-probabilities (ST4). `off` refuses them with 400. Requests that do not ask are the same either way |
 | `drain-timeout-s` | `ULIE_DRAIN_TIMEOUT_S` | int, 0-3600 | `30` | Seconds `ulie serve` lets running requests finish after SIGINT/SIGTERM (T17) |
 
 Defaults for `max-num-seqs` and `max-num-batched-tokens` are starting points; the December test

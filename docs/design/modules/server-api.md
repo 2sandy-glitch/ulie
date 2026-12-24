@@ -71,7 +71,7 @@ void write_sse_chunk(SseWriter&, const ChatChunk&);
 
 ## Not in v0.1.0
 
-Logprobs and `n` > 1 (v0.2), tools, structured outputs, reasoning split, Anthropic Messages,
+`n` > 1 (v0.2), tools, structured outputs, reasoning split, Anthropic Messages,
 Responses API, TLS (put a reverse proxy in front).
 
 ## As built (T17, 2026-12-02)
@@ -114,6 +114,17 @@ HTTP on an ephemeral port with the fake engine: auth route table, 404/405/413, q
 keep-alive, mid-stream error, disconnect cancel, drain); smoke tests for `ulie serve` usage errors;
 `sdk.openai_fake` and `sdk.openai_tiny_qwen3` (ctest label `sdk`) run the pinned `openai` SDK
 (`tools/sdk-test/`) against `ulie serve`.
+
+## As built (ST4): log-probabilities
+
+| Part | What it does |
+|---|---|
+| `openai/request_parser.cpp` | chat `logprobs` + `top_logprobs`, completions `logprobs: N`; both become `SamplingParams::logprobs`. 0-20; 400 when the `logprobs` setting is off |
+| `text/logprob_track.h/.cpp` | Keeps an entry until text that starts at or before its token's first character is released, so entries follow the text through split characters and stop-string hold-back. The end token and a stop string's tokens are never released |
+| `TextCodec::token_bytes` | The real bytes of one id (`Tokenizer::token_bytes`), also for part of a character |
+| `openai/openai_json.cpp` | `logprobs_json`: the chat and the completions shape |
+
+User-facing rules: [api.md](../../user-guide/api.md#41-log-probabilities-st4).
 
 ## Decisions
 

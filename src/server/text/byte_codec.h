@@ -21,6 +21,8 @@ public:
         const std::vector<ChatTurn>& messages, const ChatEncodeOptions& options) const override;
     [[nodiscard]] std::unique_ptr<TokenDecoder> make_decoder() const override;
 
+    [[nodiscard]] Result<std::string> token_bytes(TokenId id) const override;
+
     [[nodiscard]] std::int32_t vocab_size() const noexcept override { return 256; }
 };
 

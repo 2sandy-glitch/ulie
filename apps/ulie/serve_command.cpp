@@ -244,6 +244,7 @@ server::RequestLimits make_limits(const Config& config, const Backend& backend) 
     limits.max_stop_len = config.max_stop_len;
     limits.max_messages = config.max_messages;
     limits.vocab_size = backend.codec->vocab_size();
+    limits.logprobs = config.logprobs;
     return limits;
 }
 

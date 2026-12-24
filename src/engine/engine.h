@@ -33,6 +33,7 @@
 #include "kv_cache/kv_manager.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/sampling_params.h"
+#include "sampler/token_logprobs.h"
 #include "scheduler/scheduler.h"
 #include "scheduler/scheduler_config.h"
 #include "ulie/log.h"
@@ -79,6 +80,8 @@ std::string_view finish_reason_name(FinishReason reason) noexcept;
 struct EngineOutput {
     RequestId id = 0;
     std::vector<int32_t> tokens;  // new ids this step, in order (empty on abort or error)
+    // One per token when params.logprobs is set, else empty.
+    std::vector<sampler::TokenLogprobs> logprobs;
     FinishReason finish = FinishReason::kNone;
     Status error;                   // set when finish == kError
     int64_t completion_tokens = 0;  // ids generated so far, these included
@@ -176,7 +179,7 @@ private:
     void cancel_now(RequestId id);
     void fail(RequestId id, const Status& error);
     void fail_all(const Status& error);
-    Status finish_step(const scheduler::StepPlan& plan, const scheduler::StepResult& result,
+    Status finish_step(const scheduler::StepPlan& plan, scheduler::StepResult& result,
                        std::vector<scheduler::Request>& finished);
     void publish_stats();
     [[nodiscard]] bool idle_locked() const;

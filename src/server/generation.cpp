@@ -2,10 +2,13 @@
 // generation.cpp: /v1/chat/completions and /v1/completions: parse, render and tokenize, check
 // limits, submit to the engine, then answer as one JSON object or as an SSE stream.
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,11 +19,13 @@
 #include <nlohmann/json.hpp>
 
 #include "api_server.h"
+#include "sampler/token_logprobs.h"
 #include "server/http/api_error.h"
 #include "server/http/http_server.h"
 #include "server/openai/openai_json.h"
 #include "server/openai/request_types.h"
 #include "server/runners/engine_channel.h"
+#include "server/text/logprob_track.h"
 #include "server/text/stop_matcher.h"
 #include "server/text/text_codec.h"
 #include "ulie/log.h"
@@ -125,6 +130,9 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
     gen->prompt_tokens = static_cast<std::int64_t>(prompt.size());
     gen->decoder = codec_.make_decoder();
     gen->stops = StopMatcher(params.stop);
+    if (params.sampling.logprobs.has_value()) {
+        gen->logprobs.emplace();
+    }
     gen->include_usage = params.include_usage;
     gen->received = request.received;
     gen->meta = {.endpoint = endpoint,
@@ -180,10 +188,12 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
 HttpResponse ApiServer::respond_plain(const std::shared_ptr<Generation>& gen,
                                       const HttpRequest& request) {
     std::string text;
+    std::vector<LogprobEntry> logprobs;
     const Outcome outcome = drive(
         *gen,
-        [&text](std::string_view piece) {
+        [&](std::string_view piece, std::vector<LogprobEntry> entries) {
             text += piece;
+            std::ranges::move(entries, std::back_inserter(logprobs));
             return true;
         },
         [&request] { return !request.is_connection_closed(); });
@@ -199,7 +209,8 @@ HttpResponse ApiServer::respond_plain(const std::shared_ptr<Generation>& gen,
     HttpResponse res;
     res.body = dump_json(completion_response(
         gen->meta, text, outcome.finish_reason,
-        {.prompt_tokens = gen->prompt_tokens, .completion_tokens = gen->completion_tokens}));
+        {.prompt_tokens = gen->prompt_tokens, .completion_tokens = gen->completion_tokens},
+        gen->logprobs.has_value() ? logprobs_json(gen->meta.endpoint, logprobs) : json(nullptr)));
     return res;
 }
 
@@ -218,8 +229,12 @@ void ApiServer::stream_body(Generation& gen, StreamSink& sink) {
     }
     const Outcome outcome = drive(
         gen,
-        [&](std::string_view piece) {
-            return send(sse_data(stream_chunk(gen.meta, piece, "", false, gen.include_usage)));
+        [&](std::string_view piece, const std::vector<LogprobEntry>& entries) {
+            const json logprobs = gen.logprobs.has_value()
+                                      ? logprobs_json(gen.meta.endpoint, entries)
+                                      : json(nullptr);
+            return send(
+                sse_data(stream_chunk(gen.meta, piece, "", false, gen.include_usage, logprobs)));
         },
         [&] {
             if (!sink.is_writable()) {
@@ -253,8 +268,24 @@ void ApiServer::stream_body(Generation& gen, StreamSink& sink) {
     static_cast<void>(send(sse_done()));
 }
 
-ApiServer::Outcome ApiServer::drive(Generation& gen,
-                                    const std::function<bool(std::string_view)>& on_text,
+LogprobEntry ApiServer::logprob_entry(TokenId token, const sampler::TokenLogprobs& values) const {
+    const auto named = [this](TokenId id, double logprob) {
+        LogprobToken t{.id = id, .bytes = std::nullopt, .logprob = logprob};
+        if (Result<std::string> bytes = codec_.token_bytes(id); bytes.ok()) {
+            t.bytes = std::move(bytes).value();
+        }
+        return t;
+    };
+    LogprobEntry entry;
+    entry.token = named(token, values.logprob);
+    entry.top.reserve(values.top.size());
+    for (const sampler::TokenLogprob& t : values.top) {
+        entry.top.push_back(named(t.id, t.logprob));
+    }
+    return entry;
+}
+
+ApiServer::Outcome ApiServer::drive(Generation& gen, const TextFn& on_text,
                                     const std::function<bool()>& on_idle) {
     const auto gone = [&] {
         engine_.cancel(gen.id);
@@ -266,6 +297,9 @@ ApiServer::Outcome ApiServer::drive(Generation& gen,
     };
     const auto decode_error = [&] {
         return failed(ApiError::internal("detokenization failed; request id " + gen.meta.id));
+    };
+    const auto entries_for = [&gen](std::string_view text) {
+        return gen.logprobs.has_value() ? gen.logprobs->release(text) : std::vector<LogprobEntry>{};
     };
     // The liveness check runs at least once per poll interval, also while tokens keep coming,
     // so a client that left is noticed even when no write would fail (plain requests).
@@ -293,14 +327,18 @@ ApiServer::Outcome ApiServer::drive(Generation& gen,
             }
             gen.last_token_seen = now;
         }
-        for (const TokenId token : event->tokens) {
+        for (std::size_t i = 0; i < event->tokens.size(); ++i) {
+            const TokenId token = event->tokens[i];
             ++gen.completion_tokens;
             Result<std::string> piece = gen.decoder->push(token);
             if (!piece.ok()) {
                 return decode_error();
             }
+            if (gen.logprobs.has_value() && i < event->logprobs.size()) {
+                gen.logprobs->add(logprob_entry(token, event->logprobs[i]), *piece);
+            }
             const StopMatcher::Output out = gen.stops.push(*piece);
-            if (!out.text.empty() && !on_text(out.text)) {
+            if (!out.text.empty() && !on_text(out.text, entries_for(out.text))) {
                 return gone();
             }
             if (out.stopped) {
@@ -318,12 +356,22 @@ ApiServer::Outcome ApiServer::drive(Generation& gen,
                 if (!tail.ok()) {
                     return decode_error();
                 }
+                if (gen.logprobs.has_value()) {
+                    gen.logprobs->add_text(*tail);
+                }
                 const StopMatcher::Output out = gen.stops.push(*tail);
                 std::string text = out.text;
                 if (!out.stopped) {
                     text += gen.stops.flush();
                 }
-                if (!text.empty() && !on_text(text)) {
+                std::vector<LogprobEntry> entries = entries_for(text);
+                // Cut by max_tokens: every token is part of the answer, also one without text.
+                // Ended by a stop: what is left is the end-of-sequence id or the stop string.
+                if (gen.logprobs.has_value() && !out.stopped &&
+                    event->finish == FinishReason::kLength) {
+                    std::ranges::move(gen.logprobs->release_all(), std::back_inserter(entries));
+                }
+                if ((!text.empty() || !entries.empty()) && !on_text(text, std::move(entries))) {
                     return gone();
                 }
                 const std::string_view reason =

@@ -61,7 +61,8 @@ public:
 
     [[nodiscard]] std::size_t logit_rows() const noexcept { return logit_tokens_.size(); }
 
-    // Samples every logit row ([logit_rows, vocab]) for its item. Sampler errors pass on.
+    // Samples every logit row ([logit_rows, vocab]) for its item, with log-probabilities for the
+    // requests that asked. Sampler errors pass on.
     Result<scheduler::StepResult> sample(const scheduler::StepPlan& plan,
                                          const scheduler::Scheduler& scheduler,
                                          const RowTable& rows, std::span<const float> logits,

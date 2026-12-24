@@ -14,6 +14,7 @@
 #include <string>
 #include <utility>
 
+#include "sampler/token_logprobs.h"
 #include "server/runners/engine_channel.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
@@ -164,7 +165,7 @@ void SerialEngine::loop() {
 void SerialEngine::run_one(Pending& pending) {
     std::int64_t generated = 0;
     pending.times.scheduled = Clock::now();
-    const SequenceRunner::EmitFn emit = [&](TokenId token) {
+    const SequenceRunner::EmitFn emit = [&](TokenId token, const sampler::TokenLogprobs* logprobs) {
         if (cancel_running_.load()) {
             return false;
         }
@@ -174,6 +175,9 @@ void SerialEngine::run_one(Pending& pending) {
         }
         EngineEvent event;
         event.tokens.push_back(token);
+        if (logprobs != nullptr) {
+            event.logprobs.push_back(*logprobs);
+        }
         event.completion_tokens = generated;
         event.times = pending.times;
         pending.stream->push(std::move(event));

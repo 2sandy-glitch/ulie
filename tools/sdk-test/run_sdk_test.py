@@ -148,6 +148,34 @@ def run_checks(client: OpenAI, bad_key_client: OpenAI, max_tokens: int) -> None:
         assert r.usage.prompt_tokens == 3, r.usage
         return f"{r.choices[0].text!r}"
 
+    @check("chat logprobs, stream equals plain")
+    def _() -> str:
+        args = dict(model=model_id, messages=messages, max_tokens=max_tokens, temperature=0,
+                    logprobs=True, top_logprobs=3)
+        choice = client.chat.completions.create(**args).choices[0]
+        plain = choice.logprobs.content
+        assert plain and all(len(t.top_logprobs) == 3 and t.logprob <= 0 for t in plain), plain
+        # Greedy: the sampled token is the best one.
+        assert all(t.top_logprobs[0].logprob == t.logprob for t in plain), plain
+        text = b"".join(bytes(t.bytes) for t in plain).decode("utf-8", "replace")
+        assert text.startswith(choice.message.content.rstrip("\ufffd")), (text, choice.message.content)
+        streamed = []
+        for c in client.chat.completions.create(**args, stream=True):
+            if c.choices and c.choices[0].logprobs:
+                streamed += c.choices[0].logprobs.content
+        assert [(t.token, t.logprob) for t in streamed] == [(t.token, t.logprob) for t in plain]
+        return f"{len(plain)} tokens, first {plain[0].token!r} {plain[0].logprob:.4f}"
+
+    @check("completions logprobs")
+    def _() -> str:
+        lp = client.completions.create(
+            model=model_id, prompt="The capital of France is", max_tokens=max_tokens, logprobs=2
+        ).choices[0].logprobs
+        n = len(lp.tokens)
+        assert n >= 1 and n == len(lp.token_logprobs) == len(lp.top_logprobs) == len(lp.text_offset)
+        assert lp.text_offset[0] == 0 and all(x <= 0 for x in lp.token_logprobs), lp
+        return f"{n} tokens"
+
     def expect(exc: type[Exception], status: int, fn: Callable[[], object]) -> str:
         try:
             fn()

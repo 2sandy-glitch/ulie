@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "sampler/token_logprobs.h"
 #include "scheduler/request.h"
 #include "scheduler/step_plan.h"
 #include "ulie/status.h"
@@ -20,6 +21,9 @@ class Scheduler;
 // One sampled token per request whose chunk reached the end of its known tokens this step.
 struct StepResult {
     std::vector<std::pair<RequestId, TokenId>> sampled;
+    // Log-probabilities (ST4): empty when no request of the step asked for them, else one entry
+    // per entry of `sampled`, in the same order (left empty for requests that did not ask).
+    std::vector<sampler::TokenLogprobs> logprobs{};
 };
 
 // ADR-0017 seam: the scheduler emits a StepPlan, an Executor runs it. The engine's model runner

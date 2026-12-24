@@ -4,6 +4,7 @@ ulie_add_module(tokenizer
   SOURCES
     shim_bridge.cpp
     tokenizer.cpp
+    token_bytes.cpp
     streaming_decoder.cpp
     chat_template.cpp
   DEPENDS ulie::core)

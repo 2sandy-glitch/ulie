@@ -562,6 +562,125 @@ TEST(HttpApi, StreamStopStringIsHeldBackAndNotSent) {
     EXPECT_EQ(json::parse(sse.data[sse.data.size() - 2])["choices"][0]["finish_reason"], "stop");
 }
 
+// ---- Log-probabilities (ST4) -------------------------------------------------------------------
+// The fake engine gives token b the value -0.25 and its top list b, b + 1, ... at -0.25, -1.25, ...
+
+TEST(HttpApi, ChatLogprobsPlain) {
+    TestServer s({.fake = {.reply = "Hi", .token_delay = 0ms, .eos_after = -1, .fail_after = -1}});
+    json req = chat_body(2);
+    EXPECT_TRUE(body_json(s.post("/v1/chat/completions", req))["choices"][0]["logprobs"].is_null());
+    req["logprobs"] = true;
+    req["top_logprobs"] = 2;
+    const auto res = s.post("/v1/chat/completions", req);
+    ASSERT_EQ(res->status, 200) << res->body;
+    const json body = body_json(res);
+    EXPECT_EQ(body["choices"][0]["message"]["content"], "Hi");
+    const json& content = body["choices"][0]["logprobs"]["content"];
+    ASSERT_EQ(content.size(), 2U);
+    EXPECT_EQ(content[0], json::parse(R"({"token": "H", "logprob": -0.25, "bytes": [72],
+        "top_logprobs": [{"token": "H", "logprob": -0.25, "bytes": [72]},
+                         {"token": "I", "logprob": -1.25, "bytes": [73]}]})"));
+    EXPECT_EQ(content[1]["token"], "i");
+    req.erase("top_logprobs");
+    const json none = body_json(s.post("/v1/chat/completions", req));
+    EXPECT_EQ(none["choices"][0]["logprobs"]["content"][0]["top_logprobs"], json::array());
+}
+
+TEST(HttpApi, CompletionLogprobsPlain) {
+    TestServer s({.fake = {.reply = "Hi", .token_delay = 0ms, .eos_after = -1, .fail_after = -1}});
+    const auto res =
+        s.post("/v1/completions", json{{"prompt", "x"}, {"max_tokens", 2}, {"logprobs", 2}});
+    ASSERT_EQ(res->status, 200) << res->body;
+    EXPECT_EQ(body_json(res)["choices"][0]["logprobs"],
+              json::parse(R"({"tokens": ["H", "i"], "token_logprobs": [-0.25, -0.25],
+        "top_logprobs": [{"H": -0.25, "I": -1.25}, {"i": -0.25, "j": -1.25}],
+        "text_offset": [0, 1]})"));
+    // 0: the chosen token only.
+    const auto zero =
+        s.post("/v1/completions", json{{"prompt", "x"}, {"max_tokens", 1}, {"logprobs", 0}});
+    EXPECT_EQ(body_json(zero)["choices"][0]["logprobs"]["top_logprobs"],
+              json::parse(R"([{"H": -0.25}])"));
+}
+
+// The logprobs of every chunk of a stream, joined; each chunk's entries belong to its text.
+json joined_content(const SseBody& sse, std::string& text) {
+    json all = json::array();
+    for (const std::string& data : sse.data) {
+        if (data == "[DONE]") {
+            continue;
+        }
+        const json choice = json::parse(data)["choices"][0];
+        const std::string piece = choice["delta"].value("content", "");
+        text += piece;
+        if (choice["logprobs"].is_null()) {
+            EXPECT_EQ(piece, "");  // role and finish chunks only
+            continue;
+        }
+        for (const json& entry : choice["logprobs"]["content"]) {
+            all.push_back(entry);
+        }
+    }
+    return all;
+}
+
+TEST(HttpApi, ChatLogprobsStreamEqualsPlain) {
+    // Tamil "ta" (3 bytes, 3 tokens) between ASCII letters: characters built from several tokens.
+    TestServer s(
+        {.fake = {
+             .reply = "a\xE0\xAE\xA4z", .token_delay = 0ms, .eos_after = -1, .fail_after = -1}});
+    json req = chat_body(5);
+    req["logprobs"] = true;
+    req["top_logprobs"] = 3;
+    const json plain = body_json(s.post("/v1/chat/completions", req));
+    const json& want = plain["choices"][0]["logprobs"]["content"];
+    ASSERT_EQ(want.size(), 5U);
+    EXPECT_EQ(want[1]["bytes"], json::array({0xE0}));  // the real byte, not U+FFFD's three
+    req["stream"] = true;
+    std::string text;
+    const json got = joined_content(parse_sse(s.post("/v1/chat/completions", req)->body), text);
+    EXPECT_EQ(text, "a\xE0\xAE\xA4z");
+    EXPECT_EQ(got, want);
+}
+
+TEST(HttpApi, CompletionLogprobsOfSplitCharacters) {
+    TestServer s(
+        {.fake = {
+             .reply = "a\xE0\xAE\xA4z", .token_delay = 0ms, .eos_after = -1, .fail_after = -1}});
+    json req = {{"prompt", "x"}, {"max_tokens", 5}, {"logprobs", 0}};
+    const json lp = body_json(s.post("/v1/completions", req))["choices"][0]["logprobs"];
+    // Offsets count characters; bytes that are not a character on their own are spelled out.
+    EXPECT_EQ(lp["text_offset"], json::parse("[0, 1, 1, 1, 2]"));
+    EXPECT_EQ(lp["tokens"][0], "a");
+    EXPECT_EQ(lp["tokens"][1], "bytes:\\xe0");
+    EXPECT_EQ(lp["tokens"][4], "z");
+}
+
+TEST(HttpApi, LogprobsStopAtTheStopString) {
+    // Entries cover exactly the returned text: nothing for the stop string, plain and streamed.
+    TestServer s(
+        {.fake = {
+             .reply = "one two three", .token_delay = 0ms, .eos_after = -1, .fail_after = -1}});
+    json req = {{"prompt", "x"}, {"max_tokens", 13}, {"logprobs", 1}, {"stop", {"two"}}};
+    const json plain = body_json(s.post("/v1/completions", req))["choices"][0];
+    EXPECT_EQ(plain["text"], "one ");
+    EXPECT_EQ(plain["logprobs"]["tokens"], json::parse(R"(["o", "n", "e", " "])"));
+    req["stream"] = true;
+    json tokens = json::array();
+    json offsets = json::array();
+    for (const std::string& data : parse_sse(s.post("/v1/completions", req)->body).data) {
+        if (data == "[DONE]") {
+            continue;
+        }
+        const json lp = json::parse(data)["choices"][0]["logprobs"];
+        if (!lp.is_null()) {
+            tokens.insert(tokens.end(), lp["tokens"].begin(), lp["tokens"].end());
+            offsets.insert(offsets.end(), lp["text_offset"].begin(), lp["text_offset"].end());
+        }
+    }
+    EXPECT_EQ(tokens, plain["logprobs"]["tokens"]);
+    EXPECT_EQ(offsets, plain["logprobs"]["text_offset"]);
+}
+
 TEST(HttpApi, KeepAliveCommentsWhileWaiting) {
     TestServer s({.fake = {},
                   .max_waiting = 8,

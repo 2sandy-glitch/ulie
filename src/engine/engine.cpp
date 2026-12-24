@@ -408,12 +408,13 @@ Result<bool> Engine::step() {
     return ran || !in.submits.empty() || !in.cancels.empty() || in.cancel_all;
 }
 
-Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, const scheduler::StepResult& result,
+Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, scheduler::StepResult& result,
                            std::vector<scheduler::Request>& finished) {
-    for (const auto& [id, token] : result.sampled) {
+    for (std::size_t i = 0; i < result.sampled.size(); ++i) {
+        const auto [id, token] = result.sampled[i];
         const scheduler::Request* live = scheduler_->find(id);
         const auto fin = std::ranges::find_if(
-            finished, [id](const scheduler::Request& r) { return r.id == id; });
+            finished, [want = id](const scheduler::Request& r) { return r.id == want; });
         if (live == nullptr && fin == finished.end()) {
             return Status::internal("engine: sampled request " + std::to_string(id) +
                                     " is neither running nor finished");
@@ -429,6 +430,7 @@ Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, const scheduler:
         }
         const uint64_t seed = state.seed;
         const RequestTimes times = state.times;
+        const bool logprobs = state.params.logprobs.has_value();
         const auto done =
             static_cast<int64_t>(live != nullptr ? live->output.size() : fin->output.size());
         const bool stop = std::ranges::find(state.eos_ids, token) != state.eos_ids.end();
@@ -444,7 +446,11 @@ Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, const scheduler:
         if (finish != FinishReason::kNone) {
             ULIE_RETURN_IF_ERROR(rows_.release(id));
         }
-        sink_(output(id, {token}, finish, {}, done, seed, times));
+        EngineOutput out = output(id, {token}, finish, {}, done, seed, times);
+        if (logprobs) {
+            out.logprobs.push_back(std::move(result.logprobs[i]));
+        }
+        sink_(std::move(out));
     }
     return {};
 }
