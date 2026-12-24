@@ -149,11 +149,17 @@ struct SplitKvWork {
     size_t max_splits = 0;     // most splits per token
     size_t chunk = 0;          // keys per split before the cap: a context of at most chunk keys
                                // is not split
+    // Device memory holding split_kv_len() for this step; null: passed to the kernel by value. A
+    // captured graph needs it, because the length grows with the context while the graph is kept.
+    const uint32_t* split_len = nullptr;
 };
 
 // The number of splits paged_attention_split uses for a step whose longest visible context is
 // `max_visible` keys: 1 when it fits one chunk, else ceil(max_visible / chunk) up to max_splits.
 size_t split_kv_count(const SplitKvWork& work, size_t max_visible);
+
+// Keys per range: ceil(max_visible / split_kv_count()).
+size_t split_kv_len(const SplitKvWork& work, size_t max_visible);
 
 // paged_attention with each token's keys cut into split_kv_count() ranges of
 // ceil(max_visible / splits) keys: one block per (token, head, range), each writing an
