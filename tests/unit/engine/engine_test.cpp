@@ -494,6 +494,90 @@ TEST_F(TinyEngine, BadChoiceCountsAreRefused) {
     EXPECT_EQ(e->submit(r).code(), ErrorCode::kInvalidArgument);
 }
 
+TEST_F(TinyEngine, KvBudgetRefusesAtTheDoorAndIsGivenBack) {
+    // T40: 64 blocks of 4 tokens and a budget of 100%: requests of 32 tokens (8 blocks) are
+    // accepted until 64 blocks are spoken for, running or not.
+    EngineConfig c = small_config();
+    c.admission_kv_percent = 100;
+    auto e = make(c);
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.prompt.assign(20, 7);
+    r.params.max_tokens = 12;
+    for (int i = 0; i < 8; ++i) {
+        r.id = 100 + static_cast<uint64_t>(i);
+        ASSERT_TRUE(e->submit(r).ok()) << i;
+    }
+    EXPECT_EQ(e->stats().kv_blocks_reserved, 64);
+    r.id = 200;
+    const ulie::Status full = e->submit(r);
+    EXPECT_EQ(full.code(), ErrorCode::kResourceExhausted);
+    EXPECT_NE(full.message().find("KV"), std::string_view::npos) << full.message();
+    EXPECT_EQ(e->stats().rejected_kv, 1U);
+    EXPECT_EQ(e->stats().rejected_queue, 0U);
+
+    e->cancel(100);  // one leaves the queue: its share is free after the next step
+    ASSERT_TRUE(*e->step());
+    EXPECT_EQ(e->stats().kv_blocks_reserved, 56);
+    EXPECT_TRUE(e->submit(r).ok());
+    run_to_idle(*e);
+    EXPECT_EQ(e->stats().kv_blocks_reserved, 0);
+    const auto got = out_.snapshot();
+    for (uint64_t id = 101; id < 108; ++id) {
+        EXPECT_EQ(got.at(id).finish, FinishReason::kLength) << id;  // accepted means served
+    }
+}
+
+TEST_F(TinyEngine, KvBudgetCountsOneRequestAsAQuarterOfThePoolAtMost) {
+    EngineConfig c = small_config();
+    c.num_blocks = 16;
+    c.admission_kv_percent = 100;
+    auto e = make(c);
+    ASSERT_NE(e, nullptr);
+    EngineRequest r = requests(1, 3)[0];
+    r.prompt.assign(8, 7);
+    r.params.max_tokens = 52;  // 15 of the 16 blocks
+    for (uint64_t i = 0; i < 4; ++i) {
+        r.id = 100 + i;
+        EXPECT_TRUE(e->submit(r).ok()) << i;  // each counts as 4 blocks
+    }
+    r.id = 200;
+    EXPECT_EQ(e->submit(r).code(), ErrorCode::kResourceExhausted);
+
+    // A request no empty pool could hold is the caller's error, not a busy server.
+    r.n = 4;
+    r.prompt.assign(40, 7);
+    r.params.max_tokens = 24;  // 10 shared + 4 * 6 = 34 blocks
+    const ulie::Status never = e->submit(r);
+    EXPECT_EQ(never.code(), ErrorCode::kInvalidArgument) << never.to_string();
+    run_to_idle(*e);
+    EXPECT_EQ(e->stats().kv_blocks_reserved, 0);
+}
+
+TEST_F(TinyEngine, AdmissionOnAndOffGiveTheSameTokens) {
+    // The v0.2 gate's on/off check: admission decides who may enter, never what is generated.
+    const auto base = requests(8, 51);
+    for (const int64_t percent : {int64_t{0}, int64_t{400}}) {
+        EngineConfig c = small_config();
+        c.admission_kv_percent = percent;
+        auto e = make(c);
+        ASSERT_NE(e, nullptr);
+        for (EngineRequest r : base) {
+            r.id += static_cast<uint64_t>(percent) * 10;
+            ASSERT_TRUE(e->submit(r).ok());
+        }
+        EXPECT_EQ(e->stats().kv_blocks_reserved > 0, percent > 0);
+        run_to_idle(*e);
+    }
+    const auto got = out_.snapshot();
+    for (const EngineRequest& r : base) {
+        EXPECT_EQ(got.at(r.id).tokens, got.at(r.id + 4000).tokens) << r.id;
+    }
+    EngineConfig bad = small_config();
+    bad.admission_kv_percent = -1;
+    EXPECT_EQ(ulie::engine::validate(bad).code(), ErrorCode::kInvalidArgument);
+}
+
 TEST_F(TinyEngine, ChunkingOffRefusesRequestsLongerThanTheBudget) {
     EngineConfig off = small_config();  // budget 8
     off.scheduler.enable_chunked_prefill = false;
@@ -633,8 +717,10 @@ TEST_F(TinyEngine, BurstFillsFreeSlotsThenTheQueue) {
 TEST_F(TinyEngine, CancelAtRandomStepsGivesEverythingBack) {
     for (uint32_t seed = 1; seed <= 5; ++seed) {
         Outputs fresh;
-        auto created = Engine::create(
-            small_config(), *model_, [&fresh](EngineOutput o) { fresh.add(o); }, nullptr);
+        EngineConfig config = small_config();
+        config.admission_kv_percent = 1000;  // T40: never full here; the charges must balance
+        auto created =
+            Engine::create(config, *model_, [&fresh](EngineOutput o) { fresh.add(o); }, nullptr);
         ASSERT_TRUE(created.ok());
         Engine& e = **created;
         auto reqs = requests(12, 10 + seed);
@@ -674,6 +760,7 @@ TEST_F(TinyEngine, CancelAtRandomStepsGivesEverythingBack) {
             }
         }
         EXPECT_EQ(e.stats().kv_blocks_used, 0) << "seed " << seed;
+        EXPECT_EQ(e.stats().kv_blocks_reserved, 0) << "seed " << seed;
         EXPECT_EQ(e.stats().running + e.stats().waiting, 0U);
     }
 }
