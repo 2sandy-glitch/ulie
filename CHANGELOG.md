@@ -14,6 +14,28 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   (`src/loader/gguf/rust/`), called through the Rust shim. Selected with `-DULIE_GGUF_RUST=ON`
   (default OFF while both parsers exist); every GGUF reader test runs against both parsers, and the
   `gguf_diff_fuzz` target checks that they agree.
+- Sliding-window attention on the CPU, task T37: Qwen2 and Qwen3 models with `use_sliding_window`
+  now load, and KV blocks that no layer can see any more are freed when every layer has the same
+  window. On a GPU these models are refused with a clear error; use `--device cpu`.
+- Mistral through the Llama-layout builder, task ST6: `MistralForCausalLM` (Mistral 7B v0.1,
+  v0.2, v0.3) loads on the CPU; `sliding_window` follows transformers (absent: 4096, null: no
+  window, a number: every layer) and feeds the T37 sliding-window attention; keys that would make
+  ULIE differ from transformers (`attention_bias: true`, `use_sliding_window` or
+  `max_window_layers` that contradict the window) are refused. Golden entries `tiny-mistral` and
+  `tiny-mistral-swa` (window 3).
+- Split-KV decode attention, task ST7 (#65, D48): new setting `split-kv-chunk` (default 256,
+  `0` turns it off; `ULIE_SPLIT_KV_CHUNK`, `--split-kv-chunk`) for `ulie serve`. Long decode
+  contexts are split into ranges that run in parallel and are merged exactly; on the RTX A4000,
+  one-user decode of Qwen3-0.6B at ~3,410 prompt tokens is 2.2x faster.
+
+### Changed
+
+- 16-bit weights on the GPU, task ST8 (#59): new setting `gpu-weight-dtype` (`auto`, `f32`, `bf16`,
+  `f16`; default `auto`, `ULIE_GPU_WEIGHT_DTYPE`, `--gpu-weight-dtype`) for `ulie serve` and
+  `ulie bench`. `auto` stores the projection, embedding and LM-head weights in BF16 when the GPU
+  has BF16 maths, else FP16, else FP32; sums stay FP32. Half the GPU memory for the weights; on the
+  RTX A4000, Qwen2.5-3B decode 19.5 -> 28.7 tokens/s and prefill 2.8x faster. `ulie bench` records
+  the weight type in `dtype`. This changes the GPU default from FP32; `f32` keeps the old path.
 
 ## [0.1.0] - 2026-12-13
 

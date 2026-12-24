@@ -10,7 +10,7 @@ How ULIE gets built and when. Phase 0 (research, decisions, PRD, spikes) is clos
 |---|---|---|
 | [scope.md](scope.md) | What is in v0.1.0 to v0.6.0: Must items, gates, hardware, cut order | When a cut is made |
 | [timeline.md](timeline.md) | What happens on each date, the four tracks, checkpoints, version gates and tags, risks, slip rule | Fixed; cuts noted in status |
-| [tasks.md](tasks.md) | Tasks T01-T73 and ST1-ST6 with done-checks, tracks and dependencies | When a task is split or added |
+| [tasks.md](tasks.md) | Tasks T01-T73 and ST1-ST9 with done-checks, tracks and dependencies | When a task is split or added |
 | [status.md](status.md) | Where each module, task, checkpoint and version stands; cut log; daily log | End of every development day |
 | [roadmap.md](roadmap.md) | Release order; v0.7+, v1.0 and v1.x after December | When a release ships |
 

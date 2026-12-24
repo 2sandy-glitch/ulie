@@ -50,10 +50,12 @@ private:
 // positions[0] == cache.length()). hidden is the residual stream [n, hidden], updated in place.
 // Writes this step's keys and values to the cache; the caller advances it after the last layer.
 // inv_freq has head_dim / 2 RoPE frequencies.
+// `window`: this layer's sliding window (T37, attention_window); 0: full causal attention.
 Status decoder_layer_forward(const ulie::cpu::CpuKernels& kernels, const LayerShape& shape,
                              const LayerWeights& weights, const float* inv_freq,
                              const int32_t* positions, std::size_t n, std::size_t layer,
-                             ContiguousKvCache& cache, float* hidden, LayerWorkspace& ws);
+                             ContiguousKvCache& cache, float* hidden, LayerWorkspace& ws,
+                             std::size_t window = 0);
 
 // One paged step's per-token inputs, shared by every layer: the flattened batch's positions,
 // sequence rows and CSR page table (attention: n_tokens, positions, token_seq, n_seqs, indptr,
@@ -70,6 +72,6 @@ struct PagedLayerStep {
 Status decoder_layer_forward_paged(const ulie::cpu::CpuKernels& kernels, const LayerShape& shape,
                                    const LayerWeights& weights, const float* inv_freq,
                                    const PagedLayerStep& step, const ulie::cpu::PagedKvLayer& kv,
-                                   float* hidden, LayerWorkspace& ws);
+                                   float* hidden, LayerWorkspace& ws, std::size_t window = 0);
 
 }  // namespace ulie::models::cpu
