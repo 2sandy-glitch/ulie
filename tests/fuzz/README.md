@@ -13,7 +13,7 @@ Fuzz targets for everything that parses untrusted input.
 
 Strategy: [testing.md](../../docs/developer-guide/testing.md) · Layout: [repository-layout.md](../../docs/developer-guide/repository-layout.md)
 
-## Targets (T32)
+## Targets (T32, T41)
 
 | Target | Input | Checks beyond "no crash, no leak, no UB" | Seeds | Dictionary |
 |---|---|---|---|---|
@@ -22,6 +22,8 @@ Strategy: [testing.md](../../docs/developer-guide/testing.md) · Layout: [reposi
 | `model_config_fuzz` | `config.json` / `generation_config.json` text | an accepted config has kv heads that divide the heads | `corpus/model_config/` | `model_config.dict` |
 | `request_json_fuzz` | a chat or completions request body | an accepted completion holds only token ids below the vocabulary | `corpus/request_json/` | `request_json.dict` |
 | `chat_template_fuzz` | first byte even: messages JSON with a fixed template; odd: a template source | output never passes the byte limit; loops stop at the step limit | `corpus/chat_template/` | `chat_template.dict` |
+| `gguf_fuzz` (T41) | a whole GGUF file | every tensor lies inside the file, after the header, on the alignment, in whole blocks of a known type | `corpus/gguf/` | `gguf.dict` |
+| `gguf_diff_fuzz` (#92) | a whole GGUF file | the C++ and the safe-Rust header parsers agree: same accept/reject, error code and header tables | `corpus/gguf/` | `gguf.dict` |
 
 Run all of them: `make fuzz` (Clang), or `scripts/run_fuzzers.sh BUILD_DIR SECONDS`. CI runs 60 s
 per target. Seeds should be inputs the parser *accepts*: a rejected seed (for example a request

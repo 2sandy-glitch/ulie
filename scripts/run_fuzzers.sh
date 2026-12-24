@@ -19,7 +19,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 build=${1:?usage: run_fuzzers.sh BUILD_DIR [SECONDS] [ARTIFACTS]}
 seconds=${2:-60}
 artifacts=${3:-$build/fuzz-artifacts}
-targets="safetensors kv_ops model_config request_json chat_template"
+targets="safetensors kv_ops model_config request_json chat_template gguf gguf_diff"
 
 mkdir -p "$artifacts"
 work=$(mktemp -d)
@@ -39,8 +39,10 @@ for t in $targets; do
   fi
   args=(-max_total_time="$seconds" -timeout=10 -rss_limit_mb=2048 -use_value_profile=1
         -print_final_stats=1 -artifact_prefix="$artifacts/$t-")
-  if [ -f "$root/tests/fuzz/$t.dict" ]; then
-    args+=(-dict="$root/tests/fuzz/$t.dict")
+  dict="$t"
+  [ "$t" = gguf_diff ] && dict=gguf  # the differential GGUF target reads the same format
+  if [ -f "$root/tests/fuzz/$dict.dict" ]; then
+    args+=(-dict="$root/tests/fuzz/$dict.dict")
   fi
   echo "== $t (${seconds}s)"
   if "$bin" "${args[@]}" "$corpus" > "$artifacts/$t.log" 2>&1; then

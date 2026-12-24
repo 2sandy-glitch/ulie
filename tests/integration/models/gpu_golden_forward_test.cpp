@@ -430,6 +430,7 @@ struct Fallback {
     const char* name;        // test name part
     const char* force_impl;  // the force-impl value (ULIE_FORCE_IMPL)
     bool decode_kernel;      // false: decode steps run the tiled prefill attention kernel
+    std::size_t split_kv_chunk = 256;  // ST7: keys per split-KV range; 0: split-KV off
 };
 
 constexpr Fallback kFallbacks[] = {
@@ -441,6 +442,10 @@ constexpr Fallback kFallbacks[] = {
     {.name = "all_generic", .force_impl = "gemm:generic", .decode_kernel = false},
     // A forced GEMM this build does not have: the best GEMM runs, with a warning.
     {.name = "unknown_gemm", .force_impl = "gemm:no_such_kernel", .decode_kernel = true},
+    // ST7: split-KV with 4-key ranges, so every golden decode step is split and merged.
+    {.name = "split_kv_tiny_chunk", .force_impl = "", .decode_kernel = true, .split_kv_chunk = 4},
+    // ST7: split-KV off: every decode step runs the one-block-per-head kernel.
+    {.name = "split_kv_off", .force_impl = "", .decode_kernel = true, .split_kv_chunk = 0},
 };
 
 using FallbackParam = std::tuple<std::string, Fallback>;
@@ -453,7 +458,9 @@ protected:
         ASSERT_TRUE(forced.ok()) << forced.status().to_string();
         forced_ = std::move(forced).value();
         load(std::get<0>(GetParam()),
-             GpuKernelOptions{.forced_impls = forced_, .decode_kernel = f.decode_kernel});
+             GpuKernelOptions{.forced_impls = forced_,
+                              .decode_kernel = f.decode_kernel,
+                              .split_kv_chunk = f.split_kv_chunk});
     }
 
     // The fallback chosen at load is the one asked for, and the log says so.
@@ -475,6 +482,11 @@ protected:
         ASSERT_EQ(attention.size(), 1U) << "one attention selection line";
         EXPECT_EQ(attention[0].value("decode", ""), f.decode_kernel ? "decode" : "tiled")
             << attention[0].dump();
+        const std::size_t want_chunk = f.decode_kernel ? f.split_kv_chunk : 0;
+        EXPECT_EQ(attention[0].value("split_kv_chunk", int64_t{-1}),
+                  static_cast<int64_t>(want_chunk))
+            << attention[0].dump();
+        EXPECT_EQ(model_->split_kv_chunk(), want_chunk);
     }
 
     std::vector<ulie::ops::ForcedImpl> forced_;
@@ -497,6 +509,101 @@ INSTANTIATE_TEST_SUITE_P(Kernels, GpuFallbackGolden,
                          [](const ::testing::TestParamInfo<FallbackParam>& param) {
                              return param_name(std::get<0>(param.param)) + "_" +
                                     std::get<1>(param.param).name;
+                         });
+
+// #59 (ST8): BF16 and FP16 weights. tolerances.json has no 16-bit rule yet (D27: Santhosh sets
+// it after these numbers), so this test asserts only that the run works and every logit is
+// finite, and prints what a rule would judge: per prompt, how many greedy steps equal the golden
+// ids before the first divergence, the golden top-1/top-2 gap at that step, and the top-k logit
+// error over the matching steps as a multiple of the GPU FP32 limit.
+using W16Param = std::tuple<std::string, ulie::DType>;
+
+class GpuW16Golden : public GoldenRun, public ::testing::WithParamInterface<W16Param> {
+protected:
+    void SetUp() override {
+        load(std::get<0>(GetParam()), GpuKernelOptions{.weight_dtype = std::get<1>(GetParam())});
+    }
+};
+
+TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
+    ASSERT_EQ(model_->weight_dtype(), std::get<1>(GetParam()));
+    const auto vocab = static_cast<std::size_t>(model_->config().vocab_size);
+    std::size_t steps_total = 0;
+    std::size_t steps_matched = 0;
+    int prompts_full = 0;
+    double worst_ratio = 0.0;
+    for (const Prompt& p : prompts_) {
+        SCOPED_TRACE(p.id);
+        const std::size_t total = p.input.size() + p.want.size();
+        std::vector<int32_t> blocks((total + kLimits.block_size - 1) / kLimits.block_size);
+        for (std::size_t b = 0; b < blocks.size(); ++b) {
+            blocks[b] = static_cast<int32_t>(b);
+        }
+        const std::vector<int32_t> indptr{0, static_cast<int32_t>(blocks.size())};
+        std::vector<int32_t> ids = p.input;
+        std::vector<float> logits(vocab);
+        std::size_t done = 0;
+        std::size_t matched = 0;
+        double err_max = 0.0;
+        double golden_max = 0.0;
+        for (std::size_t s = 0; s < p.want.size(); ++s) {
+            const std::vector<int32_t> step(ids.begin() + static_cast<long>(done), ids.end());
+            std::vector<int32_t> positions(step.size());
+            for (std::size_t i = 0; i < step.size(); ++i) {
+                positions[i] = static_cast<int32_t>(done + i);
+            }
+            const std::vector<int32_t> token_seq(step.size(), 0);
+            const std::vector<int32_t> logit_tokens{static_cast<int32_t>(step.size() - 1)};
+            const ulie::models::cpu::PagedBatch batch{.token_ids = step,
+                                                      .positions = positions,
+                                                      .token_seq = token_seq,
+                                                      .indptr = indptr,
+                                                      .indices = blocks,
+                                                      .logit_tokens = logit_tokens};
+            ASSERT_TRUE(model_->forward_paged(batch, logits).ok());
+            ASSERT_TRUE(std::all_of(logits.begin(), logits.end(),
+                                    [](float v) { return std::isfinite(v); }))
+                << "non-finite logit at step " << s;
+            done = ids.size();
+            for (std::size_t j = 0; j < p.k; ++j) {
+                const float want = p.topk_values[(s * p.k) + j];
+                const auto tok = static_cast<std::size_t>(p.topk_ids[(s * p.k) + j]);
+                golden_max = std::max(golden_max, static_cast<double>(std::fabs(want)));
+                err_max = std::max(err_max, static_cast<double>(std::fabs(logits[tok] - want)));
+            }
+            const auto top = static_cast<int32_t>(std::max_element(logits.begin(), logits.end()) -
+                                                  logits.begin());
+            if (top != p.want[s]) {
+                std::cout << "[gpu w16] " << name_ << " " << ulie::dtype_name(model_->weight_dtype())
+                          << " " << p.id << ": first divergence at step " << s << " of "
+                          << p.want.size() << ", golden top-1/top-2 gap " << p.gap[s] << "\n";
+                break;
+            }
+            ++matched;
+            ids.push_back(top);
+        }
+        steps_total += p.want.size();
+        steps_matched += matched;
+        prompts_full += matched == p.want.size() ? 1 : 0;
+        worst_ratio =
+            std::max(worst_ratio, err_max / (logits_atol_ + (logits_rtol_ * golden_max)));
+    }
+    std::cout << "[gpu w16] " << name_ << " " << ulie::dtype_name(model_->weight_dtype()) << ": "
+              << prompts_full << "/" << prompts_.size() << " prompts match every step, "
+              << steps_matched << "/" << steps_total
+              << " steps before divergence; top-k logit error over matching steps up to "
+              << worst_ratio << " x the GPU FP32 limit (no 16-bit rule yet, D27)\n";
+}
+
+INSTANTIATE_TEST_SUITE_P(Weights, GpuW16Golden,
+                         ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3",
+                                                              "tiny-qwen2.5", "tiny-llama3.2",
+                                                              "extra"),
+                                            ::testing::Values(ulie::DType::kBF16,
+                                                              ulie::DType::kF16)),
+                         [](const ::testing::TestParamInfo<W16Param>& param) {
+                             return param_name(std::get<0>(param.param)) + "_" +
+                                    std::string(ulie::dtype_name(std::get<1>(param.param)));
                          });
 
 }  // namespace

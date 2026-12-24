@@ -123,7 +123,7 @@ Result<GpuBenchModel> make_gpu_bench_model(const models::cpu::LlamaCpuModel& hos
                                            ops::Device& device, const engine::EngineConfig& config,
                                            std::size_t max_model_len,
                                            std::span<const ops::ForcedImpl> forced_impls,
-                                           Logger* log) {
+                                           std::string_view weight_dtype, Logger* log) {
     const auto bs = static_cast<std::size_t>(config.block_size);
     const models::gpu::GpuModelLimits limits{
         .max_tokens = static_cast<std::size_t>(config.scheduler.max_num_batched_tokens),
@@ -131,10 +131,13 @@ Result<GpuBenchModel> make_gpu_bench_model(const models::cpu::LlamaCpuModel& hos
         .max_blocks_per_seq = ((max_model_len + bs - 1) / bs) + 1,
         .num_blocks = static_cast<std::size_t>(config.num_blocks),
         .block_size = bs};
+    ULIE_ASSIGN_OR_RETURN(const DType wdtype,
+                          models::gpu::pick_weight_dtype(weight_dtype, device, log));
     ULIE_ASSIGN_OR_RETURN(std::unique_ptr<models::gpu::GpuLlamaModel> model,
                           models::gpu::GpuLlamaModel::create(
                               host, device, limits, log,
-                              models::gpu::GpuKernelOptions{.forced_impls = forced_impls}));
+                              models::gpu::GpuKernelOptions{.forced_impls = forced_impls,
+                                                            .weight_dtype = wdtype}));
     GpuBenchModel out{.model = std::move(model), .factory = {}};
     models::gpu::GpuLlamaModel* m = out.model.get();
     const int32_t num_blocks = config.num_blocks;

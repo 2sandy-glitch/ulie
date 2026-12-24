@@ -323,9 +323,17 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
             if (!forced.ok()) {
                 return fail(err, kExitUsage, std::string(forced.status().message()));
             }
+            const Result<DType> weight_dtype =
+                models::gpu::pick_weight_dtype(config.gpu_weight_dtype, *backend.device, &log);
+            if (!weight_dtype.ok()) {
+                return fail(err, kExitUsage, std::string(weight_dtype.status().message()));
+            }
             auto gpu_model = models::gpu::GpuLlamaModel::create(
                 *backend.model, *backend.device, limits, &log,
-                models::gpu::GpuKernelOptions{.forced_impls = *forced});
+                models::gpu::GpuKernelOptions{
+                    .forced_impls = *forced,
+                    .weight_dtype = *weight_dtype,
+                    .split_kv_chunk = static_cast<std::size_t>(config.split_kv_chunk)});
             if (!gpu_model.ok()) {
                 return fail(err, kExitModelLoad, gpu_model.status().to_string());
             }

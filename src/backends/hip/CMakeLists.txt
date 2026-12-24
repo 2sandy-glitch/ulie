@@ -4,6 +4,7 @@
 set(ulie_gpu_dir "${PROJECT_SOURCE_DIR}/src/backends/cuda")
 set(ulie_hip_sources "${ulie_gpu_dir}/gpu_stub.cu" "${ulie_gpu_dir}/gpu_device.cu"
   "${ulie_gpu_dir}/blas/blas_loader.cu" "${ulie_gpu_dir}/blas/gpu_gemm.cu"
+  "${ulie_gpu_dir}/blas/gpu_gemm_w16.cu" "${ulie_gpu_dir}/kernels/weights16.cu"
   "${ulie_gpu_dir}/kernels/basic_ops.cu"
   "${ulie_gpu_dir}/kernels/paged_attention.cu"
   "${ulie_gpu_dir}/kernels/sampler.cu")

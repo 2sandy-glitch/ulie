@@ -12,6 +12,7 @@ option(ULIE_GPU_RESOURCE_REMARKS
   "Print per-kernel register, spill and shared-memory use while compiling the GPU backend (T26)" OFF)
 option(ULIE_BUILD_FUZZERS "Build libFuzzer targets (Clang only; adds ASan + UBSan)" OFF)
 option(ULIE_USE_BLAS "Use a BLAS library (OpenBLAS, Accelerate) for CPU GEMM when one is found" ON)
+option(ULIE_GGUF_RUST "Parse GGUF headers with the safe-Rust parser (RFC-0004); OFF = the C++ parser" OFF)
 set(ULIE_SANITIZE "" CACHE STRING "Sanitizers: empty, \"address;undefined\" or \"thread\"")
 
 if(ULIE_BACKEND_CUDA AND ULIE_BACKEND_HIP)
