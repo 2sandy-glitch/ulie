@@ -79,6 +79,7 @@ const std::map<std::string, std::array<std::string, 3>>& sample_values() {
         {"max-messages", {"1", "64", "4096"}},
         {"drain-timeout-s", {"0", "5", "120"}},
         {"logprobs", {"off", "on", "off"}},
+        {"max-n", {"1", "4", "16"}},
     };
     return samples;
 }
@@ -387,6 +388,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
         "max-messages = 100\n"
         "drain-timeout-s = 10\n"
         "logprobs = \"off\"\n"
+        "max-n = 2\n"
         "kv-cache-mib = 512\n"
         "device = \"cuda:1\"\n"
         "gpu-weight-dtype = \"f16\"\n"
@@ -423,6 +425,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_FALSE(config.chunked_prefill);
     EXPECT_FALSE(config.prefix_caching);
     EXPECT_FALSE(config.logprobs);
+    EXPECT_EQ(config.max_n, 2);
     // Every key except the env-only secret can come from the file.
     for (const ulie::ConfigEntry& entry : config.entries) {
         const ulie::ConfigKeySpec* spec = ulie::find_config_key(entry.key);

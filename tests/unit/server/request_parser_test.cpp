@@ -31,6 +31,7 @@ RequestLimits limits() {
     l.max_stop_len = 8;
     l.max_messages = 3;
     l.vocab_size = 256;
+    l.max_n = 4;
     return l;
 }
 
@@ -173,9 +174,6 @@ TEST(ParseChat, FeaturesNotBuiltYetGet400WithTheReason) {
     const auto expect_unsupported = [](const std::optional<ApiError>& e, const std::string& param) {
         expect_400(e, param, "unsupported_parameter");
     };
-    const auto e = parse_chat(chat({{"n", 2}}));
-    expect_unsupported(e, "n");
-    EXPECT_NE(e->message.find("v0.2"), std::string::npos);
     expect_unsupported(parse_chat(chat({{"tools", json::array({{{"type", "function"}}})}})),
                        "tools");
     expect_unsupported(parse_chat(chat({{"tool_choice", "auto"}})), "tool_choice");
@@ -303,6 +301,22 @@ TEST(ParseCompletion, UnsupportedFields) {
     expect_400(parse_completion(completion({{"best_of", 2}})), "best_of", "unsupported_parameter");
     expect_400(parse_completion(completion({{"suffix", "x"}})), "suffix", "unsupported_parameter");
     EXPECT_FALSE(parse_completion(completion({{"echo", false}, {"best_of", 1}})).has_value());
+}
+
+TEST(ParseN, OneToTheServersLimit) {
+    ChatRequest c;
+    ASSERT_FALSE(parse_chat(chat({}), &c));
+    EXPECT_EQ(c.params.n, 1);
+    CompletionRequest t;
+    ASSERT_FALSE(parse_completion(completion({{"n", 4}}), &t));  // the limit here
+    EXPECT_EQ(t.params.n, 4);
+    expect_400(parse_completion(completion({{"n", 5}})), "n");
+    expect_400(parse_chat(chat({{"n", 0}})), "n");
+    // best_of: only "return all of them" is supported.
+    EXPECT_FALSE(parse_completion(completion({{"n", 3}, {"best_of", 3}})).has_value());
+    expect_400(parse_completion(completion({{"n", 2}, {"best_of", 3}})), "best_of",
+               "unsupported_parameter");
+    expect_400(parse_completion(completion({{"n", 3}, {"best_of", 2}})), "best_of");
 }
 
 TEST(ParseLogprobs, ChatUsesABoolAndACount) {
