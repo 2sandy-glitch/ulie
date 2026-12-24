@@ -18,7 +18,9 @@ namespace ulie::scheduler {
 
 class Scheduler;
 
-// One sampled token per request whose chunk reached the end of its known tokens this step.
+// One sampled token per request whose chunk reached the end of its known tokens this step. A
+// request with choices (n > 1) that ends its prompt also gets one for each id in Request::choices,
+// all from the same logits row.
 struct StepResult {
     std::vector<std::pair<RequestId, TokenId>> sampled;
     // Log-probabilities (ST4): empty when no request of the step asked for them, else one entry

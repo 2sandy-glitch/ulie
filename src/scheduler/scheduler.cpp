@@ -5,8 +5,10 @@
 #include "scheduler/scheduler.h"
 
 #include <algorithm>
+#include <numeric>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -47,11 +49,26 @@ Status Scheduler::add(Request request) {
         return Status::invalid_argument(req_str(request.id) +
                                         ": must have no computed tokens and output left to make");
     }
-    if (requests_.contains(request.id)) {
+    if (std::cmp_greater(request.width(), config_.max_num_seqs)) {
+        return Status::invalid_argument(
+            req_str(request.id) + ": " + std::to_string(request.width()) +
+            " choices exceed max_num_seqs (" + std::to_string(config_.max_num_seqs) + ")");
+    }
+    std::unordered_set<RequestId> ids(request.choices.begin(), request.choices.end());
+    ids.insert(request.id);
+    const auto taken = [this](RequestId id) {
+        return requests_.contains(id) || std::ranges::any_of(requests_, [id](const auto& r) {
+                   return std::ranges::find(r.second.choices, id) != r.second.choices.end();
+               });
+    };
+    if (ids.size() != request.width() || std::ranges::any_of(ids, taken)) {
         return Status::already_exists(req_str(request.id) + " is already queued or running");
     }
     // Reject at the door anything that could never fit (S3, memory F9).
-    if (blocks_for(request.max_tokens(), kv_->pool().block_size()) > kv_->pool().num_blocks()) {
+    const int64_t least = config_.admission == AdmissionMode::kNoEvict
+                              ? blocks_to_finish(request)
+                              : blocks_for(request.max_tokens(), kv_->pool().block_size());
+    if (least > kv_->pool().num_blocks()) {
         return Status::resource_exhausted(req_str(request.id) + ": " +
                                           std::to_string(request.max_tokens()) +
                                           " tokens can never fit in the KV pool");
@@ -103,21 +120,40 @@ int64_t Scheduler::tokens_for(const Request& r, int64_t budget) const {
     return n;
 }
 
-bool Scheduler::fits_no_evict(const Request& candidate) const {
-    // Blocks still to take for every running request and the candidate to reach max_tokens. A
-    // table's blocks are already held (the candidate's too, after a prefix-cache attach), so
-    // they are not counted again.
+int64_t Scheduler::blocks_to_finish(const Request& r) const {
+    // A table's blocks are already held (after a prefix-cache attach too), so they are not counted
+    // again. A shared last block costs one more: the copy before the next write (the last holder
+    // will not need it, so forked choices reserve one block too many for one step).
     const int64_t bs = kv_->pool().block_size();
-    const auto still_needed = [&](RequestId id, int64_t max_tokens) {
-        const kv::BlockTable* t = kv_->table(id);
-        const auto held = t != nullptr ? static_cast<int64_t>(t->blocks().size()) : 0;
-        return std::max<int64_t>(0, blocks_for(max_tokens, bs) - held);
-    };
-    int64_t reserve = still_needed(candidate.id, candidate.max_tokens());
+    const int64_t whole = blocks_for(r.max_tokens(), bs);
+    const kv::BlockTable* t = kv_->table(r.id);
+    const auto held = t != nullptr ? static_cast<int64_t>(t->blocks().size()) : 0;
+    const int64_t copy = t != nullptr && t->needs_copy_before_write(kv_->pool()) ? 1 : 0;
+    // Each choice still to be forked shares the prompt's full blocks and owns the rest.
+    const int64_t own = whole - (static_cast<int64_t>(r.prompt.size()) / bs);
+    return std::max<int64_t>(0, whole - held) + copy +
+           (static_cast<int64_t>(r.choices.size()) * own);
+}
+
+bool Scheduler::fits_no_evict(const Request& candidate) const {
+    // Blocks still to take for every running request and the candidate to reach max_tokens.
+    int64_t reserve = blocks_to_finish(candidate);
     for (const RequestId id : running_) {
-        reserve += still_needed(id, requests_.at(id).max_tokens());
+        reserve += blocks_to_finish(requests_.at(id));
     }
     return reserve <= kv_->pool().num_available();
+}
+
+std::size_t Scheduler::running_sequences() const {
+    return std::accumulate(
+        running_.begin(), running_.end(), std::size_t{0},
+        [this](std::size_t n, RequestId id) { return n + requests_.at(id).width(); });
+}
+
+std::size_t Scheduler::waiting_sequences() const {
+    return std::accumulate(
+        waiting_.begin(), waiting_.end(), std::size_t{0},
+        [this](std::size_t n, RequestId id) { return n + requests_.at(id).width(); });
 }
 
 Status Scheduler::preempt(RequestId victim) {
@@ -176,10 +212,14 @@ Result<StepPlan> Scheduler::schedule() {
 
     // 2. Waiting requests, only if nobody was preempted this step.
     if (plan.preempted.empty()) {
-        while (!waiting_.empty() && budget > 0 &&
-               running_.size() < static_cast<size_t>(config_.max_num_seqs)) {
+        size_t sequences = running_sequences();
+        while (!waiting_.empty() && budget > 0) {
             const RequestId id = waiting_.front();
             Request& r = requests_.at(id);
+            // Slots for every choice at once, so the fork can never exceed max_num_seqs.
+            if (sequences + r.width() > static_cast<size_t>(config_.max_num_seqs)) {
+                break;
+            }
             int64_t hit = 0;
             if (config_.enable_prefix_caching) {
                 // Whole cached blocks, but never every token: the last one is computed so the
@@ -207,6 +247,7 @@ Result<StepPlan> Scheduler::schedule() {
             waiting_.pop_front();
             running_.push_back(id);
             r.state = RequestState::kRunning;
+            sequences += r.width();
             budget -= n;
         }
     }
@@ -230,12 +271,14 @@ Result<std::vector<Request>> Scheduler::update(const StepPlan& plan, const StepR
         }
         const bool completes = it.num_computed + it.num_tokens == r->second.num_tokens();
         const bool has_sample = sampled.contains(it.id);
-        if (completes != has_sample) {
+        const auto choices = static_cast<size_t>(std::ranges::count_if(
+            r->second.choices, [&](RequestId c) { return sampled.contains(c); }));
+        if (completes != has_sample || choices != (completes ? r->second.choices.size() : 0)) {
             return Status::invalid_argument(
                 "update: " + req_str(it.id) +
                 (completes ? " reached its end but has no sample" : " got a sample mid-prompt"));
         }
-        used += has_sample ? 1 : 0;
+        used += (has_sample ? 1 : 0) + choices;
     }
     if (used != sampled.size()) {
         return Status::invalid_argument("update: a sample names a request not in the plan");
@@ -256,14 +299,23 @@ Result<std::vector<Request>> Scheduler::update(const StepPlan& plan, const StepR
             r.output.push_back(s->second);
         }
     }
-    std::vector<Request> done;
+    std::vector<RequestId> stepped;
     for (const ScheduledItem& it : plan.items) {
-        const auto r = requests_.find(it.id);
+        stepped.push_back(it.id);
+        if (sampled.contains(it.id) && !requests_.at(it.id).choices.empty()) {
+            const std::vector<RequestId>& choices = requests_.at(it.id).choices;
+            stepped.insert(stepped.end(), choices.begin(), choices.end());
+            ULIE_RETURN_IF_ERROR(fork_choices(it.id, sampled));
+        }
+    }
+    std::vector<Request> done;
+    for (const RequestId id : stepped) {
+        const auto r = requests_.find(id);
         if (r == requests_.end() || !r->second.done()) {
             continue;
         }
-        std::erase(running_, it.id);
-        ULIE_RETURN_IF_ERROR(kv_->free(it.id));
+        std::erase(running_, id);
+        ULIE_RETURN_IF_ERROR(kv_->free(id));
         r->second.state = RequestState::kFinished;
         done.push_back(std::move(r->second));
         requests_.erase(r);
@@ -272,9 +324,25 @@ Result<std::vector<Request>> Scheduler::update(const StepPlan& plan, const StepR
     return done;
 }
 
+Status Scheduler::fork_choices(RequestId id,
+                               const std::unordered_map<RequestId, TokenId>& sampled) {
+    const std::vector<RequestId> choices = std::exchange(requests_.at(id).choices, {});
+    auto at = std::ranges::find(running_, id) - running_.begin();
+    for (const RequestId child : choices) {
+        ULIE_RETURN_IF_ERROR(kv_->fork(id, child));
+        Request c = requests_.at(id);  // the prompt, its progress and the running state
+        c.id = child;
+        c.output = {sampled.at(child)};
+        c.preemptions = 0;
+        requests_.emplace(child, std::move(c));
+        running_.insert(running_.begin() + ++at, child);
+    }
+    return {};
+}
+
 Status Scheduler::check_invariants() const {
     ULIE_RETURN_IF_ERROR(kv_->check_invariants());
-    if (running_.size() > static_cast<size_t>(config_.max_num_seqs)) {
+    if (running_sequences() > static_cast<size_t>(config_.max_num_seqs)) {
         return Status::internal("more running requests than max_num_seqs");
     }
     if (running_.size() + waiting_.size() != requests_.size()) {
