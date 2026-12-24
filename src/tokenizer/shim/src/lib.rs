@@ -11,6 +11,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 mod chat;
 mod clock;
+mod gguf_ffi;
 mod pyjson;
 mod tok;
 
@@ -27,6 +28,8 @@ pub const ERR_LIMIT_STEPS: Status = 7;
 pub const ERR_LIMIT_OUTPUT: Status = 8;
 pub const ERR_LIMIT_TIME: Status = 9;
 pub const ERR_PANIC: Status = 10;
+pub const ERR_OUT_OF_RANGE: Status = 11;
+pub const ERR_UNSUPPORTED: Status = 12;
 
 /// An error on its way to the C caller: a status code and a message.
 pub struct ShimError {

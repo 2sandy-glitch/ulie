@@ -50,7 +50,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 26> kKeys{{
+constexpr std::array<ConfigKeySpec, 28> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -145,6 +145,21 @@ constexpr std::array<ConfigKeySpec, 26> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return c.force_impl; }},
+    {.name = "gpu-weight-dtype",
+     .env = "ULIE_GPU_WEIGHT_DTYPE",
+     .type = ConfigValueType::kString,
+     .default_value = "auto",
+     .help = "How a GPU stores the model's large weights: auto (bf16 where the GPU has bf16 maths, "
+             "else f16, else f32), f32, bf16 or f16. Activations and the KV cache stay f32",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         if (t != "auto" && t != "f32" && t != "bf16" && t != "f16") {
+             return Status::invalid_argument("must be auto, f32, bf16 or f16; got \"" +
+                                             std::string(t) + "\"");
+         }
+         c.gpu_weight_dtype = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.gpu_weight_dtype; }},
     {.name = "device",
      .env = "ULIE_DEVICE",
      .type = ConfigValueType::kString,
@@ -192,6 +207,19 @@ constexpr std::array<ConfigKeySpec, 26> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.max_num_batched_tokens); }},
+    {.name = "split-kv-chunk",
+     .env = "ULIE_SPLIT_KV_CHUNK",
+     .type = ConfigValueType::kInt,
+     .default_value = "256",
+     .help = "GPU decode attention: split contexts longer than this many keys into ranges that run "
+             "in parallel and merge exactly; 0 turns split-KV off",
+     .min_value = 0,
+     .max_value = 1 << 20,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.split_kv_chunk = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.split_kv_chunk); }},
     {.name = "kv-cache-mib",
      .env = "ULIE_KV_CACHE_MIB",
      .type = ConfigValueType::kInt,

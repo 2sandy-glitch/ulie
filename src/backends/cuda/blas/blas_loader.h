@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "ulie/status.h"
+
 namespace ulie::gpu {
 
 using BlasHandle = void*;
@@ -34,6 +36,18 @@ struct BlasApi {
                  const float* beta, float* c, int ldc) = nullptr;
     int op_n = 0;  // the vendor value of "no transpose"
     int op_t = 0;  // the vendor value of "transpose"
+    // Optional (null when the library has none): cublasGemmEx / hipblasGemmEx, the GEMM with
+    // per-matrix data types, for 16-bit weights (#59). The enum arguments are passed as int, with
+    // the vendor values below (read from cuBLAS 13 and hipBLAS 3 headers).
+    int (*gemm_ex)(BlasHandle handle, int trans_a, int trans_b, int m, int n, int k,
+                   const void* alpha, const void* a, int a_type, int lda, const void* b,
+                   int b_type, int ldb, const void* beta, void* c, int c_type, int ldc,
+                   int compute_type, int algo) = nullptr;
+    int type_f32 = 0;      // CUDA_R_32F / HIP_R_32F
+    int type_f16 = 2;      // CUDA_R_16F / HIP_R_16F
+    int type_bf16 = 14;    // CUDA_R_16BF / HIP_R_16BF
+    int compute_f32 = 0;   // CUBLAS_COMPUTE_32F / HIPBLAS_COMPUTE_32F
+    int algo_default = 0;  // CUBLAS_GEMM_DEFAULT / HIPBLAS_GEMM_DEFAULT
     void* library = nullptr;
 };
 
@@ -48,6 +62,10 @@ std::unique_ptr<BlasApi> load_blas(std::span<const std::string> candidates, std:
 
 // The process-wide table, loaded once on first call (thread-safe); nullptr when not found.
 const BlasApi* blas_api();
+
+// One BLAS handle per device ordinal, created on first use and kept for the process lifetime
+// (blas/gpu_gemm.cu). Shared by every GEMM path. kDeviceError when the library cannot create it.
+Result<BlasHandle> blas_handle_for(const BlasApi& api, int ordinal);
 
 // What blas_api() did: "loaded <path>" or why nothing was loaded.
 std::string_view blas_note();

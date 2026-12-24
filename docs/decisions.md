@@ -52,6 +52,11 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D37 | Scope: v0.1 to v0.6 by 2026-12-24 with parallel tracks | Accepted (owner direction); amends D26 | - |
 | D38 | Integration branch `dev/dec-2026` for task pull requests | Accepted (owner direction); amends D36 | - |
 | D39 | AI assistance disclosed with `Co-Authored-By:` after T19 | Accepted (owner direction); settles OPEN-1 | - |
+| D40 | v0.1.0 interface sign-off: minijinja templates (RFC-0001), TOML config and exit codes, T17 server interfaces | Accepted (owner, 2026-12-15) | - |
+| D41 | GGUF headers parsed in safe Rust behind the existing Rust static library (RFC-0004) | Accepted (owner, 2026-12-15) | - |
+| D46 | Gates pass on their done-checks, not on dates (CP5 missed) | Accepted (owner, 2026-12-22) | - |
+| D47 | Mistral-7B on the A4000: FP16 first, INT8 weights as the fallback | Accepted (owner, 2026-12-22) | - |
+| D48 | Split-KV decode attention joins v0.2 as ST7 | Accepted (owner, 2026-12-22) | - |
 | OPEN-2 | When to make the repo public | Open; default applies | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -178,7 +183,7 @@ followed, and that is said below. Any of these can be overturned at review; the 
   errors; `version:` key from day one; secrets only from env or files.
 - **Format:** **YAML**, following the owner's brief (the research found no evidence either way
   between TOML and YAML).
-- **Amendment 2026-12-01 (pending Santhosh's review):** v0.1.0 reads a **TOML** file through
+- **Amendment 2026-12-01 (accepted by Santhosh 2026-12-15, D40):** v0.1.0 reads a **TOML** file through
   CLI11 (no new dependency); YAML may follow. Keys and precedence unchanged. See ADR-0013.
 
 ## D19. Deployment: Docker first, Kubernetes example later (settles R11)
@@ -457,6 +462,69 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 - **Why:** 2026 norms in public projects expect AI help to be disclosed, with a human accountable
   for every change.
 - **Settles:** OPEN-1. **Amends:** D36 ("no AI attribution line").
+
+## D40. v0.1.0 interface sign-off (15 Dec 2026)
+- **Decision:** Santhosh accepts, as shipped in v0.1.0:
+  - RFC-0001: chat templates rendered by minijinja inside the Rust tokenizer shim (#5).
+  - TOML config file through CLI11 (amends D18 / ADR-0013; YAML may follow), the `cpu-simd` and
+    `force-impl` testing keys, exit code 4 for a model that fails to load, and exit code 3 when no
+    device is usable (#6).
+  - The T17 server interfaces: `EngineChannel`, the scheduler seam (`Executor`, `StepPlan`) and the
+    server config keys as built, including the name `max-queue` (#7).
+- **Why:** v0.1.0 ships with these; changing them later goes through D35 like any interface change.
+
+## D41. GGUF reader in safe Rust (15 Dec 2026)
+- **Decision:** the GGUF header parse (`parse_gguf`) moves to a safe-Rust crate
+  (`src/loader/gguf/rust/`, `#![forbid(unsafe_code)]`, std only), linked through the existing Rust
+  static library and its C ABI. mmap, `GgufFile`, dequant and kernels stay C++. `ULIE_GGUF_RUST`
+  selects the parser until the default flips; the C++ parser goes one release later
+  ([RFC-0004](rfcs/0004-gguf-reader-in-safe-rust.md), issue #92).
+- **Why:** a GGUF file is hostile input; in safe Rust an unchecked count or length is an error, not
+  memory corruption.
+- **Amends:** ADR-0006 (Rust now also for file parsers, still one static library) and ADR-0020
+  (hostile-file parsers move to safe Rust where a C++-free seam exists).
+
+## D46. Gates pass on their done-checks, not on dates (22 Dec 2026)
+`2026-12-22 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** CP5 (feature freeze, 2026-12-17) was missed: the v0.2-v0.6 gates had not passed.
+  Scope.md §5 gave two ways out: ship unfinished features as experimental, or move them to v0.7.
+- **Decision:** neither cut. The v0.2-v0.6 scope stays as written, and the fixed dates are dropped.
+  Each version's gate passes when its done-checks pass, and the versions are still tagged in order
+  (v0.2.0, then v0.3.0, ...). Work order: v0.2 first; v0.3 loader work may run beside it. The
+  experimental rule (scope.md §5) now applies per feature at its own gate, not on a calendar day.
+- **Why:** the dates were set before the first GPU numbers. The 2026-12-21 serving comparison showed
+  that the gaps that matter (16-bit weights, attention on long contexts, per-step overhead) need
+  real work and measurement; cutting scope to meet a passed date would ship less without saving time.
+- **Plan pages changed:** scope.md (§2 dates, §5 experimental rule), status.md (CP5 row, version
+  targets).
+- **Note:** D42-D45 are recorded on the open docs branch of PR #159; this entry follows them in number.
+
+## D47. Mistral-7B on the A4000: FP16 first, INT8 weights as the fallback (22 Dec 2026)
+`2026-12-22 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** the v0.2 gate needs Mistral-7B greedy output equal to HF on the A4000 16 GB (T39).
+  In FP32 the weights are about 29 GB. FP16 is about 14.5 GB on a card with 15.35 GB usable, which
+  leaves almost no room for the KV cache. INT4 (T49) is a v0.3 item.
+- **Decision:** T39 tries FP16 weights first (after #59), with the context limit that fits measured
+  and stated in the results JSON, on an otherwise idle GPU. If FP16 does not load and run cleanly,
+  T39 uses INT8 weight-only (#50, about 7.3 GB) instead, which brings #50 into v0.2. T39 no longer
+  waits for INT4.
+- **Why:** FP16 needs no new quantisation code; INT8 weight-only is a smaller step than the INT4
+  path and keeps v0.2 independent of v0.3.
+- **Plan pages changed:** scope.md (v0.2 gate), tasks.md (T39 done-check).
+
+## D48. Split-KV decode attention joins v0.2 as ST7 (22 Dec 2026)
+`2026-12-22 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** the 2026-12-21 serving comparison showed one-user decode on Qwen2.5-3B dropping from
+  20.0 to 9.7 tokens/s as the context grows from ~103 to ~3,421 tokens, while the other engine stays
+  near 24. At ~3,421 tokens a step reads only about 2% more bytes, so the decode attention kernel is
+  short of parallel work (one block per KV head, few heads), not of bandwidth. Fix it now or later?
+- **Decision:** add **ST7, split-KV decode attention** (#65) to v0.2: the context is cut into chunks,
+  each chunk computes a partial softmax result in its own block, and a merge step combines them
+  exactly. Order of work: #59 (16-bit weights), then ST7, then #130 and ST1, then the Mistral chain.
+- **Why:** the v0.2 gate runs Mistral-7B at long contexts; 16-bit weights make attention a larger
+  share of each step; T40 and ST2 are measured on step times, so the kernel should be fixed first.
+  The change is one kernel and a merge step, checked against the existing CPU twin.
+- **Plan pages changed:** scope.md (v0.2 Must list), tasks.md (ST7, T69 dependencies), status.md (ST7).
 
 ## OPEN-2. When to make the repo public (open; default applies)
 - **Default:** private.

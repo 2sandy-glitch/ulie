@@ -31,6 +31,9 @@ constexpr const char* kSetStream = "hipblasSetStream";
 constexpr const char* kSgemm = "hipblasSgemm";
 constexpr int kOpN = 111;  // HIPBLAS_OP_N
 constexpr int kOpT = 112;  // HIPBLAS_OP_T
+constexpr const char* kGemmEx = "hipblasGemmEx";  // hipBLAS 3: hipDataType, hipblasComputeType_t
+constexpr int kComputeF32 = 2;                    // HIPBLAS_COMPUTE_32F
+constexpr int kAlgoDefault = 160;                 // HIPBLAS_GEMM_DEFAULT
 #else
 constexpr const char* kName = "cublas";
 constexpr const char* kCreate = "cublasCreate_v2";
@@ -39,6 +42,9 @@ constexpr const char* kSetStream = "cublasSetStream_v2";
 constexpr const char* kSgemm = "cublasSgemm_v2";
 constexpr int kOpN = 0;  // CUBLAS_OP_N
 constexpr int kOpT = 1;  // CUBLAS_OP_T
+constexpr const char* kGemmEx = "cublasGemmEx";
+constexpr int kComputeF32 = 68;   // CUBLAS_COMPUTE_32F
+constexpr int kAlgoDefault = -1;  // CUBLAS_GEMM_DEFAULT
 #endif
 
 void* open_library(const std::string& file, std::string& error) {
@@ -158,6 +164,11 @@ std::unique_ptr<BlasApi> load_blas(std::span<const std::string> candidates, std:
             api->path = file;
             api->op_n = kOpN;
             api->op_t = kOpT;
+            // Optional: a library without GemmEx still serves FP32; 16-bit weights then use
+            // the generic kernel.
+            api->gemm_ex = reinterpret_cast<decltype(api->gemm_ex)>(find_symbol(library, kGemmEx));
+            api->compute_f32 = kComputeF32;
+            api->algo_default = kAlgoDefault;
             note = "loaded " + file;
             return api;
         }

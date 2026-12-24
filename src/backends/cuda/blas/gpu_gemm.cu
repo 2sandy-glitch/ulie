@@ -51,23 +51,6 @@ Status check_args(const ops::Device& device, const ops::GemmArgs& g, int& ordina
     return {};
 }
 
-// One BLAS handle per device ordinal, created on first use and kept for the process lifetime.
-Result<BlasHandle> handle_for(const BlasApi& api, int ordinal) {
-    static std::mutex mutex;
-    static auto* handles = new std::unordered_map<int, BlasHandle>();  // NOLINT(*-owning-memory)
-    const std::scoped_lock lock(mutex);
-    if (const auto it = handles->find(ordinal); it != handles->end()) {
-        return it->second;
-    }
-    BlasHandle h = nullptr;
-    if (const int st = api.create(&h); st != 0) {
-        return Status::device_error(api.name + " create failed (status " + std::to_string(st) +
-                                    ")");
-    }
-    handles->emplace(ordinal, h);
-    return h;
-}
-
 // One block of kTile x kTile threads computes one kTile x kTile block of C, staging tiles of
 // op(A) and op(B) in shared memory. Indices are size_t, so large matrices do not overflow.
 __global__ void gemm_generic_kernel(bool trans_a, bool trans_b, int m, int n, int k, float alpha,
@@ -110,6 +93,23 @@ __global__ void gemm_generic_kernel(bool trans_a, bool trans_b, int m, int n, in
 
 }  // namespace
 
+// One BLAS handle per device ordinal, created on first use and kept for the process lifetime.
+Result<BlasHandle> blas_handle_for(const BlasApi& api, int ordinal) {
+    static std::mutex mutex;
+    static auto* handles = new std::unordered_map<int, BlasHandle>();  // NOLINT(*-owning-memory)
+    const std::scoped_lock lock(mutex);
+    if (const auto it = handles->find(ordinal); it != handles->end()) {
+        return it->second;
+    }
+    BlasHandle h = nullptr;
+    if (const int st = api.create(&h); st != 0) {
+        return Status::device_error(api.name + " create failed (status " + std::to_string(st) +
+                                    ")");
+    }
+    handles->emplace(ordinal, h);
+    return h;
+}
+
 Status gemm_vendor(ops::Device& device, const ops::GemmArgs& g, ops::Stream& stream) {
     const BlasApi* api = blas_api();
     if (api == nullptr) {
@@ -122,7 +122,7 @@ Status gemm_vendor(ops::Device& device, const ops::GemmArgs& g, ops::Stream& str
         return {};
     }
     ULIE_RETURN_IF_ERROR(to_status(cudaSetDevice(ordinal), device.id() + ": cudaSetDevice"));
-    ULIE_ASSIGN_OR_RETURN(const BlasHandle handle, handle_for(*api, ordinal));
+    ULIE_ASSIGN_OR_RETURN(const BlasHandle handle, blas_handle_for(*api, ordinal));
     if (const int st = api->set_stream(handle, stream.native_handle()); st != 0) {
         return Status::device_error(device.id() + ": " + api->name + " set stream failed (status " +
                                     std::to_string(st) + ")");
@@ -164,6 +164,27 @@ void register_gpu_ops(ops::OpsRegistry& registry) {
                       .name = api->name,
                       .rank = ops::kRankFastPath,
                       .needs = {}});
+    }
+    // 16-bit weights (#59): the GEMM (vendor GemmEx when present, else generic) and the embedding.
+    for (const DType w16 : {DType::kBF16, DType::kF16}) {
+        if (const BlasApi* api = blas_api(); api != nullptr && api->gemm_ex != nullptr) {
+            registry.add({.op = ops::OpKind::kGemm,
+                          .device = kKind,
+                          .dtype = w16,
+                          .name = api->name,
+                          .rank = ops::kRankFastPath,
+                          // The vendor GEMM does 16-bit maths, so the device must have it; the
+                          // generic kernel only widens bits and runs anywhere.
+                          .needs = {.fp16 = w16 == DType::kF16, .bf16 = w16 == DType::kBF16}});
+        }
+        for (const ops::OpKind op : {ops::OpKind::kGemm, ops::OpKind::kEmbedding}) {
+            registry.add({.op = op,
+                          .device = kKind,
+                          .dtype = w16,
+                          .name = "generic",
+                          .rank = ops::kRankGeneric,
+                          .needs = {}});
+        }
     }
     for (const ops::OpKind op : {ops::OpKind::kGemm, ops::OpKind::kEmbedding, ops::OpKind::kRmsNorm,
                                  ops::OpKind::kAdd, ops::OpKind::kSiluMul, ops::OpKind::kRope}) {

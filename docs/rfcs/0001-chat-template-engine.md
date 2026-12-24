@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| State | Review (proposed; the decision is Santhosh's) |
+| State | Accepted (Santhosh, 2026-12-15; D40) |
 | Author | Santhosh (drafted with an AI coding agent during T09) |
 | Created | 2026-12-01 |
-| Last updated | 2026-12-01 |
+| Last updated | 2026-12-15 |
 | Target release | v0.1.0 |
 | Affects | tokenizer (`src/tokenizer/`, `src/tokenizer/shim/`), server-api later |
 | Changes decisions | ADR-0020 item 3 ("a reused C++ Jinja subset") and the module page's "C++ Jinja subset": the engine becomes minijinja in the Rust shim. D11 / ADR-0006 unchanged |

@@ -10,6 +10,13 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ### Added
 
+- GGUF header parser in safe Rust (RFC-0004, D41, #92): a std-only crate with no `unsafe`
+  (`src/loader/gguf/rust/`), called through the Rust shim. Selected with `-DULIE_GGUF_RUST=ON`
+  (default OFF while both parsers exist); every GGUF reader test runs against both parsers, and the
+  `gguf_diff_fuzz` target checks that they agree.
+- Sliding-window attention on the CPU, task T37: Qwen2 and Qwen3 models with `use_sliding_window`
+  now load, and KV blocks that no layer can see any more are freed when every layer has the same
+  window. On a GPU these models are refused with a clear error; use `--device cpu`.
 - Mistral through the Llama-layout builder, task ST6: `MistralForCausalLM` (Mistral 7B v0.1,
   v0.2, v0.3) loads on the CPU; `sliding_window` follows transformers (absent: 4096, null: no
   window, a number: every layer) and feeds the T37 sliding-window attention; keys that would make

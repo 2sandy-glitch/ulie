@@ -12,6 +12,7 @@
 #include "ops/gemm_args.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
+#include "ulie/dtype.h"
 #include "ulie/status.h"
 
 namespace ulie::gpu {
@@ -23,6 +24,43 @@ Status gemm_vendor(ops::Device& device, const ops::GemmArgs& g, ops::Stream& str
 
 // The same with ULIE's own tiled FP32 kernel: always available, correct, not tuned.
 Status gemm_generic(ops::Device& device, const ops::GemmArgs& g, ops::Stream& stream);
+
+// ---- 16-bit weights (#59, ST8): blas/gpu_gemm_w16.cu, kernels/weights16.cu ----------------------
+
+// C[m, n] = A[m, k] * W[n, k]^T + beta * C, row-major: the projection of a linear layer with FP32
+// activations A and FP32 output C, and weights W stored as 16-bit bit patterns (w_dtype kBF16 or
+// kF16). Products are summed in FP32.
+struct GemmW16Args {
+    size_t m = 0;
+    size_t n = 0;
+    size_t k = 0;
+    const float* a = nullptr;
+    size_t lda = 0;  // >= k
+    const uint16_t* w = nullptr;
+    size_t ldw = 0;  // >= k
+    DType w_dtype = DType::kBF16;
+    float beta = 0.0F;  // 0: C is only written; 1: C holds the bias already
+    float* c = nullptr;
+    size_t ldc = 0;  // >= n
+    // Vendor path only: scratch of at least m * k uint16_t. A is rounded to w_dtype into it,
+    // because the vendor 16-bit GEMM (cublasGemmEx / hipblasGemmEx) takes both inputs in 16 bits.
+    uint16_t* a16 = nullptr;
+};
+
+// Through the vendor GemmEx (tensor cores where the device has them). kUnsupported when no BLAS
+// was loaded or it has no GemmEx; kInvalidArgument for bad sizes, a null scratch or a w_dtype
+// that is not 16-bit.
+Status gemm_w16_vendor(ops::Device& device, const GemmW16Args& g, ops::Stream& stream);
+
+// ULIE's own tiled kernel: reads W in 16 bits and A in FP32 (A is not rounded), sums in FP32.
+// Always available; a16 is not used.
+Status gemm_w16_generic(ops::Device& device, const GemmW16Args& g, ops::Stream& stream);
+
+// out[t, :] = widen(table[ids[t], :]) for a 16-bit table (w_dtype kBF16 or kF16); otherwise as
+// embedding() below.
+Status embedding_w16(ops::Device& device, const uint16_t* table, DType w_dtype, size_t vocab,
+                     size_t dim, const int32_t* ids, size_t n_ids, float* out, unsigned* bad_ids,
+                     ops::Stream& stream);
 
 // ---- Kernels of T22 (kernels/basic_ops.cu), FP32, each the GPU form of its CPU twin -------------
 
@@ -95,12 +133,38 @@ struct PagedAttentionArgs {
 
 // Paged causal grouped-query attention, the GPU form of cpu::paged_attention: token t sees its
 // sequence's keys at positions 0 .. positions[t]. One block per (token, head), online softmax over
-// the keys, so it serves decode (one token per sequence) at any context length; long contexts are
-// not split over blocks yet. A token whose page-table row, position or block ids are invalid gets
+// the keys, so it serves decode (one token per sequence) at any context length; for long contexts
+// see paged_attention_split. A token whose page-table row, position or block ids are invalid gets
 // a zero output and adds 1 to *bad_tokens (device memory; may be null). kInvalidArgument for bad
 // shapes, head_dim over kMaxPagedHeadDim, or null buffers.
 Status paged_attention(ops::Device& device, const PagedAttentionArgs& args, const PagedKvView& kv,
                        unsigned* bad_tokens, ops::Stream& stream);
+
+// ---- Split-KV decode attention (ST7, D48) ------------------------------------------------------
+
+// Workspace and split size of paged_attention_split.
+struct SplitKvWork {
+    float* partial = nullptr;  // device memory, `capacity` floats
+    size_t capacity = 0;       // >= n_tokens * n_heads * splits * (head_dim + 2)
+    size_t max_splits = 0;     // most splits per token
+    size_t chunk = 0;          // keys per split before the cap: a context of at most chunk keys
+                               // is not split
+};
+
+// The number of splits paged_attention_split uses for a step whose longest visible context is
+// `max_visible` keys: 1 when it fits one chunk, else ceil(max_visible / chunk) up to max_splits.
+size_t split_kv_count(const SplitKvWork& work, size_t max_visible);
+
+// paged_attention with each token's keys cut into split_kv_count() ranges of
+// ceil(max_visible / splits) keys: one block per (token, head, range), each writing an
+// unnormalized partial softmax result to work.partial, then one merge block per (token, head)
+// combines them exactly (the same rescaling as the warp merge). One split: paged_attention itself.
+// `max_visible` must be at least every token's positions[t] + 1 (keys past it are not read).
+// Bad tokens as in paged_attention. kInvalidArgument for a missing or too small workspace and the
+// shape checks of paged_attention.
+Status paged_attention_split(ops::Device& device, const PagedAttentionArgs& args,
+                             const PagedKvView& kv, const SplitKvWork& work, size_t max_visible,
+                             unsigned* bad_tokens, ops::Stream& stream);
 
 // ---- Simple paged prefill attention of T24 (kernels/paged_attention.cu) -------------------------
 
@@ -153,7 +217,8 @@ Status sample(ops::Device& device, const float* logits, size_t n_rows, size_t vo
               const uint8_t* allowed, float* work, int32_t* out, ops::Stream& stream);
 
 // Adds this backend's entries to `registry`: gemm "cublas" / "hipblas" at rank 1 when the vendor
-// BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope.
+// BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope, all
+// FP32; plus bf16 and f16 entries for gemm (vendor when it has GemmEx, and generic) and embedding.
 void register_gpu_ops(ops::OpsRegistry& registry);
 
 // The ops the GPU forward (models/gpu) selects from the registry. Attention and its softmax run in
