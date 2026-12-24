@@ -119,7 +119,7 @@ Result<double> gpu_kernel_bandwidth(ops::Device& device, std::string_view op) {
     return bytes / *seconds / 1e9;
 }
 
-Result<GpuBenchModel> make_gpu_bench_model(const models::cpu::LlamaCpuModel& host,
+Result<GpuBenchModel> make_gpu_bench_model(const std::filesystem::path& model_dir,
                                            ops::Device& device, const engine::EngineConfig& config,
                                            std::size_t max_model_len,
                                            std::span<const ops::ForcedImpl> forced_impls,
@@ -135,8 +135,8 @@ Result<GpuBenchModel> make_gpu_bench_model(const models::cpu::LlamaCpuModel& hos
                           models::gpu::pick_weight_dtype(weight_dtype, device, log));
     ULIE_ASSIGN_OR_RETURN(
         std::unique_ptr<models::gpu::GpuLlamaModel> model,
-        models::gpu::GpuLlamaModel::create(
-            host, device, limits, log,
+        models::gpu::GpuLlamaModel::load(
+            model_dir, device, limits, log,
             models::gpu::GpuKernelOptions{.forced_impls = forced_impls, .weight_dtype = wdtype}));
     GpuBenchModel out{.model = std::move(model), .factory = {}};
     models::gpu::GpuLlamaModel* m = out.model.get();

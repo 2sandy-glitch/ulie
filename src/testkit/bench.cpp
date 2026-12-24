@@ -134,7 +134,7 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
         out.error = host.status().to_string() + " (weights at " + weights.string() + ")";
         return out;
     }
-    const models::ModelConfig& config = host->config();
+    const models::ModelConfig config = host->config();  // a copy: a GPU bench frees `host` below
     const ModelShape shape = model_shape(config);
 
     // ---- device limits ---------------------------------------------------------------------
@@ -239,6 +239,8 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
     if (gpu) {
         gpu_golden_checks(*set, *host, device, kGatePrompts, golden);
+        // Only the FP32 gate needs the host copy; the benchmark model loads from the files (ST9).
+        host = Status::cancelled("bench: the host copy was freed after the golden gate");
     }
 #endif
     std::string gate_why;
@@ -271,7 +273,7 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
     GpuBenchModel gpu_model;
     if (gpu) {
-        auto m = make_gpu_bench_model(*host, device, ec, max_model_len, options.forced_impls,
+        auto m = make_gpu_bench_model(weights, device, ec, max_model_len, options.forced_impls,
                                       options.gpu_weight_dtype, options.logger);
         if (!m.ok()) {
             out.error = m.status().to_string();
