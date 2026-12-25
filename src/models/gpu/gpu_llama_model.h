@@ -44,6 +44,9 @@ enum class DecodeGraphs : std::uint8_t {
 // The decode-graphs setting ("auto", "on" or "off"); kInvalidArgument for another word.
 Result<DecodeGraphs> parse_decode_graphs(std::string_view setting);
 
+// The gpu-kv-dtype setting ("f32" or "int8"); kInvalidArgument for another word.
+Result<DType> parse_kv_dtype(std::string_view setting);
+
 // NOLINTBEGIN(readability-redundant-member-init): {} for GCC's -Wmissing-field-initializers
 // Kernel choices at create() (T27). The defaults pick the best kernel the device can run.
 struct GpuKernelOptions {
@@ -54,8 +57,8 @@ struct GpuKernelOptions {
     // attention fallback until attention is an ops-registry op).
     bool decode_kernel = true;
     // Storage of the projection, embedding and LM-head weights (#59, ST8): kF32 (the reference),
-    // kBF16 or kF16 (models/weight_dtype.h resolves "auto"). Norms, biases, activations and the KV
-    // cache stay FP32; 16-bit GEMMs sum in FP32.
+    // kBF16 or kF16 (models/weight_dtype.h resolves "auto"). Norms, biases and activations
+    // stay FP32; 16-bit GEMMs sum in FP32.
     DType weight_dtype = DType::kF32;
     // Split-KV decode attention (ST7, D48): a decode step whose longest context is over this many
     // keys splits each context into ranges of about this size, merged exactly. 0: never split
@@ -63,6 +66,9 @@ struct GpuKernelOptions {
     std::size_t split_kv_chunk = 256;
     // Decode graphs (ST1). Needs decode_kernel; the output is the same bits either way.
     DecodeGraphs decode_graphs = DecodeGraphs::kAuto;
+    // Storage of the KV cache (ST2, #70): kF32, or kI8 for int8 values and FP16 keys. int8
+    // takes about 0.4 of the memory and changes the logits slightly.
+    DType kv_dtype = DType::kF32;
 };
 
 // NOLINTEND(readability-redundant-member-init)
@@ -139,6 +145,9 @@ public:
 
     [[nodiscard]] std::size_t kv_bytes() const noexcept { return kv_bytes_; }
 
+    // The storage type of the KV cache: kF32 or kI8 (GpuKernelOptions::kv_dtype).
+    [[nodiscard]] DType kv_dtype() const noexcept { return kv_dtype_; }
+
     // The same contract as cpu::LlamaCpuModel::forward_paged, with the KV pool inside the model:
     // writes every token's keys and values, runs paged attention through the page table and
     // writes the logits of batch.logit_tokens to `logits` (host memory, [logit_tokens, vocab]).
@@ -173,6 +182,9 @@ private:
     Status allocate_step_buffers();
     Result<const float*> upload(const float* host, std::size_t floats);
     Result<float*> alloc_floats(std::size_t floats);
+    template <typename T>
+    Result<T*> alloc_raw(std::size_t n);
+    Status allocate_kv();
     Result<const uint16_t*> upload16(const float* host, std::size_t floats);
 
     // Everything about a step that the host passes to the ops by value. Two decode steps with the
@@ -263,6 +275,7 @@ private:
     ulie::gpu::SplitKvWork split_;            // split-KV workspace; chunk 0: off
     std::size_t max_visible_ = 0;             // this step's longest context, in keys
     std::size_t kv_bytes_ = 0;
+    DType kv_dtype_ = DType::kF32;
 
     // Workspace for limits_.max_tokens tokens.
     std::size_t hidden_buffer_ = 0;  // index in buffers_ of hidden_

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "backends/cpu/attention/paged_kv.h"
+#include "backends/cpu/attention/paged_kv_int8.h"
 #include "gpu_ops.h"
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/llama_cpu_model.h"
@@ -77,6 +78,17 @@ Result<DecodeGraphs> parse_decode_graphs(std::string_view setting) {
                                     std::string(setting) + "\"");
 }
 
+Result<DType> parse_kv_dtype(std::string_view setting) {
+    if (setting == "f32") {
+        return DType::kF32;
+    }
+    if (setting == "int8") {
+        return DType::kI8;
+    }
+    return Status::invalid_argument("gpu-kv-dtype must be f32 or int8; got \"" +
+                                    std::string(setting) + "\"");
+}
+
 GpuLlamaModel::GpuLlamaModel(ModelConfig config, cpu::LayerShape shape, ops::Device& device,
                              const GpuModelLimits& limits)
     : config_(std::move(config)), shape_(shape), device_(&device), limits_(limits) {
@@ -107,10 +119,15 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
         return Status::invalid_argument("gpu model: weight dtype must be f32, bf16 or f16, not " +
                                         std::string(dtype_name(kernels.weight_dtype)));
     }
+    if (kernels.kv_dtype != DType::kF32 && kernels.kv_dtype != DType::kI8) {
+        return Status::invalid_argument("gpu model: KV dtype must be f32 or i8, not " +
+                                        std::string(dtype_name(kernels.kv_dtype)));
+    }
     const auto start = std::chrono::steady_clock::now();
     std::unique_ptr<GpuLlamaModel> m(
         new GpuLlamaModel(host.config(), host.layer_shape(), device, limits));
     m->weight_dtype_ = kernels.weight_dtype;
+    m->kv_dtype_ = kernels.kv_dtype;
     ULIE_ASSIGN_OR_RETURN(m->stream_, device.create_stream());
     ULIE_RETURN_IF_ERROR(m->upload_weights(host));
     ULIE_RETURN_IF_ERROR(m->allocate_step_buffers());
@@ -215,6 +232,7 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
                       {"gemm", std::string(m->gemm_name())},
                       {"weights_dtype", std::string(dtype_name(m->weight_dtype_))},
                       {"weights_bytes", static_cast<int64_t>(m->weight_bytes_)},
+                      {"kv_dtype", std::string(dtype_name(m->kv_dtype_))},
                       {"kv_bytes", static_cast<int64_t>(m->kv_bytes_)},
                       {"max_tokens", static_cast<int64_t>(limits.max_tokens)},
                       {"upload_ms", ms.count()}});
@@ -379,25 +397,46 @@ Status GpuLlamaModel::upload_weights(const cpu::LlamaCpuModel& host) {
     return {};
 }
 
+template <typename T>
+Result<T*> GpuLlamaModel::alloc_raw(std::size_t n) {
+    ULIE_ASSIGN_OR_RETURN(ops::Buffer b, device_->alloc(n * sizeof(T)));
+    auto* p = static_cast<T*>(b.data());
+    buffers_.push_back(std::move(b));
+    return p;
+}
+
+// The paged KV pool, the CPU layout (D30) per layer, in FP32 or int8 (ST2).
+Status GpuLlamaModel::allocate_kv() {
+    const cpu::LayerShape& s = shape_;
+    const std::size_t rows = limits_.num_blocks * limits_.block_size * s.kv_heads;
+    for (std::size_t layer = 0; layer < layers_.size(); ++layer) {
+        ulie::gpu::PagedKvView view{.num_blocks = limits_.num_blocks,
+                                    .block_size = limits_.block_size,
+                                    .kv_heads = s.kv_heads,
+                                    .head_dim = s.head_dim};
+        if (kv_dtype_ == DType::kI8) {
+            ULIE_ASSIGN_OR_RETURN(view.k16, alloc_raw<uint16_t>(rows * s.head_dim));
+            ULIE_ASSIGN_OR_RETURN(view.v8, alloc_raw<int8_t>(rows * s.head_dim));
+            ULIE_ASSIGN_OR_RETURN(view.v_scale, alloc_floats(rows));
+            kv_bytes_ += limits_.num_blocks * limits_.block_size *
+                         ulie::cpu::PagedKvInt8Layer::token_bytes(s.kv_heads, s.head_dim);
+        } else {
+            ULIE_ASSIGN_OR_RETURN(view.k, alloc_floats(rows * s.head_dim));
+            ULIE_ASSIGN_OR_RETURN(view.v, alloc_floats(rows * s.head_dim));
+            kv_bytes_ += 2 * rows * s.head_dim * sizeof(float);
+        }
+        kv_.push_back(view);
+    }
+    return {};
+}
+
 Status GpuLlamaModel::allocate_step_buffers() {
     const cpu::LayerShape& s = shape_;
     const GpuModelLimits& lim = limits_;
     const std::size_t t = lim.max_tokens;
     const auto vocab = static_cast<std::size_t>(config_.vocab_size);
 
-    // The paged KV pool, the CPU layout (D30) per layer.
-    const std::size_t kv_floats = lim.num_blocks * lim.block_size * s.kv_heads * s.head_dim;
-    for (std::size_t layer = 0; layer < layers_.size(); ++layer) {
-        ulie::gpu::PagedKvView view{.num_blocks = lim.num_blocks,
-                                    .block_size = lim.block_size,
-                                    .kv_heads = s.kv_heads,
-                                    .head_dim = s.head_dim};
-        ULIE_ASSIGN_OR_RETURN(view.k, alloc_floats(kv_floats));
-        ULIE_ASSIGN_OR_RETURN(view.v, alloc_floats(kv_floats));
-        kv_.push_back(view);
-        kv_bytes_ += 2 * kv_floats * sizeof(float);
-    }
-
+    ULIE_RETURN_IF_ERROR(allocate_kv());
     hidden_buffer_ = buffers_.size();
     ULIE_ASSIGN_OR_RETURN(hidden_, alloc_floats(t * s.hidden));
     ULIE_ASSIGN_OR_RETURN(normed_, alloc_floats(t * s.hidden));
