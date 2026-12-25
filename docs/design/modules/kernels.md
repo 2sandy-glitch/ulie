@@ -46,7 +46,8 @@ Added by Santhosh, 2026-12-04. Targets are set from the first measured runs on t
 | Kernel fusion | Join steps that would otherwise write to and re-read from device memory. Fuse only when a profile shows the gain | Every fused kernel keeps its unfused path in the ops registry, passes the same CPU-twin grid, and has a fused vs unfused A/B in the results JSON |
 
 Planned fusions: SiLU-mul (v0.1), add + RMSNorm and QK-norm + RoPE + KV write (after a profile),
-FlashAttention-style paged prefill (T54, v0.4). Decode graphs (v0.2) cut launch overhead.
+FlashAttention-style paged prefill (T54, v0.4). Decode graphs (v0.2) cut launch overhead
+([ST1](models.md#as-built-st1-branch-featst1-decode-graphs)).
 
 ## Interface sketch
 

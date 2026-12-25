@@ -186,6 +186,25 @@ The T25 line "FP32 weights only" above no longer holds: the GPU model takes FP32
 weights. Checked on the RTX A4000 (CUDA 13.5, `-Werror`): `ulie_backend_gpu_tests` 42/42, 0
 skipped; the FP32 paths unchanged.
 
+## As built (ST1, branch feat/ST1-decode-graphs)
+
+Graph capture and replay of queued ops (#60). The model side is on the
+[models](models.md#as-built-st1-branch-featst1-decode-graphs) page.
+
+| Part | Where | What |
+|---|---|---|
+| Current device | `gpu_device.cu`, `use_device()` | Each thread remembers its device, so an op calls `cudaSetDevice` only when the device changes (about 20 us per call under WSL2) |
+| `capture_graph` | `gpu_graph.{h,cu}` | Puts a stream in capture mode (thread-local mode, so other threads cannot break it), runs a callback that queues ops and copies, ends the capture and instantiates the graph. On any error the capture is still ended, so the stream works again at once |
+| `StepGraph::launch` | same | One `cudaGraphLaunch` for the whole graph; `nodes()` counts kernels, copies and memory nodes |
+| Range length on the device | `SplitKvWork::split_len` | A graph freezes by-value kernel arguments. The split-KV range length grows with the context, so the kernel reads it from device memory when this pointer is set |
+| HIP names | `vendor.h` | The `hipGraph*` and `hipStream*Capture` twins. Compiled, never run on an AMD card |
+
+**The vendor GEMM is capturable.** cuBLAS documents that its routines can be captured, with
+host-pointer coefficients stored in the graph. Test `GpuGraph.VendorGemmReplaysExactly` checks FP32
+and 16-bit `GemmEx`: replay equals the eager call bit for bit. For some shapes (seen from batch
+size 4 on, FP32 and BF16) cuBLAS adds one memory-allocation and one free node per GEMM for its
+workspace, as its documentation says; four GEMMs per layer on Qwen3-0.6B.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md), [kernels](kernels.md), CUDA toolkit or ROCm at
@@ -207,7 +226,7 @@ build time. Used by the [engine loop](engine-loop.md) through `Device`.
 
 ## Not in v0.1.0
 
-CUDA/HIP graphs (v0.2), FlashInfer, multi-GPU, Windows HIP, NVML/amd-smi telemetry.
+CUDA/HIP graphs (v0.2, ST1 above), FlashInfer, multi-GPU, Windows HIP, NVML/amd-smi telemetry.
 
 ## Decisions
 

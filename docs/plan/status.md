@@ -69,7 +69,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T38 | Sliding window in GPU kernels | v0.2 | B | 12 | not started | |
 | ST9 | Load 16-bit GPU weights without an FP32 host copy | v0.2 | B | - | not started | #169; added by D49; needed by T39 |
 | T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | not started | |
-| ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | in progress | Was stretch. First step built on `feat/ST1-decode-graphs`, not pushed; a device-selection fix was measured on that branch, not merged. Continues in its turn after T39 (D49) |
+| ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | built, PR open | #60, part of #130; Qwen3-0.6B BF16 decode 88 -> 103 tok/s, eight users 468 -> 564; no clear gain with FP32 ([results](../../results/models/2026-12-25-pc-1-decode-graphs/README.md)). HIP compiles, not run on a card |
 | ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | not started | Was stretch |
 | ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
 | ST4 | logprobs | v0.2 | A | 14 | not started | Was stretch |

@@ -294,6 +294,28 @@ model). One user on Qwen3-0.6B FP32 decodes 2.2x faster at ~3,410 prompt tokens 
 33.0-34.5 tok/s) and 1.6x at ~947; short prompts are unchanged
 ([results](../../../results/models/2026-12-22-pc-1-split-kv/README.md)).
 
+## As built (ST1, branch feat/ST1-decode-graphs)
+
+Decode steps replayed from CUDA or HIP graphs (#60). A decode step of Qwen3-0.6B launches about 500
+kernels (700 with BF16 weights); a graph launches them with one call.
+
+| Part | What |
+|---|---|
+| `queue_step` | Everything between staging and the wait: input copy, forward, logits and counter copies. It depends only on the step's shape, the model and device memory (D29), so the same code runs eagerly and under capture |
+| `StepShape` | What the host passes by value: tokens, sequences, logit rows, split-KV range count, tiles. One graph per shape. Batch sizes are not padded to larger buckets: a padded GEMM may use another kernel, and then replay would not equal eager bit for bit |
+| Per-step values | Ids, positions, page table, slots and the split-KV range length are read from the input block at its fixed address |
+| Capture policy | A shape gets its graph at its third use, because a capture costs one to two eager steps (4-45 ms on Qwen3-0.6B) and a graph holds 4-6 MiB of GPU memory. At most 16 graphs; the least recently used goes first |
+| Not in graphs | Steps with prefill tokens, traced steps, and every step when the decode kernel is off |
+| Fallback | Any capture or launch failure logs "decode graphs failed; decode steps run eagerly" once, drops the graphs and runs that step and all later ones eagerly |
+| Setting | `decode-graphs` (`ULIE_DECODE_GRAPHS`, `--decode-graphs`): `auto`, `on`, `off`. `auto` is on with CUDA and off with HIP until a replay has run on an AMD card. "decode graphs selected" logs the choice; `graph_stats()` counts captures and launches |
+
+Sampling stays on the host (#43): the graph copies the logit rows to pinned memory and the step
+still waits once for the stream.
+
+On the RTX A4000, graphs off -> on: Qwen3-0.6B BF16 decodes 88 -> 103 tok/s for one user and
+468 -> 564 tok/s for eight. Qwen2.5-3B BF16 gains a little (29.6 -> 31.8 tok/s), Qwen3-0.6B FP32
+nothing clear ([results](../../../results/models/2026-12-25-pc-1-decode-graphs/README.md)).
+
 ## Decisions
 
 D14, D32, [ADR-0009](../../adr/0009-model-architecture-registry-and-scope.md).
