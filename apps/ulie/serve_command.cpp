@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "backends/cpu/attention/paged_kv.h"
+#include "backends/cpu/attention/paged_kv_int8.h"
 #include "backends/cpu/cpu_device.h"
 #include "backends/cpu/cpu_features.h"
 #include "backends/cpu/cpu_kernels.h"
@@ -88,6 +89,14 @@ struct Backend {
 #endif
     server::ModelCard card;
     int64_t model_max_len = 0;
+
+    [[nodiscard]] bool on_gpu() const noexcept {
+#ifdef ULIE_SERVE_GPU
+        return device != nullptr;
+#else
+        return false;
+#endif
+    }
 };
 
 // Resolves `device` (T25): "cpu", or a GPU of this build's backend ("auto" takes the first GPU when
@@ -205,9 +214,9 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
 
 // The engine loop's settings: scheduler limits from the config, the no-evict admission
 // (ADR-0017), and as many 16-token KV blocks as kv-cache-mib holds for this model (the same block
-// layout on the CPU and the GPU, D30).
+// layout on the CPU and the GPU, D30). int8 KV (ST2) exists on the GPU only.
 Result<engine::EngineConfig> make_engine_config(const Config& config, const models::ModelConfig& mc,
-                                                std::size_t max_queue) {
+                                                std::size_t max_queue, bool int8_kv) {
     engine::EngineConfig ec;
     ec.scheduler.max_num_seqs = static_cast<int32_t>(config.max_num_seqs);
     ec.scheduler.max_num_batched_tokens = config.max_num_batched_tokens;
@@ -222,9 +231,12 @@ Result<engine::EngineConfig> make_engine_config(const Config& config, const mode
         .block_size = static_cast<std::size_t>(ec.block_size),
         .kv_heads = static_cast<std::size_t>(mc.num_key_value_heads),
         .head_dim = static_cast<std::size_t>(mc.head_dim)};
+    const std::size_t block_bytes =
+        int8_kv ? layout.num_layers * layout.block_size *
+                      ulie::cpu::PagedKvInt8Layer::token_bytes(layout.kv_heads, layout.head_dim)
+                : layout.bytes_per_block();
     const auto budget = static_cast<uint64_t>(config.kv_cache_mib) * 1024U * 1024U;
-    ULIE_ASSIGN_OR_RETURN(ec.num_blocks,
-                          kv::BlockPool::num_blocks_for_budget(budget, layout.bytes_per_block()));
+    ULIE_ASSIGN_OR_RETURN(ec.num_blocks, kv::BlockPool::num_blocks_for_budget(budget, block_bytes));
     ULIE_RETURN_IF_ERROR(engine::validate(ec));
     return ec;
 }
@@ -300,8 +312,13 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
         serial->start();
         engine_owner = std::move(serial);
     } else {  // the T15 engine loop: continuous batching on the CPU
+        const bool int8_kv = config.gpu_kv_dtype == "int8" && backend.on_gpu();
+        if (config.gpu_kv_dtype == "int8" && !int8_kv) {
+            log.warn("serve", "gpu-kv-dtype int8 needs a GPU; the KV cache stays f32",
+                     {{"device", backend.card.device}});
+        }
         const Result<engine::EngineConfig> engine_config =
-            make_engine_config(config, backend.model->config(), max_queue);
+            make_engine_config(config, backend.model->config(), max_queue, int8_kv);
         if (!engine_config.ok()) {
             return fail(err, kExitUsage, std::string(engine_config.status().message()));
         }
@@ -333,13 +350,18 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
             if (!graphs.ok()) {
                 return fail(err, kExitUsage, std::string(graphs.status().message()));
             }
+            const Result<DType> kv_dtype = models::gpu::parse_kv_dtype(config.gpu_kv_dtype);
+            if (!kv_dtype.ok()) {
+                return fail(err, kExitUsage, std::string(kv_dtype.status().message()));
+            }
             auto gpu_model = models::gpu::GpuLlamaModel::create(
                 *backend.model, *backend.device, limits, &log,
                 models::gpu::GpuKernelOptions{
                     .forced_impls = *forced,
                     .weight_dtype = *weight_dtype,
                     .split_kv_chunk = static_cast<std::size_t>(config.split_kv_chunk),
-                    .decode_graphs = *graphs});
+                    .decode_graphs = *graphs,
+                    .kv_dtype = *kv_dtype});
             if (!gpu_model.ok()) {
                 return fail(err, kExitModelLoad, gpu_model.status().to_string());
             }

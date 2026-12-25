@@ -82,6 +82,7 @@ int run_bench(const Config& config, const BenchArgs& args, std::ostream& out, st
     options.forced_impls = *forced;
     options.gpu_weight_dtype = config.gpu_weight_dtype;
     options.decode_graphs = config.decode_graphs;
+    options.gpu_kv_dtype = config.gpu_kv_dtype;
     options.logger = &global_logger();
     const testkit::BenchOutcome outcome = testkit::run_bench(*device, options);
     if (outcome.section.is_null()) {

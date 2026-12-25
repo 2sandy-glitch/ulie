@@ -42,6 +42,7 @@ Result<GpuBenchModel> make_gpu_bench_model(const models::cpu::LlamaCpuModel& hos
                                            std::size_t max_model_len,
                                            std::span<const ops::ForcedImpl> forced_impls,
                                            std::string_view weight_dtype,
-                                           std::string_view decode_graphs, Logger* log);
+                                           std::string_view decode_graphs,
+                                           std::string_view kv_dtype, Logger* log);
 
 }  // namespace ulie::testkit
