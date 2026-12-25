@@ -39,6 +39,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   has BF16 maths, else FP16, else FP32; sums stay FP32. Half the GPU memory for the weights; on the
   RTX A4000, Qwen2.5-3B decode 19.5 -> 28.7 tokens/s and prefill 2.8x faster. `ulie bench` records
   the weight type in `dtype`. This changes the GPU default from FP32; `f32` keeps the old path.
+- 16-bit GPU weights load straight from the checkpoint, task ST9 (#169): no FP32 copy in host memory.
+  Peak host memory of `ulie serve` with Qwen2.5-3B on the RTX A4000: 12-18 GB before, 0.6 GB now.
 
 ## [0.1.0] - 2026-12-13
 

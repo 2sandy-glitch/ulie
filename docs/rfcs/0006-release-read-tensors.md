@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | State | Review |
-| Author | Santhosh |
+| Author | Santhosh (drafted with an AI coding agent) |
 | Created | 2026-12-24 |
 | Last updated | 2026-12-24 |
 | Target release | v0.2.0 |

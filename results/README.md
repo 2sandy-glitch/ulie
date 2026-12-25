@@ -1,6 +1,6 @@
 # results/
 
-**Owner:** Santhosh · **Last updated:** 2026-12-22
+**Owner:** Santhosh · **Last updated:** 2026-12-25
 
 Every measured result kept in the repo. Machine labels only, never host names.
 
@@ -12,5 +12,6 @@ Every measured result kept in the repo. Machine labels only, never host names.
 | [comparisons/2026-12-21-pc-1-vllm-v2/](comparisons/2026-12-21-pc-1-vllm-v2/README.md) | ULIE `a3e8c0b` vs vLLM 0.35 (FP32 and BF16), Qwen2.5-3B, RTX A4000: own prompt per request, ~103/~979/~3,421 tokens x 1 and 8 users, prefix cache off and on, 6 repeats with 95% intervals | 2026-12-21 |
 | [models/2026-12-22-pc-1-bf16-weights/](models/2026-12-22-pc-1-bf16-weights/README.md) | ST8 (#59): `ulie bench` FP32 vs BF16 weights, Qwen3-0.6B and Qwen2.5-3B, RTX A4000. Qwen2.5-3B decode 19.5 -> 28.7 tok/s, prefill 2.8x, first token 139 -> 52 ms | 2026-12-22 |
 | [models/2026-12-22-pc-1-split-kv/](models/2026-12-22-pc-1-split-kv/README.md) | ST7 (#65): split-KV decode attention on vs off, Qwen3-0.6B FP32, one user, ~77/~947/~3,410-token prompts. Decode at ~3,410 tokens 14.6-16.5 -> 33.0-34.5 tok/s | 2026-12-22 |
+| [models/2026-12-24-pc-1-direct-16bit-load/](models/2026-12-24-pc-1-direct-16bit-load/README.md) | ST9 (#169): peak host memory of `ulie serve` with 16-bit GPU weights, with and without the FP32 host copy, Qwen2.5-3B: 12,356-17,767 -> 595 MiB | 2026-12-25 |
 
 Add a row for every new results folder.
