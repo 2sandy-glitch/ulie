@@ -46,7 +46,8 @@ Added by Santhosh, 2026-12-04. Targets are set from the first measured runs on t
 | Kernel fusion | Join steps that would otherwise write to and re-read from device memory. Fuse only when a profile shows the gain | Every fused kernel keeps its unfused path in the ops registry, passes the same CPU-twin grid, and has a fused vs unfused A/B in the results JSON |
 
 Planned fusions: SiLU-mul (v0.1), add + RMSNorm and QK-norm + RoPE + KV write (after a profile),
-FlashAttention-style paged prefill (T54, v0.4). Decode graphs (v0.2) cut launch overhead.
+FlashAttention-style paged prefill (T54, v0.4). Decode graphs (v0.2) cut launch overhead
+([ST1](models.md#as-built-st1-branch-featst1-decode-graphs)).
 
 ## Interface sketch
 
@@ -96,8 +97,9 @@ and the `PagedKvView` / `PagedAttentionArgs` structs in `gpu_ops.h`. The KV layo
 The attention takes any flattened batch, so it serves decode (one token per sequence) and is
 correct, not fast, for prefill. head_dim up to 256 (`kMaxPagedHeadDim`). A token whose
 page-table row, position or block ids are invalid gets a zero output and adds to an optional
-device counter. Long contexts are not split over blocks yet (split-KV): one block reads all of a
-sequence's keys. Not in the ops registry yet; the CPU paged ops are not either (T25 wires both).
+device counter. One block reads all of a sequence's keys; long decode contexts are split over
+blocks since ST7 (see [As built (ST7)](#as-built-st7-branch-featst7-split-kv)). Not in the ops
+registry yet; the CPU paged ops are not either (T25 wires both).
 
 Tests: `tests/unit/backend_gpu/gpu_paged_attention_test.cpp`: 6 head layouts (MHA, GQA, MQA,
 head_dim 1 to 256, block sizes 1 to 16), page tables shuffled over a pool with spare blocks,
@@ -121,6 +123,66 @@ The GPU sampler (`kernels/sampler.cu`) is described in [sampler.md](sampler.md#g
 Checks: two planted bugs (no causal mask, wrong KV head) both fail the prefill grid; 36/36 GPU
 tests, 20 repeats of the paged and sampler tests without a failure; HIP compiles for gfx90a and
 gfx1100.
+
+## As built (ST8, branch feat/ST8-bf16-weights)
+
+16-bit weights on the GPU (#59). The large weights are stored in BF16 or FP16; activations, the
+output and every sum stay FP32. Merged into `dev/dec-2026` on 2026-12-22 (PR #167).
+
+| Op | Where | What |
+|---|---|---|
+| `gemm_w16_vendor` | `blas/gpu_gemm_w16.cu` | Rounds the activation rows to the weight format into a scratch buffer, then calls the vendor `GemmEx` (BF16 or FP16 in, FP32 out, FP32 accumulation; tensor cores where the device has them) |
+| `gemm_w16_generic` | same | ULIE's own 16x16 tiled kernel: reads A in FP32 and W in 16 bits, widens W on load, sums in FP32. Always available |
+| `embedding_w16` | `kernels/weights16.cu` | Token lookup from a 16-bit table, widened exactly to FP32. Bad ids give a zero row and are counted, as the FP32 lookup |
+| Conversions | `kernels/half_bits.cuh` | BF16/FP16 to and from FP32 on raw `uint16_t` bits, with the rules of the host versions in `ulie/dtype.h` (round to nearest even, NaN stays NaN, FP16 overflow to infinity). No vendor half type, so CUDA and HIP build the same source (D31) |
+
+Checked on the RTX A4000 (`tests/unit/backend_gpu/gpu_gemm_w16_test.cpp`): the GEMM grid (m, n, k
+from 1 to 100 plus ragged, decode-row and long-k shapes, beta 0 and 1, padded leading dimensions,
+poison-filled buffers) passes 435 cases each for generic BF16, generic FP16, vendor BF16 and vendor
+FP16 against `gemm_ref` on the widened weights. The vendor twin also rounds A to 16 bits; a product
+of two 16-bit values is exact in FP32, so the FP32 summation bound applies unchanged. The
+embedding widens exactly, including infinity, signed zero and the smallest subnormal. The FP32
+GEMM grids are unchanged (1730 cases each).
+
+Speed and agreement with Hugging Face: [backend-cuda-hip](backend-cuda-hip.md#as-built-st8-branch-featst8-bf16-weights).
+
+## As built (ST7, branch feat/ST7-split-kv)
+
+Split-KV decode attention (#65, D48), in `kernels/paged_attention.cu`. Merged into `dev/dec-2026`
+on 2026-12-22 (PR #168).
+
+Before ST7, one user's decode step ran one block per query head (16 blocks per layer for Qwen3-0.6B
+on a 48-SM card), and each block walked the whole context alone. `paged_attention_split()` also cuts
+each token's keys into ranges:
+
+| Step | Launch | What |
+|---|---|---|
+| Split | one block per (token, query head, range) | The T23 kernel over keys `[r x len, (r + 1) x len)`; writes an unnormalised partial result (running max, sum of exponentials, weighted sum of values) to a workspace instead of the output |
+| Merge | one block per (token, query head) | Combines the ranges exactly, with the same rescaling the kernel uses to merge its warps |
+
+| Rule | Value |
+|---|---|
+| Number of ranges | 1 when the longest context in the step fits one chunk, else ceil(longest context / chunk), capped by the workspace (`split_kv_count`) |
+| Fits one chunk | The old one-block-per-head kernel runs unchanged |
+| Workspace | `SplitKvWork` in `gpu_ops.h`; at least tokens x heads x ranges x (head_dim + 2) floats. Missing or too small is `kInvalidArgument` |
+| Bad tokens | An empty range or a bad token writes an empty partial, so a bad token still gets a zero output and is counted once |
+| Prefill | Not split: decode-only path |
+
+Checked on the RTX A4000 (`gpu_paged_attention_test.cpp`, `GpuSplitKv`): three shapes (GQA
+128-dim, odd 40-dim with block size 3, MQA 256-dim), contexts of 1 to 8,191 keys in one step,
+chunks of 256, 100 and 64 and a cap that forces ranges longer than the chunk, shuffled pages, a
+mixed batch and bad tokens, all within the derived FP32 bound plus one rescaled merge per range.
+`ulie_backend_gpu_tests` 41/41. HIP compiles for gfx90a and gfx1100 with `-Werror`.
+
+Qwen3-0.6B FP32, one user, chunk 256 ([results](../../../results/models/2026-12-22-pc-1-split-kv/README.md)):
+
+| Prompt | Decode tok/s, split off | Decode tok/s, split on |
+|---|---|---|
+| ~77 tokens | 40.3-43.9 | 40.0-50.8 (one chunk: old kernel, noise) |
+| ~947 tokens | 23.4-25.4 | 37.0-40.8 (1.6x) |
+| ~3,410 tokens | 14.6-16.5 | 33.0-34.5 (2.2x) |
+
+The model-side setting (`split_kv_chunk`, `split-kv-chunk`) is on the [models](models.md#as-built-st7-branch-featst7-split-kv) page.
 
 ## Depends on
 

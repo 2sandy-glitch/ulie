@@ -29,6 +29,8 @@ constexpr std::array<std::string_view, 2> kLogFormats = {"json", "text"};
 constexpr std::array<std::string_view, 4> kDTypes = {"auto", "f32", "f16", "bf16"};
 constexpr std::array<std::string_view, 5> kCpuSimd = {"auto", "scalar", "avx2", "avx512", "neon"};
 constexpr std::array<std::string_view, 2> kOnOff = {"on", "off"};
+constexpr std::array<std::string_view, 3> kAutoOnOff = {"auto", "on", "off"};
+constexpr std::array<std::string_view, 2> kKvDtypes = {"f32", "int8"};
 
 // Parses all of `text` as a decimal integer. from_chars takes a [first, last) range, so the
 // missing null terminator that bugprone-suspicious-stringview-data-usage warns about is fine.
@@ -50,7 +52,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 28> kKeys{{
+constexpr std::array<ConfigKeySpec, 30> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -220,6 +222,32 @@ constexpr std::array<ConfigKeySpec, 28> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.split_kv_chunk); }},
+    {.name = "decode-graphs",
+     .env = "ULIE_DECODE_GRAPHS",
+     .type = ConfigValueType::kEnum,
+     .default_value = "auto",
+     .help = "GPU decode steps: record each step shape once as a CUDA/HIP graph and replay it "
+             "with one launch (on), or launch every kernel (off); auto is on with CUDA. Output is "
+             "the same either way",
+     .choices = kAutoOnOff,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.decode_graphs = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.decode_graphs; }},
+    {.name = "gpu-kv-dtype",
+     .env = "ULIE_GPU_KV_DTYPE",
+     .type = ConfigValueType::kEnum,
+     .default_value = "f32",
+     .help = "How a GPU stores the KV cache: f32, or int8 (int8 values and FP16 keys: about 2.6 "
+             "times the tokens in the same memory; can change the output slightly). The CPU always "
+             "uses f32",
+     .choices = kKvDtypes,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.gpu_kv_dtype = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.gpu_kv_dtype; }},
     {.name = "kv-cache-mib",
      .env = "ULIE_KV_CACHE_MIB",
      .type = ConfigValueType::kInt,

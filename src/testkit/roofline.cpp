@@ -27,14 +27,14 @@ double layer_linear_params(const ModelShape& s) {
     return q + kv + o + mlp;
 }
 
-double decode_bytes_per_token(const ModelShape& s, double context, double weight_bytes) {
+double decode_bytes_per_token(const ModelShape& s, double context, double weight_bytes,
+                              double kv_bytes) {
     const double linear = (s.layers * layer_linear_params(s)) + (s.vocab * s.hidden);
     const double norms = ((2.0 * s.layers) + 1.0) * s.hidden;
     const double embedding_row = s.hidden;
     const double kv_per_token = 2.0 * s.layers * s.kv_heads * s.head_dim;  // K and V, all layers
-    constexpr double kKvBytes = 4.0;                                       // FP32 cache
     return (weight_bytes * (linear + norms + embedding_row)) +
-           (kKvBytes * kv_per_token * (context + 1.0));
+           (kv_bytes * kv_per_token * (context + 1.0));
 }
 
 double prefill_flops(const ModelShape& s, double tokens) {

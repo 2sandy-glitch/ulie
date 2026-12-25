@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -23,8 +24,10 @@
 #include "backends/cpu/attention/paged_kv.h"
 #include "gpu_device.h"
 #include "gpu_ops.h"
+#include "int8_kv_twin.h"
 #include "ops/device.h"
 #include "twin_harness.h"
+#include "ulie/dtype.h"
 
 namespace {
 
@@ -153,6 +156,13 @@ struct Layer {
     PoisonedArray v_gpu;
     ulie::cpu::PagedKvLayer cpu;
     ulie::gpu::PagedKvView gpu;
+    // int8 storage (ST2). k_cpu and v_cpu then hold the twin's numbers read back as FP32, so the
+    // FP32 oracle over `cpu` is the oracle of the int8 kernels too.
+    bool int8 = false;
+    ulie_test::Int8KvTwin twin;
+    Buffer k16_gpu;
+    Buffer v8_gpu;
+    PoisonedArray v_scale_gpu;
 };
 
 Layer fill_layer(Gpu& g, const Shape& s, const Pages& p, std::mt19937& rng) {
@@ -194,6 +204,51 @@ Layer fill_layer(Gpu& g, const Shape& s, const Pages& p, std::mt19937& rng) {
     return L;
 }
 
+// The same with int8 storage on both sides, from the same kind of FP32 rows.
+Layer fill_int8_layer(Gpu& g, const Shape& s, const Pages& p, std::mt19937& rng) {
+    Layer L;
+    L.int8 = true;
+    const size_t row = s.kv_heads * s.head_dim;
+    const size_t slots = p.num_blocks * s.block_size;
+    const size_t n = p.slots.size();
+    const std::vector<float> k = random_floats(n * row, rng);
+    const std::vector<float> v = random_floats(n * row, rng);
+
+    L.twin.resize(slots, s.kv_heads, s.head_dim, ulie_test::poison());
+    L.k16_gpu = raw_to_device(*g.dev, L.twin.k);
+    L.v8_gpu = raw_to_device(*g.dev, L.twin.v);
+    L.v_scale_gpu = *ulie_test::alloc_poisoned(*g.dev, slots * s.kv_heads);
+    const auto twin = L.twin.layer(p.num_blocks, s.block_size, s.kv_heads, s.head_dim);
+    EXPECT_TRUE(ulie::cpu::paged_kv_write_int8(twin, p.slots.data(), n, k.data(), v.data()).ok());
+    L.k_cpu.resize(slots * row);
+    L.v_cpu.resize(slots * row);
+    ulie::cpu::dequantize_kv(twin, L.k_cpu.data(), L.v_cpu.data());
+    L.cpu = {.k = L.k_cpu.data(),
+             .v = L.v_cpu.data(),
+             .num_blocks = p.num_blocks,
+             .block_size = s.block_size,
+             .kv_heads = s.kv_heads,
+             .head_dim = s.head_dim};
+    L.gpu = {.num_blocks = p.num_blocks,
+             .block_size = s.block_size,
+             .kv_heads = s.kv_heads,
+             .head_dim = s.head_dim,
+             .k16 = static_cast<uint16_t*>(L.k16_gpu.data()),
+             .v8 = static_cast<int8_t*>(L.v8_gpu.data()),
+             .v_scale = L.v_scale_gpu.data()};
+    const PoisonedArray k_in = to_device(*g.dev, k);
+    const PoisonedArray v_in = to_device(*g.dev, v);
+    const Buffer slots_d = raw_to_device(*g.dev, p.slots);
+    const Buffer bad = raw_to_device(*g.dev, std::vector<unsigned>{0});
+    EXPECT_TRUE(ulie::gpu::paged_kv_write(
+                    *g.dev, L.gpu, static_cast<const int64_t*>(slots_d.data()), n, k_in.data(),
+                    v_in.data(), static_cast<unsigned*>(bad.data()), *g.stream)
+                    .ok());
+    EXPECT_TRUE(g.stream->synchronize().ok());
+    EXPECT_EQ(read_counter(*g.dev, bad), 0U);
+    return L;
+}
+
 // The error bound of one GPU attention output against the double oracle, from the FP32 rounding of
 // each step (u = 2^-24, d = head_dim, n = visible keys, S = max_j |scale| * sum_i |q_i| |k_j,i|):
 //   each score is off by at most e_s = (d + 2) u S (dot product of d terms, then the scale);
@@ -229,13 +284,17 @@ std::vector<float> attention_bounds(const Shape& s, const Pages& p, const Layer&
                 }
                 big_s = std::max(big_s, std::fabs(static_cast<double>(scale)) * sum);
             }
-            const double e_s = static_cast<double>(d + 2) * kU * big_s;
+            // int8 KV (ST2): one rounding more for the row's scale and one for the oracle's
+            // read-back, in the scores here and in the values below.
+            const double scale_steps = L.int8 ? 2.0 : 0.0;
+            const double e_s = (static_cast<double>(d + 2) + scale_steps) * kU * big_s;
             // Split-KV adds one more rescaled merge per split (ST7).
             const double r = (2.0 * e_s) + (static_cast<double>((2 * n) + 16 + (4 * splits)) * kU);
             for (size_t i = 0; i < d; ++i) {
                 const size_t at = ((t * s.n_heads) + h) * d + i;
-                const double e = ((2.0 * r) + (static_cast<double>(n) * kU)) * big_v[i] +
-                                 (kU * std::fabs(static_cast<double>(want[at])));
+                const double e =
+                    ((2.0 * r) + ((static_cast<double>(n) + scale_steps) * kU)) * big_v[i] +
+                    (kU * std::fabs(static_cast<double>(want[at])));
                 bound[at] = static_cast<float>(e);
             }
         }
@@ -482,6 +541,128 @@ TEST(GpuPagedAttention, BadTokensGiveZerosAndAreCounted) {
     }
 }
 
+// ---- int8 KV (ST2, #70) -------------------------------------------------------------------------
+
+// The int8 write gives the CPU twin's bytes and scales exactly and touches no other slot.
+TEST(GpuInt8Kv, WriteEqualsTheCpuTwinByteForByte) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(70);
+    for (const Shape& s : kShapes) {
+        const Pages p = make_pages(kLengths, s.block_size, rng);
+        Layer L = fill_int8_layer(g, s, p, rng);
+        std::vector<uint16_t> k(L.twin.k.size());
+        ASSERT_TRUE(
+            g.dev->copy_to_host(k.data(), L.k16_gpu, 0, k.size() * sizeof(uint16_t), nullptr).ok());
+        EXPECT_EQ(k, L.twin.k) << name(s);
+        std::vector<int8_t> v(L.twin.v.size());
+        ASSERT_TRUE(g.dev->copy_to_host(v.data(), L.v8_gpu, 0, v.size(), nullptr).ok());
+        EXPECT_EQ(v, L.twin.v) << name(s);
+        auto scale = ulie_test::download_checked(*g.dev, L.v_scale_gpu);
+        ASSERT_TRUE(scale.ok()) << name(s) << ": " << scale.status().message();
+        for (size_t i = 0; i < scale->size(); ++i) {
+            ASSERT_EQ(std::bit_cast<uint32_t>((*scale)[i]),
+                      std::bit_cast<uint32_t>(L.twin.v_scale[i]))
+                << name(s) << " scale " << i;
+        }
+    }
+}
+
+// Rows without a usable scale: zeros, the smallest denormals, an infinity and a NaN. As keys they
+// cover FP16 overflow, underflow and subnormals.
+TEST(GpuInt8Kv, OddRowsEqualTheCpuTwin) {
+    ULIE_NEED_GPU(g);
+    constexpr size_t kDim = 5;
+    const float inf = std::numeric_limits<float>::infinity();
+    const float tiny = std::numeric_limits<float>::denorm_min();
+    const std::vector<float> rows{0,      0,      0,
+                                  0,      0,  // zeros
+                                  tiny,   -tiny,  0,
+                                  tiny,   0,  // no scale
+                                  1,      inf,    2,
+                                  3,      4,  // infinite scale
+                                  1,      2,      std::nanf(""),
+                                  3,      4,  // as an infinity
+                                  1e-42F, 2e-42F, -3e-42F,
+                                  0,      4e-42F,  // a denormal scale
+                                  70000,  -65519, 65504,
+                                  6e-8F,  -3e-6F};  // the ends of the FP16 range
+    const size_t n = rows.size() / kDim;
+    std::vector<int8_t> want(rows.size());
+    std::vector<float> want_scale(n);
+    for (size_t t = 0; t < n; ++t) {
+        want_scale[t] =
+            ulie::cpu::quantize_kv_row(rows.data() + (t * kDim), kDim, want.data() + (t * kDim));
+    }
+    const PoisonedArray in = to_device(*g.dev, rows);
+    const Buffer slots = raw_to_device(*g.dev, std::vector<int64_t>{0, 1, 2, 3, 4, 5});
+    const Buffer k16 =
+        raw_to_device(*g.dev, std::vector<uint16_t>(rows.size(), ulie_test::kUnwrittenF16));
+    const Buffer v8 =
+        raw_to_device(*g.dev, std::vector<int8_t>(rows.size(), ulie_test::kUnwrittenInt8));
+    auto v_scale = ulie_test::alloc_poisoned(*g.dev, n);
+    ASSERT_TRUE(v_scale.ok());
+    const ulie::gpu::PagedKvView kv{.num_blocks = n,
+                                    .block_size = 1,
+                                    .kv_heads = 1,
+                                    .head_dim = kDim,
+                                    .k16 = static_cast<uint16_t*>(k16.data()),
+                                    .v8 = static_cast<int8_t*>(v8.data()),
+                                    .v_scale = v_scale->data()};
+    ASSERT_TRUE(ulie::gpu::paged_kv_write(*g.dev, kv, static_cast<const int64_t*>(slots.data()), n,
+                                          in.data(), in.data(), nullptr, *g.stream)
+                    .ok());
+    ASSERT_TRUE(g.stream->synchronize().ok());
+    std::vector<uint16_t> keys(rows.size());
+    ASSERT_TRUE(
+        g.dev->copy_to_host(keys.data(), k16, 0, keys.size() * sizeof(uint16_t), nullptr).ok());
+    for (size_t i = 0; i < rows.size(); ++i) {
+        EXPECT_EQ(keys[i], ulie::f32_to_f16_bits(rows[i])) << "key " << i;
+    }
+    std::vector<int8_t> got(rows.size());
+    ASSERT_TRUE(g.dev->copy_to_host(got.data(), v8, 0, got.size(), nullptr).ok());
+    EXPECT_EQ(got, want);
+    EXPECT_EQ(*ulie_test::download_checked(*g.dev, *v_scale), want_scale);
+}
+
+// Every shape through the decode, split-KV and prefill kernels against the oracle over the CPU
+// twin's numbers.
+TEST(GpuInt8Kv, AttentionMatchesOracleOverShuffledPages) {
+    ULIE_NEED_GPU(g);
+    std::mt19937 rng(7000);
+    for (const Shape& s : kShapes) {
+        SCOPED_TRACE(name(s));
+        const Pages p = make_pages(kLengths, s.block_size, rng);
+        Layer L = fill_int8_layer(g, s, p, rng);
+        std::vector<int32_t> seq;
+        std::vector<int32_t> pos;
+        for (size_t i = 0; i < kLengths.size(); ++i) {
+            seq.push_back(static_cast<int32_t>(i));
+            pos.push_back(static_cast<int32_t>(kLengths[i] - 1));
+        }
+        check_attention(g, s, p, L, seq, pos, rng);
+        const SplitCase split{.chunk = 32, .max_splits = 5};
+        check_attention(g, s, p, L, seq, pos, rng, false, &split);
+        check_attention(g, s, p, L, p.tok_seq, p.tok_pos, rng, true);
+    }
+}
+
+// A view with only part of the int8 storage is refused.
+TEST(GpuInt8Kv, RefusesIncompleteStorage) {
+    ULIE_NEED_GPU(g);
+    int8_t q = 0;
+    float dummy = 0.0F;
+    const int64_t slot = 0;
+    const ulie::gpu::PagedKvView kv{.num_blocks = 1,
+                                    .block_size = 1,
+                                    .kv_heads = 1,
+                                    .head_dim = 1,
+                                    .v8 = &q,
+                                    .v_scale = &dummy};
+    EXPECT_EQ(
+        ulie::gpu::paged_kv_write(*g.dev, kv, &slot, 1, &dummy, &dummy, nullptr, *g.stream).code(),
+        ulie::ErrorCode::kInvalidArgument);
+}
+
 // ---- Split-KV (ST7, D48) ------------------------------------------------------------------------
 
 TEST(GpuSplitKv, SplitCountFollowsChunkAndCap) {
@@ -608,10 +789,18 @@ TEST(GpuSplitKv, RefusesAMissingOrSmallWorkspace) {
     const int32_t zero = 0;
     const ulie::gpu::PagedKvView kv{
         .k = &dummy, .v = &dummy, .num_blocks = 1, .block_size = 1, .kv_heads = 1, .head_dim = 4};
-    const ulie::gpu::PagedAttentionArgs a{.n_tokens = 1, .n_heads = 1, .n_kv_heads = 1,
-                                          .head_dim = 4, .scale = 1.0F, .q = &dummy,
-                                          .out = &dummy, .positions = &zero, .token_seq = &zero,
-                                          .n_seqs = 1, .indptr = &zero, .indices = &zero};
+    const ulie::gpu::PagedAttentionArgs a{.n_tokens = 1,
+                                          .n_heads = 1,
+                                          .n_kv_heads = 1,
+                                          .head_dim = 4,
+                                          .scale = 1.0F,
+                                          .q = &dummy,
+                                          .out = &dummy,
+                                          .positions = &zero,
+                                          .token_seq = &zero,
+                                          .n_seqs = 1,
+                                          .indptr = &zero,
+                                          .indices = &zero};
     EXPECT_EQ(ulie::gpu::paged_attention_split(*g.dev, a, kv, {.max_splits = 4, .chunk = 2}, 8,
                                                nullptr, *g.stream)
                   .code(),

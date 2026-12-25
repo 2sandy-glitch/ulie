@@ -104,6 +104,16 @@ struct PagedKvView {
     size_t block_size = 0;
     size_t kv_heads = 0;
     size_t head_dim = 0;
+    // int8 storage (ST2), the format of cpu::PagedKvInt8Layer: when v8 is set, the KV write
+    // converts into these and the attention kernels read them; k and v are not used.
+    uint16_t* k16 = nullptr;   // FP16 bits, [num_blocks][block_size][kv_heads][head_dim]
+    int8_t* v8 = nullptr;      // the same shape
+    float* v_scale = nullptr;  // [num_blocks][block_size][kv_heads]
+
+    // Every buffer of the storage in use is set.
+    [[nodiscard]] bool has_storage() const noexcept {
+        return v8 != nullptr ? k16 != nullptr && v_scale != nullptr : k != nullptr && v != nullptr;
+    }
 };
 
 // The largest head_dim paged_attention takes (every supported model family is at or under it).
@@ -149,11 +159,17 @@ struct SplitKvWork {
     size_t max_splits = 0;     // most splits per token
     size_t chunk = 0;          // keys per split before the cap: a context of at most chunk keys
                                // is not split
+    // Device memory holding split_kv_len() for this step; null: passed to the kernel by value. A
+    // captured graph needs it, because the length grows with the context while the graph is kept.
+    const uint32_t* split_len = nullptr;
 };
 
 // The number of splits paged_attention_split uses for a step whose longest visible context is
 // `max_visible` keys: 1 when it fits one chunk, else ceil(max_visible / chunk) up to max_splits.
 size_t split_kv_count(const SplitKvWork& work, size_t max_visible);
+
+// Keys per range: ceil(max_visible / split_kv_count()).
+size_t split_kv_len(const SplitKvWork& work, size_t max_visible);
 
 // paged_attention with each token's keys cut into split_kv_count() ranges of
 // ceil(max_visible / splits) keys: one block per (token, head, range), each writing an

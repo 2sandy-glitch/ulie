@@ -267,12 +267,14 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
     // Bytes per weight in the decode roofline, and the dtype recorded: FP32 unless the GPU model
     // stores its weights in 16 bits (#59).
     double weight_bytes_per_param = 4.0;
+    double kv_bytes_per_number = 4.0;
     std::string weights_dtype = "f32";
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
     GpuBenchModel gpu_model;
     if (gpu) {
         auto m = make_gpu_bench_model(*host, device, ec, max_model_len, options.forced_impls,
-                                      options.gpu_weight_dtype, options.logger);
+                                      options.gpu_weight_dtype, options.decode_graphs,
+                                      options.gpu_kv_dtype, options.logger);
         if (!m.ok()) {
             out.error = m.status().to_string();
             return out;
@@ -280,6 +282,10 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
         gpu_model = std::move(m).value();
         weights_dtype = std::string(dtype_name(gpu_model.model->weight_dtype()));
         weight_bytes_per_param = static_cast<double>(dtype_size(gpu_model.model->weight_dtype()));
+        if (gpu_model.model->kv_dtype() == DType::kI8) {
+            // FP16 keys, one-byte values and 4 bytes per value row for its scale.
+            kv_bytes_per_number = 1.5 + (2.0 / static_cast<double>(config.head_dim));
+        }
         make = [&](engine::OutputSink sink) {
             return engine::Engine::create(ec, config, gpu_model.factory, std::move(sink),
                                           options.logger);
@@ -334,9 +340,9 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
                     ttft.push_back(Seconds(t.tokens.front() - t.submitted).count() * 1e3);
                 },
                 &why);
-        const double limit =
-            bandwidth * 1e9 /
-            decode_bytes_per_token(shape, kPromptTokens + (decode / 2.0), weight_bytes_per_param);
+        const double limit = bandwidth * 1e9 /
+                             decode_bytes_per_token(shape, kPromptTokens + (decode / 2.0),
+                                                    weight_bytes_per_param, kv_bytes_per_number);
         add(scenario("decode-b1", device.id(), reps,
                      {{"decode_tokens_per_s", metric(tps, "tokens/s")},
                       {"time_per_token", metric(itl, "ms")},

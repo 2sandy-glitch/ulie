@@ -1,0 +1,361 @@
+{
+ "date": "2026-12-22",
+ "machine": "pc-1",
+ "gpu": "NVIDIA RTX A4000 16 GB (sm_86), Ubuntu 24.04 on WSL2",
+ "task": "#130 / ST1 (#60): use_device() caches the current device",
+ "before": "dev/dec-2026 at b570b27 (dev02 tree)",
+ "after": "feat/ST1-decode-graphs at e2cb9eb (st1 tree)",
+ "command": "ulie bench --golden <golden> --gpu-weight-dtype <f32|bf16> --label pc-1 --output <file>",
+ "runs": {
+  "r1-q06-bf16-dev02": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 21.868612720575033,
+    "decode_tokens_per_s": 46.42938335131465,
+    "time_per_token": 21.53808488976378,
+    "ttft": 26.474526
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 47.81243226151092,
+    "prefill_tokens_per_s": 3189.166123626007,
+    "ttft": 160.543534
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 21.067235,
+    "itl_p95": 43.87009,
+    "itl_p99": 68.219335,
+    "throughput": 311.47120731339385,
+    "ttft_p50": 69.03074500000001,
+    "ttft_p95": 178.714762,
+    "ttft_p99": 178.714762
+   }
+  },
+  "r1-q06-bf16-st1": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 35.339813169986165,
+    "decode_tokens_per_s": 81.07629142022863,
+    "time_per_token": 12.334061937007872,
+    "ttft": 19.414635999999998
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 53.13626960436226,
+    "prefill_tokens_per_s": 3612.942786073127,
+    "ttft": 141.712734
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 16.791431,
+    "itl_p95": 19.943322,
+    "itl_p99": 24.201694999999997,
+    "throughput": 450.1010677332693,
+    "ttft_p50": 61.478905,
+    "ttft_p95": 153.712237,
+    "ttft_p99": 153.712237
+   }
+  },
+  "r1-q06-f32-dev02": {
+   "dtype": "f32",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 43.47609499683049,
+    "decode_tokens_per_s": 42.944881544719,
+    "time_per_token": 23.285662086614174,
+    "ttft": 40.019891
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 30.53001182164043,
+    "prefill_tokens_per_s": 2192.3405914151326,
+    "ttft": 233.540355
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 42.036224,
+    "itl_p95": 102.176535,
+    "itl_p99": 178.398851,
+    "throughput": 154.38401152921705,
+    "ttft_p50": 174.32303,
+    "ttft_p95": 432.922785,
+    "ttft_p99": 432.922785
+   }
+  },
+  "r1-q06-f32-st1": {
+   "dtype": "f32",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 46.61667035405886,
+    "decode_tokens_per_s": 61.059406667956445,
+    "time_per_token": 16.37749291338583,
+    "ttft": 34.364115
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 21.684074539746998,
+    "prefill_tokens_per_s": 1601.5631155910476,
+    "ttft": 319.687682
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 22.696959,
+    "itl_p95": 29.722404,
+    "itl_p99": 41.432261,
+    "throughput": 320.1517573355379,
+    "ttft_p50": 146.61212400000002,
+    "ttft_p95": 374.65121600000003,
+    "ttft_p99": 374.65121600000003
+   }
+  },
+  "r1-q3b-bf16-dev02": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 43.723644294355886,
+    "decode_tokens_per_s": 17.75493293088625,
+    "time_per_token": 56.32237552755905,
+    "ttft": 76.151983
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 96.08562337056414,
+    "prefill_tokens_per_s": 1310.8687133364008,
+    "ttft": 390.58068499999996
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 59.136981,
+    "itl_p95": 126.13298300000001,
+    "itl_p99": 217.243198,
+    "throughput": 111.06254416914811,
+    "ttft_p50": 225.207871,
+    "ttft_p95": 553.347249,
+    "ttft_p99": 553.347249
+   }
+  },
+  "r1-q3b-bf16-st1": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 58.1644811985196,
+    "decode_tokens_per_s": 29.67646038229576,
+    "time_per_token": 33.696741023622046,
+    "ttft": 57.025583
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 130.54549267290813,
+    "prefill_tokens_per_s": 1808.8344605575166,
+    "ttft": 283.0552
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 33.867132,
+    "itl_p95": 44.42974,
+    "itl_p99": 62.845629,
+    "throughput": 193.3257868990007,
+    "ttft_p50": 209.594253,
+    "ttft_p95": 569.6072330000001,
+    "ttft_p99": 569.6072330000001
+   }
+  },
+  "r2-q06-bf16-dev02": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 21.39671707961359,
+    "decode_tokens_per_s": 35.13001299009682,
+    "time_per_token": 28.465688307086616,
+    "ttft": 31.120223
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 43.76058430031229,
+    "prefill_tokens_per_s": 2814.226236823437,
+    "ttft": 181.93277899999998
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 26.112347,
+    "itl_p95": 74.453271,
+    "itl_p99": 108.158163,
+    "throughput": 229.42663417183726,
+    "ttft_p50": 85.590235,
+    "ttft_p95": 212.800812,
+    "ttft_p99": 212.800812
+   }
+  },
+  "r2-q06-bf16-st1": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 31.00962394745977,
+    "decode_tokens_per_s": 79.53310774211957,
+    "time_per_token": 12.573380173228347,
+    "ttft": 20.967232999999997
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 46.699507741872786,
+    "prefill_tokens_per_s": 3403.4016401138747,
+    "ttft": 150.437725
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 16.848601000000002,
+    "itl_p95": 19.588373,
+    "itl_p99": 23.60665,
+    "throughput": 447.0981216050899,
+    "ttft_p50": 64.511469,
+    "ttft_p95": 156.080052,
+    "ttft_p99": 156.080052
+   }
+  },
+  "r2-q06-f32-dev02": {
+   "dtype": "f32",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 48.609115795491,
+    "decode_tokens_per_s": 46.1312001604802,
+    "time_per_token": 21.677302921259844,
+    "ttft": 39.935303999999995
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 23.12952064060859,
+    "prefill_tokens_per_s": 1692.6831348183537,
+    "ttft": 302.478349
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 41.355748999999996,
+    "itl_p95": 86.421161,
+    "itl_p99": 150.781388,
+    "throughput": 162.45056613011738,
+    "ttft_p50": 132.599722,
+    "ttft_p95": 321.743487,
+    "ttft_p99": 321.743487
+   }
+  },
+  "r2-q06-f32-st1": {
+   "dtype": "f32",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 56.06606956994121,
+    "decode_tokens_per_s": 60.86881543694814,
+    "time_per_token": 16.428773795275593,
+    "ttft": 35.620363000000005
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 22.013495680409655,
+    "prefill_tokens_per_s": 1709.8640725855735,
+    "ttft": 299.439007
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 22.329029,
+    "itl_p95": 28.569716,
+    "itl_p99": 37.830602999999996,
+    "throughput": 323.4133299552811,
+    "ttft_p50": 181.88728300000002,
+    "ttft_p95": 386.762808,
+    "ttft_p99": 386.762808
+   }
+  },
+  "r2-q3b-bf16-dev02": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 48.68601624163429,
+    "decode_tokens_per_s": 19.930142627956574,
+    "time_per_token": 50.17525557480315,
+    "ttft": 69.63968
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 95.08851530964643,
+    "prefill_tokens_per_s": 1351.965698581154,
+    "ttft": 378.707833
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 60.627563,
+    "itl_p95": 128.139467,
+    "itl_p99": 198.707031,
+    "throughput": 109.53944907977882,
+    "ttft_p50": 198.91768100000002,
+    "ttft_p95": 483.541222,
+    "ttft_p99": 483.541222
+   }
+  },
+  "r2-q3b-bf16-st1": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "decode-b1": {
+    "passed": null,
+    "roofline_pct": 70.52478010319984,
+    "decode_tokens_per_s": 26.919807016838085,
+    "time_per_token": 37.14736882677166,
+    "ttft": 57.761818
+   },
+   "prefill-512": {
+    "passed": null,
+    "roofline_pct": 80.6148431116185,
+    "prefill_tokens_per_s": 1401.729785477494,
+    "ttft": 365.26298099999997
+   },
+   "serve-8": {
+    "passed": null,
+    "roofline_pct": null,
+    "itl_p50": 40.586754,
+    "itl_p95": 46.769493000000004,
+    "itl_p99": 57.378975,
+    "throughput": 177.45188769410376,
+    "ttft_p50": 235.862886,
+    "ttft_p95": 555.4526199999999,
+    "ttft_p99": 555.4526199999999
+   }
+  }
+ },
+ "conditions_before_each_run": {
+  "r1-q06-f32-dev02": "81.80, 39 %, 7048 MiB, 540 MHz",
+  "r1-q06-f32-st1": "93.00, 10 %, 7054 MiB, 1665 MHz",
+  "r1-q06-bf16-dev02": "94.40, 10 %, 7046 MiB, 1785 MHz",
+  "r1-q06-bf16-st1": "95.80, 14 %, 7032 MiB, 1635 MHz",
+  "r1-q3b-bf16-dev02": "95.50, 15 %, 7084 MiB, 1635 MHz",
+  "r1-q3b-bf16-st1": "94.00, 14 %, 2597 MiB, 1680 MHz",
+  "r2-q06-f32-st1": "94.60, 14 %, 2568 MiB, 1575 MHz",
+  "r2-q06-f32-dev02": "94.20, 18 %, 2520 MiB, 1740 MHz",
+  "r2-q06-bf16-st1": "92.70, 14 %, 2512 MiB, 1665 MHz",
+  "r2-q06-bf16-dev02": "94.70, 17 %, 2526 MiB, 1680 MHz",
+  "r2-q3b-bf16-st1": "92.10, 11 %, 2121 MiB, 1590 MHz",
+  "r2-q3b-bf16-dev02": "93.50, 16 %, 2058 MiB, 1710 MHz"
+ }
+}

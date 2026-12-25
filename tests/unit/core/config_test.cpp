@@ -63,6 +63,8 @@ const std::map<std::string, std::array<std::string, 3>>& sample_values() {
         {"max-num-seqs", {"1", "2", "3"}},
         {"max-num-batched-tokens", {"100", "200", "300"}},
         {"split-kv-chunk", {"0", "128", "1024"}},
+        {"decode-graphs", {"off", "on", "auto"}},
+        {"gpu-kv-dtype", {"int8", "f32", "int8"}},
         {"kv-cache-mib", {"64", "512", "4096"}},
         {"chunked-prefill", {"off", "on", "off"}},
         {"prefix-caching", {"off", "on", "off"}},
@@ -389,6 +391,8 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
         "device = \"cuda:1\"\n"
         "gpu-weight-dtype = \"f16\"\n"
         "split-kv-chunk = 64\n"
+        "decode-graphs = \"off\"\n"
+        "gpu-kv-dtype = \"int8\"\n"
         "chunked-prefill = \"off\"\n"
         "prefix-caching = \"off\"\n"
         "\n");
@@ -403,6 +407,8 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_EQ(config.force_impl, "gemm:blocked");
     EXPECT_EQ(config.gpu_weight_dtype, "f16");
     EXPECT_EQ(config.split_kv_chunk, 64);
+    EXPECT_EQ(config.decode_graphs, "off");
+    EXPECT_EQ(config.gpu_kv_dtype, "int8");
     EXPECT_EQ(config.max_num_seqs, 16);
     EXPECT_EQ(config.max_num_batched_tokens, 4096);
     EXPECT_EQ(config.api_key_file, "/run/secrets/ulie.key");

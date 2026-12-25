@@ -31,8 +31,10 @@ double layer_linear_params(const ModelShape& s);
 // Bytes one batch-1 decode step reads and writes at `context` cached tokens: every linear weight
 // of every layer and the LM head (vocab x hidden) once, the norm weights, one embedding row, the
 // cached K and V of every layer, and the new token's K and V. `weight_bytes` per weight (4 for
-// FP32). The memory-bound limit is measured bandwidth / this.
-double decode_bytes_per_token(const ModelShape& s, double context, double weight_bytes);
+// FP32), `kv_bytes` per cached number (4 for FP32). The memory-bound limit is measured
+// bandwidth / this.
+double decode_bytes_per_token(const ModelShape& s, double context, double weight_bytes,
+                              double kv_bytes = 4.0);
 
 // FLOPs of one prefill of `tokens` tokens: 2 per multiply-add of every linear layer for every
 // token, causal attention (QK^T and PV over 1..tokens keys), and the LM head for the last token

@@ -166,6 +166,15 @@ Opening a file does not mean ULIE can run it: dequantisation (T42, T43) and the 
 decide which types load. Verified on Qwen's Qwen3-0.6B Q8_0 and a Qwen3-0.6B Q4_K_M, both pinned by
 revision and SHA-256 in `src/models/manifests/`.
 
+## Note: 16-bit GPU weights (ST8) and the FP32 host copy (ST9)
+
+ST8 (#59) stores the large weights on the GPU in BF16 or FP16, but the loader path is unchanged:
+`WeightStore` (T11) still widens every tensor to FP32 in host memory, and the GPU model converts
+that copy to 16 bits for the upload. So loading a 16-bit GPU model still needs a full FP32 copy
+of the weights in host memory (Qwen2.5-3B: 12.34 GB). `ulie serve` frees it after the upload;
+`ulie bench` keeps it for the whole run. ST9 (#169) loads 16-bit weights for the GPU without the
+FP32 copy; Mistral-7B (T39, about 29 GB in FP32) needs it.
+
 ## Not in v0.1.0
 
 GGUF reader, threaded or O_DIRECT reads, on-GPU slicing for tensor parallelism, INT4 layouts.
