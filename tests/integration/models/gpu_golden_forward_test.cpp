@@ -640,6 +640,165 @@ INSTANTIATE_TEST_SUITE_P(Graphs, GpuGraphGolden,
                                     std::string(ulie::dtype_name(std::get<1>(param.param)));
                          });
 
+// ST2 (#70): int8 KV against FP32 KV on the golden prompts. There is no quality bar yet (Santhosh
+// sets it after these numbers), so this asserts only that the run works and every logit is
+// finite, and prints what a bar would judge. Each prompt gets a greedy continuation with FP32 KV;
+// the int8 run is fed the same tokens, so every step compares the same context.
+using KvParam = std::tuple<std::string, ulie::DType>;
+
+class GpuInt8KvGolden : public GoldenRun, public ::testing::WithParamInterface<KvParam> {
+protected:
+    static constexpr std::size_t kSteps = 128;
+
+    // One prompt from an empty cache: the logits of every step. Decodes greedily when `ids` holds
+    // only the prompt (and appends to it), else feeds the given tokens.
+    std::vector<std::vector<float>> decode(const Prompt& p, std::vector<int32_t>& ids) {
+        const auto vocab = static_cast<std::size_t>(model_->config().vocab_size);
+        const bool greedy = ids.size() == p.input.size();
+        std::vector<int32_t> blocks(kLimits.max_blocks_per_seq);
+        for (std::size_t b = 0; b < blocks.size(); ++b) {
+            blocks[b] = static_cast<int32_t>(b);
+        }
+        const std::vector<int32_t> indptr{0, static_cast<int32_t>(blocks.size())};
+        std::vector<std::vector<float>> out;
+        std::size_t done = 0;
+        for (std::size_t s = 0; s < kSteps; ++s) {
+            const std::size_t end = p.input.size() + s;
+            const std::vector<int32_t> step(ids.begin() + static_cast<long>(done),
+                                            ids.begin() + static_cast<long>(end));
+            std::vector<int32_t> positions(step.size());
+            for (std::size_t i = 0; i < step.size(); ++i) {
+                positions[i] = static_cast<int32_t>(done + i);
+            }
+            const std::vector<int32_t> seq(step.size(), 0);
+            const std::vector<int32_t> last{static_cast<int32_t>(step.size() - 1)};
+            out.emplace_back(vocab);
+            const ulie::Status status = model_->forward_paged({.token_ids = step,
+                                                               .positions = positions,
+                                                               .token_seq = seq,
+                                                               .indptr = indptr,
+                                                               .indices = blocks,
+                                                               .logit_tokens = last},
+                                                              out.back());
+            EXPECT_TRUE(status.ok()) << status.to_string();
+            done = end;
+            if (greedy) {
+                ids.push_back(argmax(out.back()));
+            }
+        }
+        return out;
+    }
+
+    static int32_t argmax(const std::vector<float>& v) {
+        return static_cast<int32_t>(std::max_element(v.begin(), v.end()) - v.begin());
+    }
+
+    // KL(p || q) in nats of the softmax of two logit rows.
+    static double kl(const std::vector<float>& p, const std::vector<float>& q) {
+        const auto log_sum = [](const std::vector<float>& v) {
+            const double top = *std::max_element(v.begin(), v.end());
+            double sum = 0.0;
+            for (const float x : v) {
+                sum += std::exp(static_cast<double>(x) - top);
+            }
+            return top + std::log(sum);
+        };
+        const double zp = log_sum(p);
+        const double zq = log_sum(q);
+        double out = 0.0;
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            const double lp = static_cast<double>(p[i]) - zp;
+            out += std::exp(lp) * (lp - (static_cast<double>(q[i]) - zq));
+        }
+        return out;
+    }
+};
+
+TEST_P(GpuInt8KvGolden, ReportsDistanceToFp32Kv) {
+    const auto& [name, weights] = GetParam();
+    load(name, GpuKernelOptions{.weight_dtype = weights});
+    if (IsSkipped() || HasFatalFailure()) {
+        return;
+    }
+    const std::size_t fp32_bytes = model_->kv_bytes();
+    std::vector<std::vector<int32_t>> ids;
+    std::vector<std::vector<std::vector<float>>> want;
+    for (const Prompt& p : prompts_) {
+        ids.push_back(p.input);
+        want.push_back(decode(p, ids.back()));
+    }
+    model_.reset();
+    prompts_.clear();
+    load(name, GpuKernelOptions{.weight_dtype = weights, .kv_dtype = ulie::DType::kI8});
+    ASSERT_TRUE(model_ != nullptr);
+    std::vector<double> kls;
+    std::size_t same = 0;
+    std::size_t prompts_full = 0;
+    std::size_t golden_same = 0;
+    std::size_t golden_steps = 0;
+    double worst_logit = 0.0;
+    double worst_gap = 0.0;  // FP32-KV top-1 to top-2 gap at a step where the top token changed
+    for (std::size_t i = 0; i < prompts_.size(); ++i) {
+        SCOPED_TRACE(prompts_[i].id);
+        const auto got = decode(prompts_[i], ids[i]);
+        std::size_t here = 0;
+        for (std::size_t s = 0; s < got.size(); ++s) {
+            ASSERT_TRUE(
+                std::all_of(got[s].begin(), got[s].end(), [](float v) { return std::isfinite(v); }))
+                << "step " << s;
+            kls.push_back(kl(want[i][s], got[s]));
+            for (std::size_t j = 0; j < got[s].size(); ++j) {
+                worst_logit = std::max(worst_logit,
+                                       static_cast<double>(std::fabs(got[s][j] - want[i][s][j])));
+            }
+            const int32_t top = argmax(want[i][s]);
+            if (argmax(got[s]) == top) {
+                ++here;
+                continue;
+            }
+            std::vector<float> rest = want[i][s];
+            rest[static_cast<std::size_t>(top)] = -INFINITY;
+            const double gap = static_cast<double>(want[i][s][static_cast<std::size_t>(top)]) -
+                               static_cast<double>(*std::max_element(rest.begin(), rest.end()));
+            worst_gap = std::max(worst_gap, gap);
+            std::cout << "[gpu int8 kv] " << name << " " << prompts_[i].id << ": step " << s
+                      << " picks another token, FP32-KV top-1/top-2 gap " << gap << "\n";
+        }
+        same += here;
+        prompts_full += here == got.size() ? 1U : 0U;
+        // Free-running greedy ids against Hugging Face, up to the first difference.
+        std::vector<int32_t> own = prompts_[i].input;
+        decode(prompts_[i], own);
+        const std::vector<int32_t>& hf = prompts_[i].want;
+        golden_steps += hf.size();
+        for (std::size_t s = 0; s < hf.size() && own[prompts_[i].input.size() + s] == hf[s]; ++s) {
+            ++golden_same;
+        }
+    }
+    std::sort(kls.begin(), kls.end());
+    double sum = 0.0;
+    for (const double x : kls) {
+        sum += x;
+    }
+    std::cout << "[gpu int8 kv] " << name << " weights " << ulie::dtype_name(weights) << ": "
+              << same << "/" << kls.size() << " steps pick the FP32-KV token, " << prompts_full
+              << "/" << prompts_.size() << " prompts at every step; KL mean "
+              << sum / static_cast<double>(kls.size()) << " p99 " << kls[kls.size() * 99 / 100]
+              << " max " << kls.back() << " nats; max logit error " << worst_logit
+              << "; largest gap flipped " << worst_gap << "; greedy ids equal HF for "
+              << golden_same << "/" << golden_steps << " steps before divergence; KV bytes "
+              << fp32_bytes << " -> " << model_->kv_bytes() << "\n";
+}
+
+INSTANTIATE_TEST_SUITE_P(Int8Kv, GpuInt8KvGolden,
+                         ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3", "extra"),
+                                            ::testing::Values(ulie::DType::kF32,
+                                                              ulie::DType::kBF16)),
+                         [](const ::testing::TestParamInfo<KvParam>& param) {
+                             return param_name(std::get<0>(param.param)) + "_" +
+                                    std::string(ulie::dtype_name(std::get<1>(param.param)));
+                         });
+
 // #59 (ST8): BF16 and FP16 weights. tolerances.json has no 16-bit rule yet (D27: Santhosh sets
 // it after these numbers), so this test asserts only that the run works and every logit is
 // finite, and prints what a rule would judge: per prompt, how many greedy steps equal the golden

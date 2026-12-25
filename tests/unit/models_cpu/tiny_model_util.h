@@ -55,7 +55,8 @@ inline void append(Bytes& data, const std::vector<float>& v, DType dtype) {
 // Writes a safetensors file holding every expected weight of `config`, cycling F32, BF16 and F16,
 // and returns the floats written per name.
 inline std::vector<std::pair<std::string, std::vector<float>>> write_model(
-    const ModelConfig& config, const std::filesystem::path& p, bool with_lm_head) {
+    const ModelConfig& config, const std::filesystem::path& p, bool with_lm_head,
+    float qk_scale = 1.0F) {
     std::vector<std::pair<std::string, std::vector<float>>> written;
     std::string header = "{";
     Bytes data;
@@ -71,6 +72,13 @@ inline std::vector<std::pair<std::string, std::vector<float>>> write_model(
         }
         const DType dtype = dtypes.at(seed % 3);
         std::vector<float> v = values(n, seed++);
+        // Random queries and keys give attention scores far from 0, so softmax acts like arg-max.
+        if (t.name.find("q_proj") != std::string::npos ||
+            t.name.find("k_proj") != std::string::npos) {
+            for (float& x : v) {
+                x *= qk_scale;
+            }
+        }
         const std::size_t begin = data.size();
         append(data, v, dtype);
         if (header.size() > 1) {

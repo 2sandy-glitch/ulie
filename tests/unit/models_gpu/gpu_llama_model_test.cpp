@@ -311,12 +311,16 @@ protected:
             GTEST_SKIP() << "no GPU";
         }
         device_ = std::move(probe->devices.front());
+        load_model(1.0F);
+    }
+
+    void load_model(float qk_scale) {
         const char* text = std::get<0>(GetParam());
         write_text(dir_ / "config.json", text);
         auto config = ulie::models::parse_model_config(text);
         ASSERT_TRUE(config.ok()) << config.status().to_string();
         ulie::models::cpu::testing::write_model(*config, dir_ / "model.safetensors",
-                                                !config->tie_word_embeddings);
+                                                !config->tie_word_embeddings, qk_scale);
         auto cpu = LlamaCpuModel::load(dir_.path(), nullptr);
         ASSERT_TRUE(cpu.ok()) << cpu.status().to_string();
         cpu_ = std::make_unique<LlamaCpuModel>(std::move(cpu).value());
@@ -324,11 +328,12 @@ protected:
     }
 
     std::unique_ptr<GpuLlamaModel> make(DecodeGraphs graphs, bool generic = false,
-                                        std::size_t split_chunk = 8) {
+                                        std::size_t split_chunk = 8, DType kv = DType::kF32) {
         // Ranges of 8 keys, so the contexts below (up to 32 keys) cross several split counts.
         ulie::models::gpu::GpuKernelOptions kernels{.weight_dtype = std::get<1>(GetParam()),
                                                     .split_kv_chunk = split_chunk,
-                                                    .decode_graphs = graphs};
+                                                    .decode_graphs = graphs,
+                                                    .kv_dtype = kv};
         if (generic) {
             kernels.forced_impls = kGenericGemm;
         }
@@ -462,6 +467,36 @@ TEST_P(GpuDecodeGraphs, FailedCaptureFallsBackToEagerWithOneWarning) {
     EXPECT_FALSE(broken->graph_stats().enabled);
     EXPECT_EQ(broken->graph_stats().launches, 0U);
     EXPECT_EQ(lines_with("decode graphs failed; decode steps run eagerly"), 1);
+}
+
+// int8 KV (ST2): graphs replay it bit for bit, the logits stay near the FP32 KV ones but are not
+// the same, and the pool takes (3 head_dim + 4) / (8 head_dim) of the memory. Small queries and
+// keys keep softmax smooth, so a rounding error in a key cannot move a token's attention elsewhere.
+TEST_P(GpuDecodeGraphs, Int8KvIsCloseToFp32AndReplaysExactly) {
+    load_model(0.1F);
+    auto fp32 = make(DecodeGraphs::kOff);
+    auto eager = make(DecodeGraphs::kOff, false, 8, DType::kI8);
+    auto graphs = make(DecodeGraphs::kOn, false, 8, DType::kI8);
+    ASSERT_TRUE(fp32 && eager && graphs);
+    EXPECT_EQ(eager->kv_dtype(), DType::kI8);
+    EXPECT_EQ(eager->kv_bytes() * 64, fp32->kv_bytes() * 28);  // head_dim 8: 28 bytes for 64
+    const auto want = run(*eager);
+    for (int pass = 0; pass < 3; ++pass) {
+        expect_same_bits(run(*graphs), want);
+    }
+    EXPECT_GT(graphs->graph_stats().launches, 0U);
+    const auto exact = run(*fp32);
+    float err = 0.0F;
+    float scale = 0.0F;
+    for (std::size_t i = 0; i < exact.size(); ++i) {
+        for (std::size_t j = 0; j < exact[i].size(); ++j) {
+            err = std::max(err, std::fabs(want[i][j] - exact[i][j]));
+            scale = std::max(scale, std::fabs(exact[i][j]));
+        }
+    }
+    std::cout << "[int8 kv] largest logit error " << err << ", largest logit " << scale << "\n";
+    EXPECT_GT(err, 0.0F);
+    EXPECT_LT(err, 0.05F * scale);  // a wiring check (wrong scale or row), not a quality bar
 }
 
 std::string graphs_name(
