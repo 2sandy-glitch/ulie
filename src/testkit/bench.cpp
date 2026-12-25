@@ -271,8 +271,9 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
     GpuBenchModel gpu_model;
     if (gpu) {
-        auto m = make_gpu_bench_model(*host, device, ec, max_model_len, options.forced_impls,
-                                      options.gpu_weight_dtype, options.logger);
+        auto m =
+            make_gpu_bench_model(*host, device, ec, max_model_len, options.forced_impls,
+                                 options.gpu_weight_dtype, options.decode_graphs, options.logger);
         if (!m.ok()) {
             out.error = m.status().to_string();
             return out;

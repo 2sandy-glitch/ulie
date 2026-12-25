@@ -14,6 +14,24 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   (`src/loader/gguf/rust/`), called through the Rust shim. Selected with `-DULIE_GGUF_RUST=ON`
   (default OFF while both parsers exist); every GGUF reader test runs against both parsers, and the
   `gguf_diff_fuzz` target checks that they agree.
+- Split-KV decode attention, task ST7 (#65, D48): new setting `split-kv-chunk` (default 256,
+  `0` turns it off; `ULIE_SPLIT_KV_CHUNK`, `--split-kv-chunk`) for `ulie serve`. Long decode
+  contexts are split into ranges that run in parallel and are merged exactly; on the RTX A4000,
+  one-user decode of Qwen3-0.6B at ~3,410 prompt tokens is 2.2x faster.
+- Decode graphs, task ST1 (#60): new setting `decode-graphs` (`auto`, `on`, `off`; default `auto`:
+  on with CUDA, off with HIP; `ULIE_DECODE_GRAPHS`, `--decode-graphs`) for `ulie serve` and
+  `ulie bench`. Decode steps are replayed from a CUDA/HIP graph with one launch call; the output
+  is the same bits. GPU ops also select the device only when it changes. Qwen3-0.6B BF16 on the
+  RTX A4000: 88 -> 103 tok/s for one user, 468 -> 564 tok/s for eight.
+
+### Changed
+
+- 16-bit weights on the GPU, task ST8 (#59): new setting `gpu-weight-dtype` (`auto`, `f32`, `bf16`,
+  `f16`; default `auto`, `ULIE_GPU_WEIGHT_DTYPE`, `--gpu-weight-dtype`) for `ulie serve` and
+  `ulie bench`. `auto` stores the projection, embedding and LM-head weights in BF16 when the GPU
+  has BF16 maths, else FP16, else FP32; sums stay FP32. Half the GPU memory for the weights; on the
+  RTX A4000, Qwen2.5-3B decode 19.5 -> 28.7 tokens/s and prefill 2.8x faster. `ulie bench` records
+  the weight type in `dtype`. This changes the GPU default from FP32; `f32` keeps the old path.
 
 ## [0.1.0] - 2026-12-13
 

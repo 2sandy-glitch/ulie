@@ -1,0 +1,894 @@
+{
+ "date": "2026-12-25",
+ "machine": "pc-1",
+ "gpu": "NVIDIA RTX A4000 16 GB (sm_86), Ubuntu 24.04 on WSL2",
+ "task": "ST1 (#60): decode steps replayed from CUDA graphs",
+ "commit": "f58f60d",
+ "command": "ulie --device cuda:0 --gpu-weight-dtype <f32|bf16> --decode-graphs <off|on> bench --golden <golden> --label pc-1 --output <file>",
+ "failed_runs": {
+  "r3-q3b-bf16-on": "cudaStreamCreate failed: cudaErrorUnknown, during the weight upload"
+ },
+ "conditions": [
+  "20:02:12 r1-q06-f32-off 72.80, 23 %, 4308 MiB, 1020 MHz load 9.29",
+  "20:03:01 r1-q06-f32-on 94.70, 33 %, 4314 MiB, 1755 MHz load 10.88",
+  "20:03:48 r1-q06-bf16-off 93.90, 11 %, 4322 MiB, 1710 MHz load 10.84",
+  "20:04:24 r1-q06-bf16-on 95.10, 30 %, 4287 MiB, 1785 MHz load 9.80",
+  "20:04:51 r1-q3b-bf16-off 94.50, 8 %, 4230 MiB, 1665 MHz load 7.74",
+  "20:07:01 r1-q3b-bf16-on 94.90, 30 %, 3646 MiB, 1605 MHz load 6.78",
+  "20:09:04 r2-q06-f32-on 94.10, 31 %, 3287 MiB, 1635 MHz load 6.42",
+  "20:09:47 r2-q06-f32-off 93.50, 13 %, 3433 MiB, 1710 MHz load 6.11",
+  "20:10:25 r2-q06-bf16-on 93.40, 22 %, 3390 MiB, 1845 MHz load 5.39",
+  "20:10:54 r2-q06-bf16-off 93.90, 11 %, 3381 MiB, 1530 MHz load 4.86",
+  "20:11:25 r2-q3b-bf16-on 94.00, 3 %, 3387 MiB, 1665 MHz load 4.42",
+  "20:13:27 r2-q3b-bf16-off 94.00, 10 %, 3237 MiB, 1500 MHz load 3.85",
+  "20:14:58 r3-q06-f32-off 94.20, 12 %, 3136 MiB, 1800 MHz load 2.94",
+  "20:15:38 r3-q06-f32-on 93.40, 6 %, 3248 MiB, 1350 MHz load 2.77",
+  "20:16:14 r3-q06-bf16-off 93.20, 11 %, 3250 MiB, 1725 MHz load 2.97",
+  "20:16:44 r3-q06-bf16-on 94.70, 9 %, 3247 MiB, 1665 MHz load 3.16",
+  "20:17:12 r3-q3b-bf16-off 94.40, 12 %, 3280 MiB, 1440 MHz load 3.71",
+  "20:18:50 r3-q3b-bf16-on 94.00, 11 %, 3114 MiB, 1800 MHz load 2.48"
+ ],
+ "runs": {
+  "r1-q06-bf16-off": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "off",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 70.13906352280755,
+    "time_per_token": 14.25739024409449,
+    "ttft": 18.350603
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 4131.359179487537,
+    "ttft": 123.930159
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 16.200295,
+    "itl_p95": 22.472572,
+    "itl_p99": 28.758669,
+    "throughput": 452.1173246170482,
+    "ttft_p50": 49.72883,
+    "ttft_p95": 133.902535,
+    "ttft_p99": 133.902535
+   }
+  },
+  "r1-q06-bf16-on": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "on",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 103.39739959692193,
+    "time_per_token": 9.67142311023622,
+    "ttft": 22.304733
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 4334.531230140894,
+    "ttft": 118.121193
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 12.309446999999999,
+    "itl_p95": 15.983212,
+    "itl_p99": 23.385532,
+    "throughput": 598.1320555531689,
+    "ttft_p50": 48.882623,
+    "ttft_p95": 139.97898,
+    "ttft_p99": 139.97898
+   }
+  },
+  "r1-q06-f32-off": {
+   "dtype": "f32",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "off",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 53.374782715830044,
+    "time_per_token": 18.735439267716533,
+    "ttft": 39.549084
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 2732.2976662202227,
+    "ttft": 187.388075
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 27.937458,
+    "itl_p95": 33.495881999999995,
+    "itl_p99": 38.657484,
+    "throughput": 271.76387435265104,
+    "ttft_p50": 146.947122,
+    "ttft_p95": 337.361079,
+    "ttft_p99": 337.361079
+   }
+  },
+  "r1-q06-f32-on": {
+   "dtype": "f32",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "on",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 56.44924119989899,
+    "time_per_token": 17.715029976377952,
+    "ttft": 44.198388
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 1912.369278447907,
+    "ttft": 267.73071799999997
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 24.93375,
+    "itl_p95": 30.846807000000002,
+    "itl_p99": 37.247445,
+    "throughput": 288.7909212441612,
+    "ttft_p50": 164.05485000000002,
+    "ttft_p95": 389.01731099999995,
+    "ttft_p99": 389.01731099999995
+   }
+  },
+  "r1-q3b-bf16-off": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "graphs": "off",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 24.424416254730264,
+    "time_per_token": 40.94263664566929,
+    "ttft": 59.405087
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 1618.919799668034,
+    "ttft": 316.260262
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 45.189583,
+    "itl_p95": 55.622222,
+    "itl_p99": 69.2188,
+    "throughput": 170.55455964804472,
+    "ttft_p50": 250.22851899999998,
+    "ttft_p95": 596.4491790000001,
+    "ttft_p99": 596.4491790000001
+   }
+  },
+  "r1-q3b-bf16-on": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "graphs": "on",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 27.16319532166653,
+    "time_per_token": 36.81452009448819,
+    "ttft": 67.847008
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 1964.4064664991981,
+    "ttft": 260.638523
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 41.549108000000004,
+    "itl_p95": 49.677205,
+    "itl_p99": 56.378626000000004,
+    "throughput": 181.81097801012308,
+    "ttft_p50": 222.479238,
+    "ttft_p95": 515.23891,
+    "ttft_p99": 515.23891
+   }
+  },
+  "r2-q06-bf16-off": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "off",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 88.09963932132527,
+    "time_per_token": 11.350784267716536,
+    "ttft": 15.408097000000001
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 4415.616067702434,
+    "ttft": 115.95210999999999
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 15.081608999999998,
+    "itl_p95": 23.109197,
+    "itl_p99": 25.133765999999998,
+    "throughput": 468.2125604806602,
+    "ttft_p50": 52.700142,
+    "ttft_p95": 131.777807,
+    "ttft_p99": 131.777807
+   }
+  },
+  "r2-q06-bf16-on": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "on",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 102.33290944356338,
+    "time_per_token": 9.772027448818898,
+    "ttft": 15.282441
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 4201.174694394901,
+    "ttft": 121.870676
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 12.547134999999999,
+    "itl_p95": 18.266613,
+    "itl_p99": 22.852209,
+    "throughput": 564.4044241974009,
+    "ttft_p50": 45.923769,
+    "ttft_p95": 139.549399,
+    "ttft_p99": 139.549399
+   }
+  },
+  "r2-q06-f32-off": {
+   "dtype": "f32",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "off",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 66.35204179412084,
+    "time_per_token": 15.071126267716535,
+    "ttft": 27.098863
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 2828.3642665143566,
+    "ttft": 181.023359
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 19.565877,
+    "itl_p95": 29.151759,
+    "itl_p99": 33.294947,
+    "throughput": 345.4085028016372,
+    "ttft_p50": 128.839494,
+    "ttft_p95": 288.147088,
+    "ttft_p99": 288.147088
+   }
+  },
+  "r2-q06-f32-on": {
+   "dtype": "f32",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "on",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 62.20824958537528,
+    "time_per_token": 16.075038385826772,
+    "ttft": 40.01536
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 2131.4574110226745,
+    "ttft": 240.211227
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 19.193960999999998,
+    "itl_p95": 29.760274,
+    "itl_p99": 41.29392300000001,
+    "throughput": 338.4702497073754,
+    "ttft_p50": 136.000851,
+    "ttft_p95": 312.06017,
+    "ttft_p99": 312.06017
+   }
+  },
+  "r2-q3b-bf16-off": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "graphs": "off",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 34.20846969564477,
+    "time_per_token": 29.232526590551178,
+    "ttft": 49.009603999999996
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 2083.9987102978607,
+    "ttft": 245.681534
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 33.262986,
+    "itl_p95": 42.301038,
+    "itl_p99": 44.071503,
+    "throughput": 214.0375084868929,
+    "ttft_p50": 166.36525999999998,
+    "ttft_p95": 387.39810400000005,
+    "ttft_p99": 387.39810400000005
+   }
+  },
+  "r2-q3b-bf16-on": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "graphs": "on",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 35.25443504269702,
+    "time_per_token": 28.36522550393701,
+    "ttft": 44.226594
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 2080.9603053041897,
+    "ttft": 246.04025299999998
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 31.713938,
+    "itl_p95": 47.441164,
+    "itl_p99": 51.652139,
+    "throughput": 218.01773998171896,
+    "ttft_p50": 181.311226,
+    "ttft_p95": 400.106017,
+    "ttft_p99": 400.106017
+   }
+  },
+  "r3-q06-bf16-off": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "off",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 89.17160866780587,
+    "time_per_token": 11.21433172440945,
+    "ttft": 14.673389
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 3263.705553788459,
+    "ttft": 156.87689699999999
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 14.734166,
+    "itl_p95": 21.3401,
+    "itl_p99": 25.707705,
+    "throughput": 483.91825625405926,
+    "ttft_p50": 55.290164000000004,
+    "ttft_p95": 126.121833,
+    "ttft_p99": 126.121833
+   }
+  },
+  "r3-q06-bf16-on": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "on",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 105.05768969631512,
+    "time_per_token": 9.518579771653542,
+    "ttft": 15.538025000000001
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 4493.721809849619,
+    "ttft": 113.936737
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 12.820085,
+    "itl_p95": 19.021154,
+    "itl_p99": 24.890703,
+    "throughput": 550.0094869116831,
+    "ttft_p50": 57.471427,
+    "ttft_p95": 144.241222,
+    "ttft_p99": 144.241222
+   }
+  },
+  "r3-q06-f32-off": {
+   "dtype": "f32",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "off",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 72.21746720114788,
+    "time_per_token": 13.847065519685039,
+    "ttft": 25.969679
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 2623.9225313111856,
+    "ttft": 195.127712
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 19.822535,
+    "itl_p95": 28.555214999999997,
+    "itl_p99": 30.413557,
+    "throughput": 346.35196311927405,
+    "ttft_p50": 117.928797,
+    "ttft_p95": 306.575174,
+    "ttft_p99": 306.575174
+   }
+  },
+  "r3-q06-f32-on": {
+   "dtype": "f32",
+   "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+   "graphs": "on",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 77.4070941527037,
+    "time_per_token": 12.918712566929134,
+    "ttft": 26.6581
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 2344.5057396339557,
+    "ttft": 218.38291600000002
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 18.351472,
+    "itl_p95": 27.665376,
+    "itl_p99": 32.408819,
+    "throughput": 366.3510339043321,
+    "ttft_p50": 117.116515,
+    "ttft_p95": 268.25511,
+    "ttft_p99": 268.25511
+   }
+  },
+  "r3-q3b-bf16-off": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "graphs": "off",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 29.828811585977157,
+    "time_per_token": 33.5246342992126,
+    "ttft": 56.017968
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 1643.2252824023062,
+    "ttft": 311.58235299999996
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 34.379929,
+    "itl_p95": 48.872217,
+    "itl_p99": 52.553393,
+    "throughput": 198.5153214361597,
+    "ttft_p50": 179.57757999999998,
+    "ttft_p95": 440.71946,
+    "ttft_p99": 440.71946
+   }
+  },
+  "r4-q3b-bf16-off": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "graphs": "off",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 29.415346416013556,
+    "time_per_token": 33.99586004724409,
+    "ttft": 55.450459
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 1678.5529635521368,
+    "ttft": 305.024632
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 35.198014,
+    "itl_p95": 46.171873000000005,
+    "itl_p99": 52.003391,
+    "throughput": 202.7580257073717,
+    "ttft_p50": 185.275883,
+    "ttft_p95": 407.95638499999995,
+    "ttft_p99": 407.95638499999995
+   }
+  },
+  "r4-q3b-bf16-on": {
+   "dtype": "bf16",
+   "model": "Qwen/Qwen2.5-3B-Instruct@aa8e72537993ba99e69dfaafa59ed015b17504d1",
+   "graphs": "on",
+   "decode-b1": {
+    "correctness_gate": "pass",
+    "decode_tokens_per_s": 31.796008092401518,
+    "time_per_token": 31.45048891338583,
+    "ttft": 48.799164999999995
+   },
+   "prefill-512": {
+    "correctness_gate": "pass",
+    "prefill_tokens_per_s": 1890.126252164342,
+    "ttft": 270.881376
+   },
+   "serve-8": {
+    "correctness_gate": "pass",
+    "itl_p50": 33.285250000000005,
+    "itl_p95": 42.740835999999994,
+    "itl_p99": 46.077882,
+    "throughput": 212.81273419694588,
+    "ttft_p50": 180.602966,
+    "ttft_p95": 408.004382,
+    "ttft_p99": 408.004382
+   }
+  }
+ },
+ "second_f32_set": {
+  "why": "the first FP32 set was throttled and noisy",
+  "conditions": [
+   [
+    "1 on",
+    "[69.00, 600 MHz]"
+   ],
+   [
+    "2 off",
+    "[81.90, 780 MHz]"
+   ],
+   [
+    "3 off",
+    "[83.10, 825 MHz]"
+   ],
+   [
+    "4 on",
+    "[81.80, 810 MHz]"
+   ],
+   [
+    "5 off",
+    "[83.60, 1470 MHz]"
+   ],
+   [
+    "6 on",
+    "[82.40, 780 MHz]"
+   ],
+   [
+    "7 on",
+    "[81.20, 675 MHz]"
+   ],
+   [
+    "8 off",
+    "[81.00, 765 MHz]"
+   ],
+   [
+    "9 on",
+    "[81.90, 1035 MHz]"
+   ],
+   [
+    "10 off",
+    "[82.00, 1440 MHz]"
+   ],
+   [
+    "11 off",
+    "[81.30, 390 MHz]"
+   ],
+   [
+    "12 on",
+    "[82.40, 1035 MHz]"
+   ]
+  ],
+  "runs": {
+   "s2-1-on": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "on",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 73.8735860734502,
+     "time_per_token": 13.536638102362206,
+     "ttft": 33.170223
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 2956.9230882070083,
+     "ttft": 173.152965
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 17.973062000000002,
+     "itl_p95": 26.530093,
+     "itl_p99": 32.903273,
+     "throughput": 381.6274035890339,
+     "ttft_p50": 119.144474,
+     "ttft_p95": 271.59843099999995,
+     "ttft_p99": 271.59843099999995
+    }
+   },
+   "s2-2-off": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "off",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 66.51244602126798,
+     "time_per_token": 15.034780102362205,
+     "ttft": 27.186353999999998
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 3018.413222644898,
+     "ttft": 169.62554899999998
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 20.473263,
+     "itl_p95": 29.074399,
+     "itl_p99": 35.484761,
+     "throughput": 324.1669133271388,
+     "ttft_p50": 154.528327,
+     "ttft_p95": 346.199074,
+     "ttft_p99": 346.199074
+    }
+   },
+   "s2-3-off": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "off",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 68.40112022765909,
+     "time_per_token": 14.619643606299213,
+     "ttft": 31.174688999999997
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 3057.539763170256,
+     "ttft": 167.454895
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 18.906686999999998,
+     "itl_p95": 27.945753,
+     "itl_p99": 30.402269999999998,
+     "throughput": 355.38599386420185,
+     "ttft_p50": 110.223799,
+     "ttft_p95": 242.57179000000002,
+     "ttft_p99": 242.57179000000002
+    }
+   },
+   "s2-4-on": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "on",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 72.43382892397484,
+     "time_per_token": 13.805703976377954,
+     "ttft": 26.437741
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 3061.0450096775653,
+     "ttft": 167.26314
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 20.321731999999997,
+     "itl_p95": 29.956556,
+     "itl_p99": 37.360378,
+     "throughput": 329.71868842309294,
+     "ttft_p50": 126.220429,
+     "ttft_p95": 293.582236,
+     "ttft_p99": 293.582236
+    }
+   },
+   "s2-5-off": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "off",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 63.393997280600175,
+     "time_per_token": 15.774364181102365,
+     "ttft": 35.889261
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 3285.4750840606766,
+     "ttft": 155.837432
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 20.37886,
+     "itl_p95": 30.042631,
+     "itl_p99": 33.836387,
+     "throughput": 329.55919504123864,
+     "ttft_p50": 129.951343,
+     "ttft_p95": 313.844811,
+     "ttft_p99": 313.844811
+    }
+   },
+   "s2-6-on": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "on",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 68.58365495876839,
+     "time_per_token": 14.580733566929133,
+     "ttft": 40.624918
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 3003.4708508050376,
+     "ttft": 170.469442
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 19.368673,
+     "itl_p95": 29.470899,
+     "itl_p99": 30.803669999999997,
+     "throughput": 347.73931442201206,
+     "ttft_p50": 125.19355900000001,
+     "ttft_p95": 284.211001,
+     "ttft_p99": 284.211001
+    }
+   },
+   "s2-7-on": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "on",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 72.89107609971487,
+     "time_per_token": 13.719100519685039,
+     "ttft": 25.501893000000003
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 3097.3264730858996,
+     "ttft": 165.303853
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 18.022584000000002,
+     "itl_p95": 26.925935000000003,
+     "itl_p99": 31.415253999999997,
+     "throughput": 369.4801414590082,
+     "ttft_p50": 119.426136,
+     "ttft_p95": 276.95315,
+     "ttft_p99": 276.95315
+    }
+   },
+   "s2-8-off": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "off",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 74.5815902901187,
+     "time_per_token": 13.408134582677166,
+     "ttft": 24.689317999999997
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 3435.711750199276,
+     "ttft": 149.022979
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 19.137792,
+     "itl_p95": 29.07022,
+     "itl_p99": 35.111960999999994,
+     "throughput": 347.3403418708712,
+     "ttft_p50": 114.39521699999999,
+     "ttft_p95": 274.256605,
+     "ttft_p99": 274.256605
+    }
+   },
+   "s2-9-on": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "on",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 74.0392060775699,
+     "time_per_token": 13.50635768503937,
+     "ttft": 29.70393
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 2977.3201763306247,
+     "ttft": 171.966725
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 22.433441,
+     "itl_p95": 31.421536,
+     "itl_p99": 36.065796999999996,
+     "throughput": 328.3303830892538,
+     "ttft_p50": 135.305836,
+     "ttft_p95": 313.959406,
+     "ttft_p99": 313.959406
+    }
+   },
+   "s2-10-off": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "off",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 66.42074408831215,
+     "time_per_token": 15.055537448818898,
+     "ttft": 27.02738
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 2774.391400669814,
+     "ttft": 184.544978
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 19.049669,
+     "itl_p95": 30.299664,
+     "itl_p99": 35.8797,
+     "throughput": 350.2612080484164,
+     "ttft_p50": 109.951564,
+     "ttft_p95": 266.75213599999995,
+     "ttft_p99": 266.75213599999995
+    }
+   },
+   "s2-11-off": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "off",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 76.0602428481738,
+     "time_per_token": 13.147473141732284,
+     "ttft": 25.050002
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 3490.4838468486128,
+     "ttft": 146.684535
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 18.185073,
+     "itl_p95": 19.921753,
+     "itl_p99": 26.660922,
+     "throughput": 399.325416454254,
+     "ttft_p50": 100.961718,
+     "ttft_p95": 246.199848,
+     "ttft_p99": 246.199848
+    }
+   },
+   "s2-12-on": {
+    "dtype": "f32",
+    "model": "Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca",
+    "graphs": "on",
+    "decode-b1": {
+     "correctness_gate": "pass",
+     "decode_tokens_per_s": 69.4154832557029,
+     "time_per_token": 14.406007897637796,
+     "ttft": 34.820012999999996
+    },
+    "prefill-512": {
+     "correctness_gate": "pass",
+     "prefill_tokens_per_s": 3249.0751272853736,
+     "ttft": 157.583306
+    },
+    "serve-8": {
+     "correctness_gate": "pass",
+     "itl_p50": 17.743977,
+     "itl_p95": 28.331558,
+     "itl_p99": 30.453754,
+     "throughput": 367.77516402091715,
+     "ttft_p50": 109.73110899999999,
+     "ttft_p95": 252.28929500000004,
+     "ttft_p99": 252.28929500000004
+    }
+   }
+  }
+ }
+}

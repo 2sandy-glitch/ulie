@@ -239,6 +239,83 @@ prefill activations. `tests/integration/models/batched_forward_test.cpp` (label 
 8 prompts of each model together with the blocked GEMM in 3 schedules and requires every prompt's
 logits bit-identical to running it alone; it passes for all 4 models.
 
+## As built (ST8, branch feat/ST8-bf16-weights)
+
+How a GPU stores the weights (#59). Merged into `dev/dec-2026` on 2026-12-22 (PR #167).
+
+| Part | Where | What |
+|---|---|---|
+| Policy | `weight_dtype.{h,cpp}` | `parse_weight_dtype` (`auto`, `f32`, `bf16`, `f16`; a bad value lists the accepted ones) and `resolve_weight_dtype`. `auto` gives `bf16` when the device has BF16 maths, else `f16` when it has FP16 maths, else `f32`. A forced 16-bit type is always honoured: without native maths it runs on the generic kernel. Every choice carries a one-line reason. Pure logic, tested on the CPU |
+| `pick_weight_dtype` | `gpu/gpu_llama_model.{h,cpp}` | Turns the setting into a `DType` for one device and logs "weights dtype selected" (device, wanted, dtype, reason) |
+| `GpuKernelOptions::weight_dtype` | same | Default `kF32`, the reference the golden tests use. With `kBF16` or `kF16` the seven projections per layer, the token embedding and the LM head are converted on the host in chunks and uploaded in 16 bits; tied embeddings keep one copy. Norms, biases, RoPE tables, activations and the KV cache stay FP32. FP16 refuses a finite weight outside its range |
+| Kernels | same | Projections and the LM head use the 16-bit GEMM chain from the [ops registry](ops-registry.md#as-built-st8-branch-featst8-bf16-weights) (vendor `GemmEx`, else generic); the token lookup uses `embedding_w16`. The `GemmEx` scratch for the widest GEMM input is taken at `create()`, so a step still allocates nothing. "model on gpu" logs `weights_dtype` |
+| Setting | `gpu-weight-dtype` (`ULIE_GPU_WEIGHT_DTYPE`) | Default `auto`. `ulie serve` and `ulie bench` resolve it per device ([configuration](../../user-guide/configuration.md)) |
+
+The host still loads the checkpoint and widens it to FP32 (`WeightStore`, T11) before the 16-bit
+upload, so loading a 16-bit GPU model still needs an FP32 copy of the weights in host memory
+(`ulie serve` frees it after the upload, `ulie bench` keeps it). Loading 16-bit weights without
+that copy is ST9 (#169); see [loader](loader.md#note-16-bit-gpu-weights-st8-and-the-fp32-host-copy-st9).
+
+Agreement with Hugging Face (RTX A4000, `GpuW16Golden`, information only: `tolerances.json` has
+no 16-bit rule yet, D27). Qwen3-0.6B in BF16 and in FP16 gives the HF greedy ids on 8/8 prompts,
+128/128 steps; the tiny random models match 53-64 of 64 steps, and every divergence is at a golden
+top-1/top-2 gap of 1.6e-6 to 3.9e-5, far below the near-tie gap of 1e-3. Top-k logit error on
+Qwen3-0.6B is up to 460x (BF16) and 39x (FP16) the FP32 limit, as expected from 8- and 11-bit
+mantissas. FP32 is unchanged (12/12 golden tests).
+
+Speed, `ulie bench` on the RTX A4000, FP32 -> BF16, two rounds: a single number is the average of the rounds, a range shows both ([results](../../../results/models/2026-12-22-pc-1-bf16-weights/README.md)):
+
+| Model | Weights on GPU | decode-b1 tok/s | prefill-512 tok/s | Decode first token | serve-8 tok/s |
+|---|---|---|---|---|---|
+| Qwen2.5-3B | 12.34 -> 6.17 GB | 19.5 -> 28.7 | 806 -> 2,290 | 139 -> 52 ms | 106 -> 181 |
+| Qwen3-0.6B | halved | 54 -> 62 | 2,871-3,502 -> 4,314-4,655 | 27.5-34.6 -> 23.8-24.2 ms | 289-331 -> 379-389 |
+
+Decode does not reach 2x: the BF16 run reaches 57% of its own (halved) roofline against 76% for
+FP32, because per-step costs that do not shrink with the weights now weigh more (follow-ups #62,
+ST1, #43, #61). Qwen3-0.6B is bound by step overhead, not weight bytes.
+
+## As built (ST7, branch feat/ST7-split-kv)
+
+Split-KV decode attention in the GPU model (#65, D48). Merged into `dev/dec-2026` on 2026-12-22
+(PR #168). The kernel is on the [kernels](kernels.md#as-built-st7-branch-featst7-split-kv) page.
+
+| Part | What |
+|---|---|
+| `GpuKernelOptions::split_kv_chunk` | Keys per range, default 256; 0 turns split-KV off. Used only when the decode kernel is on |
+| Workspace | Taken at `create()` for a decode step of `max_seqs` tokens, with as many ranges as the longest allowed context needs, at most 64 (past that the ranges grow) |
+| Step | `stage_inputs` records the step's longest context; decode-only steps go through `paged_attention_split`, which runs the old kernel when the context fits one chunk. Mixed prefill steps are not split |
+| Log | "attention selected" logs `split_kv_chunk` and `split_kv_max_splits`; `split_kv_chunk()` reports the setting |
+| Setting | `split-kv-chunk` (`ULIE_SPLIT_KV_CHUNK`, `--split-kv-chunk`), default 256, read by `ulie serve` ([configuration](../../user-guide/configuration.md)) |
+
+Golden check (RTX A4000, `GpuFallbackGolden`): with every decode step split into 4-key ranges, and
+with split-KV off, Qwen3-0.6B, tiny-qwen3, tiny-qwen2.5 and tiny-llama3.2 give the HF greedy ids,
+alone and through the engine (`ulie_gpu_golden_tests` 56 passed, 2 skipped: the optional extra
+model). One user on Qwen3-0.6B FP32 decodes 2.2x faster at ~3,410 prompt tokens (14.6-16.5 ->
+33.0-34.5 tok/s) and 1.6x at ~947; short prompts are unchanged
+([results](../../../results/models/2026-12-22-pc-1-split-kv/README.md)).
+
+## As built (ST1, branch feat/ST1-decode-graphs)
+
+Decode steps replayed from CUDA or HIP graphs (#60). A decode step of Qwen3-0.6B launches about 500
+kernels (700 with BF16 weights); a graph launches them with one call.
+
+| Part | What |
+|---|---|
+| `queue_step` | Everything between staging and the wait: input copy, forward, logits and counter copies. It depends only on the step's shape, the model and device memory (D29), so the same code runs eagerly and under capture |
+| `StepShape` | What the host passes by value: tokens, sequences, logit rows, split-KV range count, tiles. One graph per shape. Batch sizes are not padded to larger buckets: a padded GEMM may use another kernel, and then replay would not equal eager bit for bit |
+| Per-step values | Ids, positions, page table, slots and the split-KV range length are read from the input block at its fixed address |
+| Capture policy | A shape gets its graph at its third use, because a capture costs one to two eager steps (4-45 ms on Qwen3-0.6B) and a graph holds 4-6 MiB of GPU memory. At most 16 graphs; the least recently used goes first |
+| Not in graphs | Steps with prefill tokens, traced steps, and every step when the decode kernel is off |
+| Fallback | Any capture or launch failure logs "decode graphs failed; decode steps run eagerly" once, drops the graphs and runs that step and all later ones eagerly |
+| Setting | `decode-graphs` (`ULIE_DECODE_GRAPHS`, `--decode-graphs`): `auto`, `on`, `off`. `auto` is on with CUDA and off with HIP until a replay has run on an AMD card. "decode graphs selected" logs the choice; `graph_stats()` counts captures and launches |
+
+Sampling stays on the host (#43): the graph copies the logit rows to pinned memory and the step
+still waits once for the stream.
+
+On the RTX A4000, graphs off -> on: Qwen3-0.6B BF16 decodes 88 -> 103 tok/s for one user and
+468 -> 564 tok/s for eight. Qwen2.5-3B BF16 gains a little (29.6 -> 31.8 tok/s), Qwen3-0.6B FP32
+nothing clear ([results](../../../results/models/2026-12-25-pc-1-decode-graphs/README.md)).
+
 ## Decisions
 
 D14, D32, [ADR-0009](../../adr/0009-model-architecture-registry-and-scope.md).

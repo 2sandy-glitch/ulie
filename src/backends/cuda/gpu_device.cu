@@ -92,7 +92,8 @@ public:
         if (bytes == 0) {
             return Status::invalid_argument(id() + ": alloc of 0 bytes");
         }
-        ULIE_RETURN_IF_ERROR(check(cudaSetDevice(ordinal_), "cudaSetDevice"));
+        ULIE_RETURN_IF_ERROR(
+            check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
         void* data = nullptr;
         const cudaError_t e = cudaMalloc(&data, bytes);
         if (e == cudaErrorMemoryAllocation) {
@@ -109,7 +110,8 @@ public:
         if (bytes == 0) {
             return Status::invalid_argument(id() + ": alloc_host of 0 bytes");
         }
-        ULIE_RETURN_IF_ERROR(check(cudaSetDevice(ordinal_), "cudaSetDevice"));
+        ULIE_RETURN_IF_ERROR(
+            check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
         void* data = nullptr;
         ULIE_RETURN_IF_ERROR(check(cudaMallocHost(&data, bytes), "cudaMallocHost"));
         pinned_ += bytes;
@@ -117,7 +119,8 @@ public:
     }
 
     Result<std::unique_ptr<ops::Stream>> create_stream() override {
-        ULIE_RETURN_IF_ERROR(check(cudaSetDevice(ordinal_), "cudaSetDevice"));
+        ULIE_RETURN_IF_ERROR(
+            check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
         cudaStream_t stream = nullptr;
         ULIE_RETURN_IF_ERROR(
             check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking), "cudaStreamCreate"));
@@ -125,7 +128,8 @@ public:
     }
 
     Result<std::unique_ptr<ops::Event>> create_event() override {
-        ULIE_RETURN_IF_ERROR(check(cudaSetDevice(ordinal_), "cudaSetDevice"));
+        ULIE_RETURN_IF_ERROR(
+            check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
         cudaEvent_t event = nullptr;
         ULIE_RETURN_IF_ERROR(
             check(cudaEventCreateWithFlags(&event, cudaEventDisableTiming), "cudaEventCreate"));
@@ -139,7 +143,7 @@ public:
         m.pinned = pinned_;
         size_t free_bytes = 0;
         size_t total_bytes = 0;
-        if (cudaSetDevice(ordinal_) == cudaSuccess &&
+        if (static_cast<cudaError_t>(use_device(ordinal_)) == cudaSuccess &&
             cudaMemGetInfo(&free_bytes, &total_bytes) == cudaSuccess) {
             m.free = free_bytes;
             m.total = total_bytes;
@@ -181,7 +185,7 @@ public:
 
 protected:
     void release(void* data, size_t size) noexcept override {
-        if (cudaSetDevice(ordinal_) == cudaSuccess) {
+        if (static_cast<cudaError_t>(use_device(ordinal_)) == cudaSuccess) {
             static_cast<void>(cudaFree(data));
         }
         allocated_ -= size;
@@ -206,7 +210,8 @@ private:
     // Without a stream: done on return. Else queued on it (truly async only from pinned memory).
     Status copy(void* dst, const void* src, size_t bytes, cudaMemcpyKind kind,
                 ops::Stream* stream) {
-        ULIE_RETURN_IF_ERROR(check(cudaSetDevice(ordinal_), "cudaSetDevice"));
+        ULIE_RETURN_IF_ERROR(
+            check(static_cast<cudaError_t>(use_device(ordinal_)), "cudaSetDevice"));
         if (stream == nullptr) {
             // Not cudaMemcpy: from pageable memory it may return once the data is in the driver's
             // staging buffer, before it reaches the device, and ULIE's non-blocking streams do not
@@ -279,7 +284,7 @@ ops::GpuProps read_props(int ordinal, int driver_version, int runtime_version) {
         p.multiprocessors = static_cast<uint32_t>(prop.multiProcessorCount);
         p.mem_total = prop.totalGlobalMem;
     }
-    if (cudaSetDevice(ordinal) == cudaSuccess) {
+    if (static_cast<cudaError_t>(use_device(ordinal)) == cudaSuccess) {
         size_t free_bytes = 0;
         size_t total_bytes = 0;
         if (cudaMemGetInfo(&free_bytes, &total_bytes) == cudaSuccess) {
@@ -336,6 +341,18 @@ Result<ops::ProbeResult> probe() {
 }
 
 }  // namespace
+
+int use_device(int ordinal) noexcept {
+    static thread_local int current = -1;
+    if (ordinal == current) {
+        return 0;
+    }
+    const cudaError_t e = cudaSetDevice(ordinal);
+    if (e == cudaSuccess) {
+        current = ordinal;
+    }
+    return static_cast<int>(e);
+}
 
 int device_ordinal(const ops::Device& device) noexcept {
     const auto* gpu = dynamic_cast<const GpuDevice*>(&device);

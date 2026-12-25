@@ -36,7 +36,8 @@ Status begin(const ops::Device& device, const char* op) {
     if (ordinal < 0) {
         return Status::invalid_argument(device.id() + ": " + op + " needs a GPU device");
     }
-    return to_status(cudaSetDevice(ordinal), device.id() + ": cudaSetDevice");
+    return to_status(static_cast<cudaError_t>(use_device(ordinal)),
+                     device.id() + ": cudaSetDevice");
 }
 
 // One block per token: copies row t of k and v into slot slots[t]. A slot outside the layer is
@@ -96,9 +97,11 @@ __device__ bool token_ok(const PagedAttentionArgs& a, const PagedKvView& kv, siz
 // (y + 1) * split_len) of its token and writes the unnormalized partial result instead of the
 // output: [m, l, acc[0 .. head_dim)] at partial + ((t * n_heads + h) * gridDim.y + y) * (d + 2),
 // with m the block's running max, l = sum exp(s - m) and acc = sum exp(s - m) v. A split with no
-// keys writes m = -inf, l = 0. paged_attention_merge_kernel combines the splits.
+// keys writes m = -inf, l = 0. paged_attention_merge_kernel combines the splits. With
+// `split_len_at` set, split_len is read from there (a graph freezes by-value arguments, ST1).
 __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, unsigned* bad_tokens,
-                                       size_t split_len, float* partial) {
+                                       size_t split_len, const uint32_t* split_len_at,
+                                       float* partial) {
     __shared__ float q_s[kMaxPagedHeadDim];
     __shared__ float acc_s[kMaxWarps][kMaxPagedHeadDim];
     __shared__ float m_s[kMaxWarps];
@@ -114,6 +117,9 @@ __global__ void paged_attention_kernel(PagedAttentionArgs a, PagedKvView kv, uns
     float* out = a.out + (t * a.n_heads + h) * d;
 
     const size_t split = blockIdx.y;
+    if (split_len_at != nullptr) {
+        split_len = *split_len_at;
+    }
     float* slot = partial == nullptr
                       ? nullptr
                       : partial + ((t * a.n_heads + h) * gridDim.y + split) * (a.head_dim + 2);
@@ -420,7 +426,7 @@ Status paged_attention(ops::Device& device, const PagedAttentionArgs& a, const P
     }
     ULIE_RETURN_IF_ERROR(begin(device, "paged_attention"));
     paged_attention_kernel<<<static_cast<unsigned>(blocks), kBlock, 0, native(stream)>>>(
-        a, kv, bad_tokens, 0, nullptr);
+        a, kv, bad_tokens, 0, nullptr, nullptr);
     return to_status(cudaGetLastError(), device.id() + ": paged_attention launch");
 }
 
@@ -429,6 +435,11 @@ size_t split_kv_count(const SplitKvWork& work, size_t max_visible) {
         return 1;
     }
     return std::min(work.max_splits, (max_visible + work.chunk - 1) / work.chunk);
+}
+
+size_t split_kv_len(const SplitKvWork& work, size_t max_visible) {
+    const size_t splits = split_kv_count(work, max_visible);
+    return (max_visible + splits - 1) / splits;
 }
 
 Status paged_attention_split(ops::Device& device, const PagedAttentionArgs& a,
@@ -465,11 +476,10 @@ Status paged_attention_split(ops::Device& device, const PagedAttentionArgs& a,
     if (blocks > 0x7FFFFFFFU) {
         return Status::invalid_argument(device.id() + ": paged_attention_split: too many heads");
     }
-    const size_t split_len = (max_visible + splits - 1) / splits;
     ULIE_RETURN_IF_ERROR(begin(device, "paged_attention_split"));
     const dim3 grid(static_cast<unsigned>(blocks), static_cast<unsigned>(splits));
-    paged_attention_kernel<<<grid, kBlock, 0, native(stream)>>>(a, kv, bad_tokens, split_len,
-                                                                work.partial);
+    paged_attention_kernel<<<grid, kBlock, 0, native(stream)>>>(
+        a, kv, bad_tokens, split_kv_len(work, max_visible), work.split_len, work.partial);
     ULIE_RETURN_IF_ERROR(
         to_status(cudaGetLastError(), device.id() + ": paged_attention_split launch"));
     paged_attention_merge_kernel<<<static_cast<unsigned>(blocks), kBlock, 0, native(stream)>>>(

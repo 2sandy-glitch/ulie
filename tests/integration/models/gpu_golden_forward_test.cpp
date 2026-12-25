@@ -57,6 +57,7 @@ namespace {
 namespace fs = std::filesystem;
 using nlohmann::json;
 using ulie::models::cpu::LlamaCpuModel;
+using ulie::models::gpu::DecodeGraphs;
 using ulie::models::gpu::GpuKernelOptions;
 using ulie::models::gpu::GpuLlamaModel;
 using ulie::models::gpu::GpuModelLimits;
@@ -427,10 +428,11 @@ INSTANTIATE_TEST_SUITE_P(Models, GpuGoldenForward,
 // T27: each fast kernel switched off in turn. The output must still equal the golden ids (same
 // rule: near-ties only) and the choice must be in the log.
 struct Fallback {
-    const char* name;        // test name part
-    const char* force_impl;  // the force-impl value (ULIE_FORCE_IMPL)
-    bool decode_kernel;      // false: decode steps run the tiled prefill attention kernel
+    const char* name;                  // test name part
+    const char* force_impl;            // the force-impl value (ULIE_FORCE_IMPL)
+    bool decode_kernel;                // false: decode steps run the tiled prefill attention kernel
     std::size_t split_kv_chunk = 256;  // ST7: keys per split-KV range; 0: split-KV off
+    DecodeGraphs decode_graphs = DecodeGraphs::kAuto;  // ST1: decode steps replay a graph
 };
 
 constexpr Fallback kFallbacks[] = {
@@ -446,6 +448,15 @@ constexpr Fallback kFallbacks[] = {
     {.name = "split_kv_tiny_chunk", .force_impl = "", .decode_kernel = true, .split_kv_chunk = 4},
     // ST7: split-KV off: every decode step runs the one-block-per-head kernel.
     {.name = "split_kv_off", .force_impl = "", .decode_kernel = true, .split_kv_chunk = 0},
+    // ST1: decode graphs off, and a capture that fails: every step runs eagerly.
+    {.name = "graphs_off",
+     .force_impl = "",
+     .decode_kernel = true,
+     .decode_graphs = DecodeGraphs::kOff},
+    {.name = "graphs_broken",
+     .force_impl = "",
+     .decode_kernel = true,
+     .decode_graphs = DecodeGraphs::kBrokenCapture},
 };
 
 using FallbackParam = std::tuple<std::string, Fallback>;
@@ -457,10 +468,10 @@ protected:
         auto forced = ulie::ops::parse_force_impl(f.force_impl);
         ASSERT_TRUE(forced.ok()) << forced.status().to_string();
         forced_ = std::move(forced).value();
-        load(std::get<0>(GetParam()),
-             GpuKernelOptions{.forced_impls = forced_,
-                              .decode_kernel = f.decode_kernel,
-                              .split_kv_chunk = f.split_kv_chunk});
+        load(std::get<0>(GetParam()), GpuKernelOptions{.forced_impls = forced_,
+                                                       .decode_kernel = f.decode_kernel,
+                                                       .split_kv_chunk = f.split_kv_chunk,
+                                                       .decode_graphs = f.decode_graphs});
     }
 
     // The fallback chosen at load is the one asked for, and the log says so.
@@ -487,6 +498,19 @@ protected:
                   static_cast<int64_t>(want_chunk))
             << attention[0].dump();
         EXPECT_EQ(model_->split_kv_chunk(), want_chunk);
+        EXPECT_EQ(log_lines("decode graphs selected").size(), 1U);
+    }
+
+    // ST1: off means no graph was ever captured; a broken capture was logged once.
+    void check_graphs_after() {
+        const Fallback& f = std::get<1>(GetParam());
+        const auto stats = model_->graph_stats();
+        const bool broken = f.decode_graphs == DecodeGraphs::kBrokenCapture;
+        if (f.decode_graphs == DecodeGraphs::kOff || broken) {
+            EXPECT_EQ(stats.launches, 0U);
+        }
+        EXPECT_EQ(log_lines("decode graphs failed; decode steps run eagerly").size(),
+                  broken ? 1U : 0U);
     }
 
     std::vector<ulie::ops::ForcedImpl> forced_;
@@ -495,11 +519,13 @@ protected:
 TEST_P(GpuFallbackGolden, GreedyIdsMatchHuggingFaceAlone) {
     check_logged();
     check_alone();
+    check_graphs_after();
 }
 
 TEST_P(GpuFallbackGolden, GreedyIdsMatchHuggingFaceThroughTheEngine) {
     check_logged();
     check_engine();
+    check_graphs_after();
 }
 
 INSTANTIATE_TEST_SUITE_P(Kernels, GpuFallbackGolden,
@@ -509,6 +535,109 @@ INSTANTIATE_TEST_SUITE_P(Kernels, GpuFallbackGolden,
                          [](const ::testing::TestParamInfo<FallbackParam>& param) {
                              return param_name(std::get<0>(param.param)) + "_" +
                                     std::get<1>(param.param).name;
+                         });
+
+// ST1: the done-check on real checkpoints. Every golden prompt is prefilled, then decoded with its
+// golden ids in steps of changing batch size, with graphs off and on; every logit must have the
+// same bits.
+using GraphParam = std::tuple<std::string, ulie::DType>;
+
+class GpuGraphGolden : public GoldenRun, public ::testing::WithParamInterface<GraphParam> {
+protected:
+    // Loads the model and appends the logits of every step to `out`.
+    void collect(DecodeGraphs graphs, std::vector<std::vector<float>>& out) {
+        prompts_.clear();
+        load(std::get<0>(GetParam()), GpuKernelOptions{.weight_dtype = std::get<1>(GetParam()),
+                                                       .split_kv_chunk = 64,
+                                                       .decode_graphs = graphs});
+        if (IsSkipped() || HasFatalFailure()) {
+            return;
+        }
+        const auto vocab = static_cast<std::size_t>(model_->config().vocab_size);
+        std::vector<std::vector<int32_t>> ids;     // prompt, then golden ids
+        std::vector<std::vector<int32_t>> blocks;  // each prompt's own KV blocks
+        std::vector<std::size_t> done(prompts_.size(), 0);
+        int32_t next_block = 0;
+        for (const Prompt& p : prompts_) {
+            ids.push_back(p.input);
+            ids.back().insert(ids.back().end(), p.want.begin(), p.want.end());
+            blocks.emplace_back((ids.back().size() + kLimits.block_size - 1) / kLimits.block_size);
+            for (int32_t& b : blocks.back()) {
+                b = next_block++;
+            }
+        }
+        ASSERT_LE(static_cast<std::size_t>(next_block), kLimits.num_blocks);
+        // One step: prompts first .. first + members - 1, each its whole prompt or one more id.
+        const auto step = [&](std::size_t first, std::size_t members, bool prefill) {
+            std::vector<int32_t> tokens;
+            std::vector<int32_t> positions;
+            std::vector<int32_t> seq;
+            std::vector<int32_t> indptr{0};
+            std::vector<int32_t> indices;
+            std::vector<int32_t> last;
+            for (std::size_t m = first; m < first + members; ++m) {
+                const std::size_t n = prefill ? prompts_[m].input.size() : 1;
+                for (std::size_t t = 0; t < n; ++t, ++done[m]) {
+                    tokens.push_back(ids[m][done[m]]);
+                    positions.push_back(static_cast<int32_t>(done[m]));
+                    seq.push_back(static_cast<int32_t>(m - first));
+                }
+                indices.insert(indices.end(), blocks[m].begin(), blocks[m].end());
+                indptr.push_back(static_cast<int32_t>(indices.size()));
+                last.push_back(static_cast<int32_t>(tokens.size() - 1));
+            }
+            out.emplace_back(members * vocab);
+            const ulie::Status s = model_->forward_paged({.token_ids = tokens,
+                                                          .positions = positions,
+                                                          .token_seq = seq,
+                                                          .indptr = indptr,
+                                                          .indices = indices,
+                                                          .logit_tokens = last},
+                                                         out.back());
+            ASSERT_TRUE(s.ok()) << s.to_string();
+        };
+        for (std::size_t m = 0; m < prompts_.size(); ++m) {
+            step(m, 1, /*prefill=*/true);
+        }
+        // Together, then the first three, then the last alone, until a prompt runs out of ids.
+        const std::size_t all = prompts_.size();
+        for (std::size_t i = 0; i < prompts_[0].want.size() / 2 && !HasFatalFailure(); ++i) {
+            step(0, all, false);
+            step(0, 3, false);
+            step(all - 1, 1, false);
+        }
+    }
+};
+
+TEST_P(GpuGraphGolden, ReplayEqualsEagerBitForBit) {
+    std::vector<std::vector<float>> eager;
+    collect(DecodeGraphs::kOff, eager);
+    if (IsSkipped() || HasFatalFailure()) {
+        return;
+    }
+    model_.reset();  // the FP32 weights need not fit twice
+    std::vector<std::vector<float>> replay;
+    collect(DecodeGraphs::kOn, replay);
+    ASSERT_EQ(replay.size(), eager.size());
+    for (std::size_t i = 0; i < eager.size(); ++i) {
+        EXPECT_EQ(std::memcmp(replay[i].data(), eager[i].data(), eager[i].size() * sizeof(float)),
+                  0)
+            << "step " << i;
+    }
+    const auto stats = model_->graph_stats();
+    EXPECT_GT(stats.launches, stats.captured);
+    std::cout << "[gpu graphs] " << name_ << " " << ulie::dtype_name(model_->weight_dtype()) << ": "
+              << eager.size() << " steps equal bit for bit, " << stats.captured << " graphs, "
+              << stats.launches << " launches\n";
+}
+
+INSTANTIATE_TEST_SUITE_P(Graphs, GpuGraphGolden,
+                         ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen2.5"),
+                                            ::testing::Values(ulie::DType::kF32,
+                                                              ulie::DType::kBF16)),
+                         [](const ::testing::TestParamInfo<GraphParam>& param) {
+                             return param_name(std::get<0>(param.param)) + "_" +
+                                    std::string(ulie::dtype_name(std::get<1>(param.param)));
                          });
 
 // #59 (ST8): BF16 and FP16 weights. tolerances.json has no 16-bit rule yet (D27: Santhosh sets
@@ -561,8 +690,8 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
                                                       .indices = blocks,
                                                       .logit_tokens = logit_tokens};
             ASSERT_TRUE(model_->forward_paged(batch, logits).ok());
-            ASSERT_TRUE(std::all_of(logits.begin(), logits.end(),
-                                    [](float v) { return std::isfinite(v); }))
+            ASSERT_TRUE(
+                std::all_of(logits.begin(), logits.end(), [](float v) { return std::isfinite(v); }))
                 << "non-finite logit at step " << s;
             done = ids.size();
             for (std::size_t j = 0; j < p.k; ++j) {
@@ -574,9 +703,10 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
             const auto top = static_cast<int32_t>(std::max_element(logits.begin(), logits.end()) -
                                                   logits.begin());
             if (top != p.want[s]) {
-                std::cout << "[gpu w16] " << name_ << " " << ulie::dtype_name(model_->weight_dtype())
-                          << " " << p.id << ": first divergence at step " << s << " of "
-                          << p.want.size() << ", golden top-1/top-2 gap " << p.gap[s] << "\n";
+                std::cout << "[gpu w16] " << name_ << " "
+                          << ulie::dtype_name(model_->weight_dtype()) << " " << p.id
+                          << ": first divergence at step " << s << " of " << p.want.size()
+                          << ", golden top-1/top-2 gap " << p.gap[s] << "\n";
                 break;
             }
             ++matched;
@@ -585,8 +715,7 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
         steps_total += p.want.size();
         steps_matched += matched;
         prompts_full += matched == p.want.size() ? 1 : 0;
-        worst_ratio =
-            std::max(worst_ratio, err_max / (logits_atol_ + (logits_rtol_ * golden_max)));
+        worst_ratio = std::max(worst_ratio, err_max / (logits_atol_ + (logits_rtol_ * golden_max)));
     }
     std::cout << "[gpu w16] " << name_ << " " << ulie::dtype_name(model_->weight_dtype()) << ": "
               << prompts_full << "/" << prompts_.size() << " prompts match every step, "
@@ -595,15 +724,14 @@ TEST_P(GpuW16Golden, ReportsAgreementWithHuggingFace) {
               << worst_ratio << " x the GPU FP32 limit (no 16-bit rule yet, D27)\n";
 }
 
-INSTANTIATE_TEST_SUITE_P(Weights, GpuW16Golden,
-                         ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3",
-                                                              "tiny-qwen2.5", "tiny-llama3.2",
-                                                              "extra"),
-                                            ::testing::Values(ulie::DType::kBF16,
-                                                              ulie::DType::kF16)),
-                         [](const ::testing::TestParamInfo<W16Param>& param) {
-                             return param_name(std::get<0>(param.param)) + "_" +
-                                    std::string(ulie::dtype_name(std::get<1>(param.param)));
-                         });
+INSTANTIATE_TEST_SUITE_P(
+    Weights, GpuW16Golden,
+    ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
+                                         "tiny-llama3.2", "extra"),
+                       ::testing::Values(ulie::DType::kBF16, ulie::DType::kF16)),
+    [](const ::testing::TestParamInfo<W16Param>& param) {
+        return param_name(std::get<0>(param.param)) + "_" +
+               std::string(ulie::dtype_name(std::get<1>(param.param)));
+    });
 
 }  // namespace

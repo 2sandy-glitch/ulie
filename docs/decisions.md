@@ -57,6 +57,7 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D46 | Gates pass on their done-checks, not on dates (CP5 missed) | Accepted (owner, 2026-12-22) | - |
 | D47 | Mistral-7B on the A4000: FP16 first, INT8 weights as the fallback | Accepted (owner, 2026-12-22) | - |
 | D48 | Split-KV decode attention joins v0.2 as ST7 | Accepted (owner, 2026-12-22) | - |
+| D49 | v0.2 work runs strictly in task order; ST9 added; ST1 after the Mistral chain | Accepted (owner, 2026-12-22); amends D48 | - |
 | OPEN-2 | When to make the repo public | Open; default applies | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -525,6 +526,23 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
   share of each step; T40 and ST2 are measured on step times, so the kernel should be fixed first.
   The change is one kernel and a merge step, checked against the existing CPU twin.
 - **Plan pages changed:** scope.md (v0.2 Must list), tasks.md (ST7, T69 dependencies), status.md (ST7).
+
+## D49. v0.2 work runs strictly in task order (22 Dec 2026)
+`2026-12-22 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** ST8 (16-bit weights) and ST7 (split-KV) were merged on 2026-12-22. D48 set the next
+  steps as #130 and ST1, then the Mistral chain. ST8 also left the loader widening every weight to
+  FP32 on the host (#169), which Mistral-7B (T39) cannot afford. In what order does the rest of
+  v0.2 run?
+- **Decision:** v0.2 is worked in task order, one branch per task, merged in this order: ST8, ST7
+  (done), T37, ST6, T38, ST9, T39, ST1, ST3, ST2, ST4, T40, ST5, then the gate T69. **ST9** is a new
+  task: load 16-bit GPU weights without an FP32 host copy (#169). ST1 (decode graphs) moves after
+  the Mistral chain. The device-selection fix of #130 is part of ST1 and ships with it.
+- **Why:** a fixed order with one branch per task is easy to track. The Mistral chain (T37, ST6, T38,
+  T39) is the part of the v0.2 gate that is furthest from done; ST9 comes just before T39 because a
+  7B model needs 16-bit weights without the FP32 host copy.
+- **Amends:** D48 (order of work).
+- **Plan pages changed:** tasks.md (ST9 row, v0.2 table in this order, T39 and T69 dependencies),
+  status.md (ST7, ST8 done; ST9 row; ST1 in progress; v0.2 version row; daily log).
 
 ## OPEN-2. When to make the repo public (open; default applies)
 - **Default:** private.
