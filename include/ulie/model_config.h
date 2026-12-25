@@ -97,7 +97,7 @@ struct ModelConfig {
     std::vector<int64_t> eos_token_ids;  // an int or a list in config.json
     std::optional<int64_t> pad_token_id;
 
-    // Recorded for v0.2 (Mistral, sliding window). Enabled sliding window is refused in v0.1.
+    // Sliding window (T37 Qwen2/Qwen3, ST6 Mistral); per-layer windows: models/attention_window.h.
     bool use_sliding_window = false;
     std::optional<int64_t> sliding_window;
     std::optional<int64_t> max_window_layers;
@@ -112,8 +112,8 @@ struct ModelConfig {
 // Parses and normalises config.json text. Errors name the field:
 //   kParseError   invalid JSON, over 1 MiB, duplicate key, or a field of the wrong type
 //   kOutOfRange   a size that is zero, negative, too large or inconsistent
-//   kUnsupported  unknown or planned architecture, unbuilt RoPE scaling, sliding window,
-//                 non-SiLU activation, quantization, MLP bias
+//   kUnsupported  unknown or planned architecture, unbuilt RoPE scaling, a sliding-window setting
+//                 the architecture does not have, non-SiLU activation, quantization, MLP bias
 Result<ModelConfig> parse_model_config(std::string_view config_json);
 
 // Parses generation_config.json text. Unknown keys are ignored (debug log); wrong types are

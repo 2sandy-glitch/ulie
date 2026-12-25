@@ -230,5 +230,76 @@ TEST(KvManager, AttachedRequestRegistersItsNewBlocksWithTheRightParent) {
     EXPECT_TRUE(m.check_invariants().ok());
 }
 
+// Sliding window (T37): after a step, the next query (position num_tokens) needs keys from
+// num_tokens - window + 1 on; blocks wholly before that are given back and their table slots
+// become kNullBlock, so positions keep their blocks.
+TEST(KvManager, FreeOutsideWindowReleasesWholeBlocksBeforeTheWindow) {
+    auto m = KvManager::create({.num_blocks = 8, .block_size = 4}).value();
+    ASSERT_TRUE(m.allocate_slots(1, 13).ok());  // positions 0-12 in 4 blocks
+    const std::vector<BlockId> before = m.table(1)->blocks();
+    // Next query at 13 with window 6 sees keys 8..13: blocks 0 and 1 (keys 0-7) go.
+    auto freed = m.free_outside_window(1, 6);
+    ASSERT_TRUE(freed.ok()) << freed.status().to_string();
+    EXPECT_EQ(*freed, 2);
+    EXPECT_EQ(m.table(1)->blocks(),
+              (std::vector<BlockId>{kNullBlock, kNullBlock, before[2], before[3]}));
+    EXPECT_EQ(m.table(1)->num_tokens(), 13);
+    EXPECT_EQ(m.pool().num_used(), 2);
+    EXPECT_TRUE(m.check_invariants().ok()) << m.check_invariants().to_string();
+    // Again: nothing more to free, and growing still works.
+    EXPECT_EQ(*m.free_outside_window(1, 6), 0);
+    ASSERT_TRUE(m.allocate_slots(1, 4).ok());    // positions 13-16
+    EXPECT_EQ(*m.free_outside_window(1, 6), 1);  // next query 17 sees 12..: block 2 (8-11) goes
+    EXPECT_TRUE(m.check_invariants().ok()) << m.check_invariants().to_string();
+    ASSERT_TRUE(m.free(1).ok());
+    EXPECT_EQ(m.pool().num_used(), 0);
+    EXPECT_TRUE(m.check_invariants().ok());
+}
+
+TEST(KvManager, FreeOutsideWindowKeepsWhatTheWindowNeeds) {
+    auto m = KvManager::create({.num_blocks = 8, .block_size = 4}).value();
+    ASSERT_TRUE(m.allocate_slots(1, 8).ok());
+    EXPECT_EQ(*m.free_outside_window(1, 0), 0);  // 0: no window
+    EXPECT_EQ(*m.free_outside_window(1, 9), 0);  // window covers everything
+    EXPECT_EQ(*m.free_outside_window(1, 5), 1);  // next query 8 sees 4..8: block 0 goes
+    EXPECT_EQ(*m.free_outside_window(1, 1), 1);  // sees only 8: block 1 (4-7) goes too
+    EXPECT_EQ(m.free_outside_window(2, 4).status().code(), ErrorCode::kNotFound);
+    EXPECT_EQ(m.free_outside_window(1, -1).status().code(), ErrorCode::kInvalidArgument);
+    EXPECT_TRUE(m.check_invariants().ok());
+}
+
+TEST(KvManager, WindowFreeingIsInTheDiffStreamAndCsr) {
+    auto m = KvManager::create({.num_blocks = 8, .block_size = 4}).value();
+    PageTableMirror mirror;
+    ASSERT_TRUE(m.allocate_slots(1, 12).ok());
+    ASSERT_TRUE(m.free_outside_window(1, 4).ok());  // next query 12 sees 9..: blocks 0, 1 go
+    ASSERT_TRUE(apply_diffs(m.take_diffs(), mirror).ok());
+    EXPECT_EQ(mirror, m.snapshot());
+    const std::vector<RequestId> batch{1};
+    const auto csr = m.export_csr(batch);
+    ASSERT_TRUE(csr.ok()) << csr.status().to_string();
+    EXPECT_EQ(csr->indices[0], kNullBlock);
+    EXPECT_EQ(csr->indices[1], kNullBlock);
+    EXPECT_NE(csr->indices[2], kNullBlock);
+}
+
+// Forked and prefix-registered tables keep working with freed slots: refs stay balanced, and
+// registration keeps the hash chain (it hashes tokens, not block ids).
+TEST(KvManager, WindowFreeingWorksWithForkAndRegistration) {
+    auto m = KvManager::create({.num_blocks = 16, .block_size = 4}).value();
+    const auto tokens = iota_tokens(100, 16);
+    ASSERT_TRUE(m.allocate_slots(1, 16).ok());
+    ASSERT_TRUE(m.register_full_blocks(1, std::span(tokens).first(4), {}).ok());
+    ASSERT_TRUE(m.free_outside_window(1, 5).ok());  // next query 16 sees 12..: blocks 0-2 go
+    ASSERT_TRUE(m.register_full_blocks(1, tokens, {}).ok());
+    ASSERT_TRUE(m.fork(1, 2).ok());
+    EXPECT_TRUE(m.check_invariants().ok()) << m.check_invariants().to_string();
+    ASSERT_TRUE(m.allocate_slots(2, 1).ok());
+    ASSERT_TRUE(m.free(1).ok());
+    ASSERT_TRUE(m.free(2).ok());
+    EXPECT_EQ(m.pool().num_used(), 0);
+    EXPECT_TRUE(m.check_invariants().ok());
+}
+
 }  // namespace
 }  // namespace ulie::kv

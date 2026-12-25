@@ -18,6 +18,8 @@ namespace ulie::kv::testing {
 // token ids each live request holds (so prefix hits are real).
 class KvOpsDriver {
 public:
+    static constexpr int kNumOps = 9;  // operations step() picks from
+
     explicit KvOpsDriver(KvManager manager) : m_(std::move(manager)) {}
 
     // Runs operation `op` with arguments a, b, then checks every invariant. Any broken rule is a
@@ -57,8 +59,6 @@ public:
     [[nodiscard]] uint64_t copies() const { return copies_; }
 
 private:
-    static constexpr int kNumOps = 8;
-
     // A keyed block must be full in every table that holds it, and its key must be exactly the
     // key of the tokens that table holds there; otherwise a prefix hit would return stale KV.
     [[nodiscard]] Status check_keys() const {
@@ -202,6 +202,29 @@ private:
                     m_.fork(unknown, next_id_ + 1001).code() != ErrorCode::kNotFound ||
                     m_.allocate_slots(unknown, -1 - static_cast<int64_t>(a % 5U)).ok()) {
                     return Status::internal("a bad call was not refused");
+                }
+                return {};
+            }
+            case 7: {  // sliding window (T37): free blocks the next query can no longer see
+                if (tokens_.empty()) {
+                    return {};
+                }
+                const RequestId r = pick(a);
+                const int64_t window = 1 + static_cast<int64_t>(b % 12U);
+                const int64_t used_before = m_.pool().num_used();
+                ULIE_ASSIGN_OR_RETURN(const int64_t freed, m_.free_outside_window(r, window));
+                const BlockTable* t = m_.table(r);
+                const int64_t n = t->num_tokens();
+                const int64_t gone = n >= window ? (n + 1 - window) / m_.pool().block_size() : 0;
+                // Slots before `gone` are null now. Later ones may be null too: an earlier call
+                // with a smaller window freed more (check_invariants keeps nulls a prefix).
+                for (int64_t i = 0; i < gone; ++i) {
+                    if (t->blocks()[static_cast<size_t>(i)] != kNullBlock) {
+                        return Status::internal("window freeing kept a block the window lost");
+                    }
+                }
+                if (freed < 0 || m_.pool().num_used() > used_before) {
+                    return Status::internal("window freeing grew the pool");
                 }
                 return {};
             }

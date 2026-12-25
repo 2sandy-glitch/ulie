@@ -266,6 +266,13 @@ std::span<const std::byte> SafetensorsWeights::bytes(const TensorInfo& info) con
     return file.subspan(static_cast<size_t>(info.offset), static_cast<size_t>(info.nbytes));
 }
 
+void SafetensorsWeights::release(const TensorInfo& info) const noexcept {
+    if (!bytes(info).empty()) {
+        maps_[info.file_index].drop_pages(static_cast<size_t>(info.offset),
+                                          static_cast<size_t>(info.nbytes));
+    }
+}
+
 Result<TensorView> SafetensorsWeights::view(std::string_view name) const {
     const TensorInfo* info = find(name);
     if (info == nullptr) {

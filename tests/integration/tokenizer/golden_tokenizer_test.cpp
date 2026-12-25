@@ -39,8 +39,10 @@ using ulie::tokenizer::testing::is_valid_utf8;
 const fs::path kGoldenDir = ULIE_GOLDEN_DIR;
 const fs::path kModelsJson = ULIE_GOLDEN_MODELS_JSON;
 
-// The registry models of T06; the first test checks this list against models.json.
-const std::vector<std::string> kModels = {"qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
+// The registry models of T06, the T37 sliding-window variant and the ST6 Mistral pair; the first
+// test checks this list against models.json.
+const std::vector<std::string> kModels = {"qwen3-0.6b",       "tiny-qwen3",   "tiny-qwen2.5",
+                                          "tiny-qwen2.5-swa", "tiny-mistral", "tiny-mistral-swa",
                                           "tiny-llama3.2"};
 
 json read_json(const fs::path& path) {

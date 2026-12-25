@@ -11,6 +11,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -83,6 +85,17 @@ public:
                                                          Logger* logger,
                                                          const GpuKernelOptions& kernels = {});
 
+    // The same model from a checkpoint folder (config.json and safetensors), without a host model
+    // to keep. With a 16-bit weight_dtype each tensor goes from its file dtype to the upload
+    // buffer in chunks (ST9, #169), so the host never holds the FP32 weights; kF32 builds the
+    // FP32 host copy, uploads it and frees it. The device weights equal create()'s bit for bit.
+    // Errors: also those of load_model_config, WeightSource::open_safetensors and
+    // validate_weights.
+    static Result<std::unique_ptr<GpuLlamaModel>> load(const std::filesystem::path& model_dir,
+                                                       ops::Device& device,
+                                                       const GpuModelLimits& limits, Logger* logger,
+                                                       const GpuKernelOptions& kernels = {});
+
     GpuLlamaModel(const GpuLlamaModel&) = delete;
     GpuLlamaModel& operator=(const GpuLlamaModel&) = delete;
     GpuLlamaModel(GpuLlamaModel&&) = delete;
@@ -143,11 +156,20 @@ private:
         std::size_t total = 0;
     };
 
-    Status upload_weights(const cpu::LlamaCpuModel& host);
+    // Where the weights come from: the FP32 host model or the checkpoint, by Hugging Face name and
+    // element count.
+    struct HostTensor;
+    using TensorReader = std::function<Result<HostTensor>(const std::string& name, std::size_t n)>;
+
+    static Result<std::unique_ptr<GpuLlamaModel>> create_from(
+        ModelConfig config, const TensorReader& read, std::string_view weights_from,
+        ops::Device& device, const GpuModelLimits& limits, Logger* logger,
+        const GpuKernelOptions& kernels);
+    Status upload_weights(const TensorReader& read, std::span<const float> inv_freq);
     Status allocate_step_buffers();
-    Result<const float*> upload(const float* host, std::size_t floats);
+    Result<const float*> upload(const HostTensor& t, std::size_t floats);
     Result<float*> alloc_floats(std::size_t floats);
-    Result<const uint16_t*> upload16(const float* host, std::size_t floats);
+    Result<const uint16_t*> upload16(const HostTensor& t, std::size_t floats);
     Status stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_tiles);
     Status linear(const float* x, std::size_t rows, std::size_t in, const float* weight,
                   const uint16_t* weight16, const float* bias, std::size_t out, float* y);
@@ -177,6 +199,7 @@ private:
     // host struct (cpu::LayerWeights) with device addresses.
     std::vector<ops::Buffer> buffers_;
     std::vector<cpu::LayerWeights> layers_;
+
     // 16-bit copies of the seven projections per layer (weight_dtype_ kBF16 / kF16); the matching
     // pointers in layers_ are then null.
     struct Layer16 {
@@ -188,6 +211,7 @@ private:
         const uint16_t* up_proj = nullptr;
         const uint16_t* down_proj = nullptr;
     };
+
     std::vector<Layer16> layers16_;
     DType weight_dtype_ = DType::kF32;
     bool vendor_gemm16_ = false;  // 16-bit GEMM through the vendor GemmEx, else generic
@@ -200,9 +224,10 @@ private:
     const float* inv_freq_ = nullptr;
     std::size_t weight_bytes_ = 0;
 
+    std::vector<std::size_t> windows_;        // each layer's sliding window (T38); 0: none
     std::vector<ulie::gpu::PagedKvView> kv_;  // one per layer
-    ulie::gpu::SplitKvWork split_;              // split-KV workspace; chunk 0: off
-    std::size_t max_visible_ = 0;               // this step's longest context, in keys
+    ulie::gpu::SplitKvWork split_;            // split-KV workspace; chunk 0: off
+    std::size_t max_visible_ = 0;             // this step's longest context, in keys
     std::size_t kv_bytes_ = 0;
 
     // Workspace for limits_.max_tokens tokens.

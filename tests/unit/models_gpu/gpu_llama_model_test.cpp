@@ -80,6 +80,24 @@ constexpr const char* kLlamaPlain = R"({
   "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
 })";
 
+// Sliding windows (T38): Qwen2 with a window on layer 1 only, Mistral with one on every layer.
+// Both are shorter than the test's contexts, so an ignored or misplaced window fails.
+constexpr const char* kQwen2Window = R"({
+  "architectures": ["Qwen2ForCausalLM"], "model_type": "qwen2",
+  "vocab_size": 64, "hidden_size": 32, "intermediate_size": 48, "num_hidden_layers": 2,
+  "num_attention_heads": 4, "num_key_value_heads": 2,
+  "use_sliding_window": true, "sliding_window": 3, "max_window_layers": 1,
+  "max_position_embeddings": 128, "rms_norm_eps": 1e-6, "rope_theta": 1000000.0,
+  "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
+})";
+constexpr const char* kMistral = R"({
+  "architectures": ["MistralForCausalLM"], "model_type": "mistral",
+  "vocab_size": 64, "hidden_size": 32, "intermediate_size": 48, "num_hidden_layers": 2,
+  "num_attention_heads": 4, "num_key_value_heads": 2, "sliding_window": 5,
+  "max_position_embeddings": 128, "rms_norm_eps": 1e-5, "rope_theta": 10000.0,
+  "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
+})";
+
 constexpr GpuModelLimits kLimits{
     .max_tokens = 64, .max_seqs = 4, .max_blocks_per_seq = 16, .num_blocks = 32, .block_size = 4};
 
@@ -137,10 +155,12 @@ using TwinParam = std::tuple<const char*, bool>;
 
 std::string family_name(const ::testing::TestParamInfo<TwinParam>& info) {
     const char* config = std::get<0>(info.param);
-    std::string name = config == kQwen3   ? "qwen3_qk_norm"
-                       : config == kQwen2 ? "qwen2_qkv_bias"
-                       : config == kLlama ? "llama_bias_rope_scaling_tied"
-                                          : "llama_plain";
+    std::string name = config == kQwen3         ? "qwen3_qk_norm"
+                       : config == kQwen2       ? "qwen2_qkv_bias"
+                       : config == kLlama       ? "llama_bias_rope_scaling_tied"
+                       : config == kQwen2Window ? "qwen2_window_on_layer_1"
+                       : config == kMistral     ? "mistral_window"
+                                                : "llama_plain";
     return name + (std::get<1>(info.param) ? "_generic_kernels" : "");
 }
 
@@ -289,7 +309,8 @@ TEST_P(GpuTwin, BadInputsGiveTypedErrors) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Families, GpuTwin,
-                         ::testing::Combine(::testing::Values(kQwen3, kQwen2, kLlama, kLlamaPlain),
+                         ::testing::Combine(::testing::Values(kQwen3, kQwen2, kLlama, kLlamaPlain,
+                                                              kQwen2Window, kMistral),
                                             ::testing::Bool()),
                          family_name);
 
@@ -309,6 +330,98 @@ TEST(GpuLlamaModel, ZeroLimitIsRefused) {
     limits.max_seqs = 0;
     EXPECT_EQ(GpuLlamaModel::create(*cpu, *probe->devices.front(), limits, nullptr).status().code(),
               ulie::ErrorCode::kInvalidArgument);
+}
+
+// GpuLlamaModel::load (ST9) reads the checkpoint itself; with 16-bit weights no FP32 copy of them
+// is made. The files mix F32, BF16 and F16 tensors, and the logits must equal, bit for bit, those
+// of a model created from the FP32 host copy.
+TEST(GpuLlamaModel, LoadEqualsCreateBitForBit) {
+    auto probe = ulie::gpu::device_probe().probe();
+    if (!probe.ok() || probe->devices.empty()) {
+        GTEST_SKIP() << "no GPU";
+    }
+    ulie::ops::Device& device = *probe->devices.front();
+    for (const char* json : {kQwen3, kQwen2, kLlama, kMistral}) {
+        const TempDir dir;
+        write_text(dir / "config.json", json);
+        auto config = ulie::models::parse_model_config(json);
+        ASSERT_TRUE(config.ok()) << config.status().to_string();
+        ulie::models::cpu::testing::write_model(*config, dir / "model.safetensors",
+                                                !config->tie_word_embeddings);
+        auto host = LlamaCpuModel::load(dir.path(), nullptr);
+        ASSERT_TRUE(host.ok()) << host.status().to_string();
+        for (const ulie::DType dtype : {ulie::DType::kF32, ulie::DType::kBF16, ulie::DType::kF16}) {
+            SCOPED_TRACE(config->architecture + " " + std::string(ulie::dtype_name(dtype)));
+            const ulie::models::gpu::GpuKernelOptions kernels{.weight_dtype = dtype};
+            auto want_model = GpuLlamaModel::create(*host, device, kLimits, nullptr, kernels);
+            ASSERT_TRUE(want_model.ok()) << want_model.status().to_string();
+            auto got_model = GpuLlamaModel::load(dir.path(), device, kLimits, nullptr, kernels);
+            ASSERT_TRUE(got_model.ok()) << got_model.status().to_string();
+            EXPECT_EQ((*got_model)->weight_bytes(), (*want_model)->weight_bytes());
+            EXPECT_EQ((*got_model)->weight_dtype(), dtype);
+
+            Step s = with_table({0, 4}, {3, 0, 2, 1});
+            for (int32_t p = 0; p < 13; ++p) {
+                s.ids.push_back((p * 7 + 3) % 64);
+                s.positions.push_back(p);
+                s.token_seq.push_back(0);
+            }
+            s.logit_tokens = {3, 12};
+            std::vector<float> want(2 * 64);
+            std::vector<float> got(want.size());
+            ASSERT_TRUE((*want_model)->forward_paged(s.batch(), want).ok());
+            ASSERT_TRUE((*got_model)->forward_paged(s.batch(), got).ok());
+            EXPECT_EQ(got, want);
+        }
+    }
+}
+
+TEST(GpuLlamaModel, LoadReportsBadCheckpoints) {
+    auto probe = ulie::gpu::device_probe().probe();
+    if (!probe.ok() || probe->devices.empty()) {
+        GTEST_SKIP() << "no GPU";
+    }
+    ulie::ops::Device& device = *probe->devices.front();
+    const ulie::models::gpu::GpuKernelOptions bf16{.weight_dtype = ulie::DType::kBF16};
+    const TempDir dir;
+    EXPECT_EQ(GpuLlamaModel::load(dir.path(), device, kLimits, nullptr, bf16).status().code(),
+              ulie::ErrorCode::kNotFound);  // no config.json
+    write_text(dir / "config.json", kQwen3);
+    auto config = ulie::models::parse_model_config(kQwen3);
+    ASSERT_TRUE(config.ok());
+    config->intermediate_size = 40;  // the file's MLP shapes differ from config.json
+    ulie::models::cpu::testing::write_model(*config, dir / "model.safetensors", true);
+    const auto bad = GpuLlamaModel::load(dir.path(), device, kLimits, nullptr, bf16);
+    EXPECT_EQ(bad.status().code(), ulie::ErrorCode::kInvalidArgument);
+    EXPECT_NE(bad.status().to_string().find("mlp.gate_proj"), std::string::npos)
+        << bad.status().to_string();
+}
+
+// A per-layer window reaches its own layer only: windows on, off and past the last layer all load,
+// and the windowed twins above compare every layer output with the CPU.
+TEST(GpuLlamaModel, SlidingWindowModelsLoad) {
+    auto probe = ulie::gpu::device_probe().probe();
+    if (!probe.ok() || probe->devices.empty()) {
+        GTEST_SKIP() << "no GPU";
+    }
+    const char* window_keys[] = {
+        R"("use_sliding_window": true, "sliding_window": 3, "max_window_layers": 1,)",
+        R"("use_sliding_window": true, "sliding_window": 3, "max_window_layers": 2,)",
+        R"("use_sliding_window": false, "sliding_window": 3, "max_window_layers": 1,)"};
+    for (const char* keys : window_keys) {
+        SCOPED_TRACE(keys);
+        std::string json = kQwen2;
+        json.insert(json.find('{') + 1, keys);
+        const TempDir dir;
+        write_text(dir / "config.json", json);
+        auto config = ulie::models::parse_model_config(json);
+        ASSERT_TRUE(config.ok()) << config.status().to_string();
+        ulie::models::cpu::testing::write_model(*config, dir / "model.safetensors", true);
+        auto cpu = LlamaCpuModel::load(dir.path(), nullptr);
+        ASSERT_TRUE(cpu.ok()) << cpu.status().to_string();
+        auto gpu = GpuLlamaModel::create(*cpu, *probe->devices.front(), kLimits, nullptr);
+        EXPECT_TRUE(gpu.ok()) << gpu.status().to_string();
+    }
 }
 
 }  // namespace

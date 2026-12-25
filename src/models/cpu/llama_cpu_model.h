@@ -49,6 +49,11 @@ struct PagedBatch {
     std::span<const int32_t> logit_tokens;
 };
 
+// The layer sizes and the head_dim / 2 RoPE frequencies of a config, shared by the CPU and the GPU
+// model. make_inv_freq: kInvalidArgument for an odd head_dim or bad RoPE settings.
+LayerShape make_layer_shape(const ModelConfig& config);
+Result<std::vector<float>> make_inv_freq(const ModelConfig& config);
+
 class LlamaCpuModel {
 public:
     // Reads config.json (models::load_model_config), opens the safetensors weights, validates
@@ -75,6 +80,13 @@ public:
     [[nodiscard]] std::span<const float> inv_freq() const noexcept { return inv_freq_; }
 
     [[nodiscard]] const LayerShape& layer_shape() const noexcept { return shape_; }
+
+    // Sliding window of each decoder layer (T37, attention_window; 0: full attention).
+    [[nodiscard]] std::span<const std::size_t> layer_windows() const noexcept { return windows_; }
+
+    // The window after which KV blocks may be freed (KvManager::free_outside_window): the shared
+    // window when every layer uses the same one, else 0 (a full layer still reads old blocks).
+    [[nodiscard]] std::size_t kv_free_window() const noexcept;
 
     // A KV cache for one sequence of up to `capacity` tokens.
     [[nodiscard]] ContiguousKvCache new_cache(std::size_t capacity) const;
@@ -114,6 +126,7 @@ private:
     const ulie::cpu::CpuKernels* kernels_;
     LayerShape shape_;
     std::vector<float> inv_freq_;
+    std::vector<std::size_t> windows_;  // per layer
 };
 
 }  // namespace ulie::models::cpu

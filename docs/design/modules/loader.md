@@ -166,6 +166,15 @@ Opening a file does not mean ULIE can run it: dequantisation (T42, T43) and the 
 decide which types load. Verified on Qwen's Qwen3-0.6B Q8_0 and a Qwen3-0.6B Q4_K_M, both pinned by
 revision and SHA-256 in `src/models/manifests/`.
 
+## As built (ST9, 2026-12-24)
+
+`WeightSource::release(info)` ([RFC-0006](../../rfcs/0006-release-read-tensors.md), in review) says that a
+tensor was read and is not needed in memory now. `SafetensorsWeights` drops its mapped pages
+(`madvise(MADV_DONTNEED)` on the read-only mapping); the bytes stay readable, and the call does
+nothing for files read into memory and on Windows. The GPU model uses it while it uploads 16-bit
+weights straight from the file ([models](models.md#as-built-st9-2026-12-24)), so neither an FP32 copy
+nor the checkpoint itself stays in resident memory. The CPU model still widens to FP32.
+
 ## Not in v0.1.0
 
 GGUF reader, threaded or O_DIRECT reads, on-GPU slicing for tensor parallelism, INT4 layouts.

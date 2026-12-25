@@ -3,13 +3,13 @@
 // timings and the engine runner on a GPU model. Built only in GPU builds.
 #pragma once
 
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 
 #include "engine/engine.h"
-#include "models/cpu/llama_cpu_model.h"
 #include "models/gpu/gpu_llama_model.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
@@ -37,11 +37,12 @@ struct GpuBenchModel {
     engine::Engine::RunnerFactory factory;
 };
 
-Result<GpuBenchModel> make_gpu_bench_model(const models::cpu::LlamaCpuModel& host,
+// Loads the weights of `model_dir` onto `device` (GpuLlamaModel::load: with 16-bit weights the host
+// never holds an FP32 copy).
+Result<GpuBenchModel> make_gpu_bench_model(const std::filesystem::path& model_dir,
                                            ops::Device& device, const engine::EngineConfig& config,
                                            std::size_t max_model_len,
                                            std::span<const ops::ForcedImpl> forced_impls,
-                                           std::string_view weight_dtype,
-                                           Logger* log);
+                                           std::string_view weight_dtype, Logger* log);
 
 }  // namespace ulie::testkit
