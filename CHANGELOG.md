@@ -23,6 +23,9 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `ulie bench`. Decode steps are replayed from a CUDA/HIP graph with one launch call; the output
   is the same bits. GPU ops also select the device only when it changes. Qwen3-0.6B BF16 on the
   RTX A4000: 88 -> 103 tok/s for one user, 468 -> 564 tok/s for eight.
+- int8 KV cache on the GPU, task ST2 (#70): new setting `gpu-kv-dtype` (`f32`, `int8`; default
+  `f32`; `ULIE_GPU_KV_DTYPE`, `--gpu-kv-dtype`) for `ulie serve` and `ulie bench`. Values in
+  int8, keys in FP16: 2.6 times the tokens in the same memory; the output can change slightly.
 
 ### Changed
 

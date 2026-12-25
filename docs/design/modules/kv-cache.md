@@ -170,6 +170,28 @@ per admission mode with the full invariant after every step and every output che
 page table. Qwen3-0.6B through `ulie serve`: same text with the cache on and off; 96 of 175 prompt
 tokens served from the cache. The GPU re-run is part of T34.
 
+## As built (ST2, branch feat/ST2-int8-kv)
+
+int8 KV cache on the GPU (#70). Off by default: Santhosh sets the quality bar first.
+
+| Part | Where | What |
+|---|---|---|
+| Format | `backends/cpu/attention/paged_kv_int8.h` | The FP32 layout (D30) with FP16 keys and signed 8-bit values. Each (token, KV head) row of values has one FP32 scale: `scale = max abs / 127`, `q = round(x / scale)`, halves to even. `3 * head_dim + 4` bytes per key and value row instead of `8 * head_dim`: 2.6 times smaller |
+| Why FP16 keys | [results](../../../results/models/2026-12-25-pc-1-int8-kv/README.md) | A few key channels are much larger than the rest in every token, so one int8 scale per row loses the small ones. With int8 keys Qwen3-0.6B picked the FP32-KV token at 92% of 5,034 positions, with FP16 keys at 99.5% |
+| Why one scale per row | | A row is converted once, when it is written, from that token's numbers only. The bytes do not depend on the batch, the prefill chunk size or the block, so batching, preemption and prefix caching keep their guarantees. Int8 keys with one scale per channel over 32 tokens (the first idea in #70) score the same as FP16 keys and are smaller, but need an FP32 buffer for the tokens of an unfinished group |
+| Bad numbers | same | A value row with a NaN or an infinity gets an infinite scale and reads back as NaN; a key past the FP16 range (65,504) becomes infinite, so the sampler reports it as it does with FP32 KV |
+| CPU twin | `paged_kv_int8.cpp` | `quantize_kv_row`, `paged_kv_write_int8` and `dequantize_kv`. The oracle for attention is `paged_attention_ref` over the read-back numbers |
+| GPU | `kernels/kv_int8.cuh`, `kernels/paged_attention.cu` | `paged_kv_write` converts when the view has int8 storage; the decode, split-KV and prefill kernels are templates over the storage (`KvRow<kInt8>`). The FP32 instance does the same maths as before |
+| Memory budget | `apps/ulie/serve_command.cpp` | `kv-cache-mib` holds more blocks with int8 |
+| Setting | `gpu-kv-dtype` (`ULIE_GPU_KV_DTYPE`, `--gpu-kv-dtype`) | `f32` (default) or `int8`, for `ulie serve` and `ulie bench`. On the CPU the cache stays FP32 and a warning says so |
+
+Results on the RTX A4000 ([details](../../../results/models/2026-12-25-pc-1-int8-kv/README.md)): Qwen3-0.6B with FP32
+weights picks the FP32-KV token at 1,024 of 1,024 steps, with BF16 weights at 1,020. The pool is 2.64
+times smaller; decode is about 7% slower.
+
+Not built: int8 KV in the CPU engine (the twin is scalar and only for tests), and the integer
+dot product of the notes in #70.
+
 ## Not in v0.1.0
 
 Copy-on-write for n>1 (v0.2; ref counts are there from day one), int8 KV (v0.2), FP8 KV,

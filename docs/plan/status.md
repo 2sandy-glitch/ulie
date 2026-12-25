@@ -71,7 +71,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | not started | |
 | ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | built, PR open | #60, part of #130; Qwen3-0.6B BF16 decode 88 -> 103 tok/s, eight users 468 -> 564; no clear gain with FP32 ([results](../../results/models/2026-12-25-pc-1-decode-graphs/README.md)). HIP compiles, not run on a card |
 | ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | not started | Was stretch |
-| ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
+| ST2 | int8 KV cache | v0.2 | A | 14 | built, PR open | #70; `feat/ST2-int8-kv`, stacked on ST1. int8 values and FP16 keys, off by default. Qwen3-0.6B: same token as FP32 KV at 1,024 of 1,024 steps, KV memory 2.64x smaller, decode 7% slower ([results](../../results/models/2026-12-25-pc-1-int8-kv/README.md)). The quality bar is Santhosh's to set |
 | ST4 | logprobs | v0.2 | A | 14 | not started | Was stretch |
 | T40 | Admission control | v0.2 | A | 15 | not started | Design in #155; step-time model #156 |
 | ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | not started | Was stretch |
