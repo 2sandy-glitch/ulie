@@ -341,4 +341,3 @@ cargo clippy --release --locked --all-targets --target-dir ../../../build/cpu/ca
 |---|---|
 | BLAS selection | With the CPU backend task |
 | The Rust tokenizer shim | With the tokenizer task |
-| Runtime Docker images (CPU, CUDA, ROCm) | ST5 (v0.2) |

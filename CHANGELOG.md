@@ -18,6 +18,9 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `0` turns it off; `ULIE_SPLIT_KV_CHUNK`, `--split-kv-chunk`) for `ulie serve`. Long decode
   contexts are split into ranges that run in parallel and are merged exactly; on the RTX A4000,
   one-user decode of Qwen3-0.6B at ~3,410 prompt tokens is 2.2x faster.
+- Docker images, task ST5 (#9): `docker/Dockerfile.cpu`, `.cuda` and `.rocm` (multi-stage, non-root,
+  no model weights, health check on `/ready`), a compose file, `make images` and `make image-test`,
+  `scripts/smoke_test.sh`, and a CI job that builds them. The ROCm image is build only.
 
 ### Changed
 

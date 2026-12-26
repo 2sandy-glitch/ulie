@@ -1,15 +1,16 @@
 # docker/
 
-**Owner:** Santhosh · **Status:** developer image accepted (T01); runtime images planned (v0.2, December) · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** developer image accepted (T01); runtime images in review (ST5) · **Last updated:** 2026-12-26 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 Container images for ULIE: one Dockerfile per variant.
 
 | File | Image | Status |
 |---|---|---|
 | `Dockerfile.build` | Developer CPU toolchain for `make ... IN_DOCKER=1` | Available (T01) |
-| `Dockerfile.cpu` | CPU build, any x86-64 or arm64 host | Planned (v0.2, ST5) |
-| `Dockerfile.cuda` | NVIDIA build (CUDA runtime) | Planned (v0.2, ST5) |
-| `Dockerfile.rocm` | AMD build (ROCm runtime) | Planned (v0.2, ST5) |
+| `Dockerfile.cpu` | CPU server, `ulie:cpu` | In review (ST5) |
+| `Dockerfile.cuda` | NVIDIA server, `ulie:cuda` | In review (ST5) |
+| `Dockerfile.rocm` | AMD server, `ulie:rocm` | In review (ST5), build only: no AMD card to run it |
+| `compose.yaml` | The three servers as profiles, port on 127.0.0.1 | In review (ST5) |
 
 ## Developer image (`Dockerfile.build`)
 
@@ -59,9 +60,29 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" ulie-build:local cmake --
 The ccache directory is `/tmp/ccache` inside the container, so it is lost with `--rm`. Mount a
 host directory there to keep it.
 
-## Rules for the runtime images (v0.2)
+## Runtime images (ST5)
 
-Multi-stage builds, non-root user, no model weights inside the image (mount them read-only),
-base images pinned by digest, health and readiness probes on `/health` and `/ready`.
+```sh
+make images IMAGES=cpu                       # or cuda, rocm; no IMAGES: all three
+docker run --rm -p 127.0.0.1:8000:8000 -v /path/to/model:/models:ro ulie:cpu
+docker run --rm -p 127.0.0.1:8000:8000 -v /path/to/model:/models:ro --gpus all ulie:cuda
+MODEL_DIR=/path/to/model docker compose -f docker/compose.yaml --profile cpu up --build
+```
+
+| Point | Detail |
+|---|---|
+| User | uid and gid 10001, no login. The model folder must be readable by it |
+| Weights | None inside; mount a model folder read-only at `/models`. A Hugging Face snapshot folder holds links into its cache: mount the whole cache and set `ULIE_MODEL` to the snapshot path |
+| Settings | Every `ULIE_*` variable ([configuration](../docs/user-guide/configuration.md)), or flags after the image name: `ulie:cpu serve --max-num-seqs 8` |
+| Exposure | The server listens on every address inside the container, so publish the port on `127.0.0.1` or set `ULIE_API_KEY` |
+| Health | `HEALTHCHECK` asks `/ready`; 10 minutes of start period for loading. Move the port with `ULIE_PORT`, not `--port`, or the check asks the wrong one |
+| Stop | `docker stop -t 40`: running answers get up to `drain-timeout-s` (30 s) |
+| GPU, NVIDIA | `--gpus all` needs the NVIDIA Container Toolkit on the host. cuBLAS is in the image |
+| GPU, NVIDIA under WSL 2 | Should work without the toolkit (not tested yet): `--device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro -e LD_LIBRARY_PATH=/usr/lib/wsl/lib` |
+| GPU, AMD | `--device /dev/kfd --device /dev/dri` and the host's `video` and `render` groups. No hipBLAS in the image: ULIE's own GEMM runs |
+
+`docker/test_image.sh IMAGE [MODEL_DIR]` (`make image-test`) checks an image: non-root, no weights,
+libraries, `doctor`, health check, `scripts/smoke_test.sh`, the official `openai` SDK test, clean stop.
+Base images are pinned by digest. Nothing is published to a registry yet.
 
 Plan: part of v0.2 in [scope.md](../docs/plan/scope.md) (D37).
