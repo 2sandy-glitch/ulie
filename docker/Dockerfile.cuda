@@ -1,0 +1,57 @@
+# syntax=docker/dockerfile:1
+#
+# ULIE runtime image for NVIDIA GPUs (ST5). Running on a GPU needs the NVIDIA Container Toolkit on the
+# host (`docker run --gpus all`). No model weights inside: mount a model folder at /models. Build from
+# the repo root:
+#   docker build -f docker/Dockerfile.cuda -t ulie:cuda .
+# One GPU only (faster build): --build-arg CUDA_ARCHITECTURES=86-real
+
+FROM nvidia/cuda:13.5.0-devel-ubuntu24.04@sha256:d3fa71793540a2b76ab227ee00016e754da2758b7a51b49bc8a72543af5a8bc2 AS build
+ARG JOBS=
+# Empty: every target in cmake/UlieGpuTargets.cmake.
+ARG CUDA_ARCHITECTURES=
+COPY docker/install_build_tools.sh /tmp/
+RUN bash /tmp/install_build_tools.sh
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH \
+    CUDACXX=/usr/local/cuda/bin/nvcc
+WORKDIR /src
+COPY CMakeLists.txt CMakePresets.json ./
+COPY cmake cmake
+COPY include include
+COPY src src
+COPY apps apps
+RUN cmake --preset cuda -DULIE_BUILD_TESTS=OFF \
+      ${CUDA_ARCHITECTURES:+"-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHITECTURES}"} \
+ && cmake --build --preset cuda --target ulie -j "${JOBS:-$(nproc)}" \
+ && install -D -s build/cuda/apps/ulie/ulie /out/ulie
+# The CUDA runtime is linked in statically; cuBLAS is opened at run time (RFC-0003). Only its two
+# libraries are copied, not the whole toolkit.
+RUN mkdir -p /out/lib && cp -P /usr/local/cuda/lib64/libcublas.so.13* \
+      /usr/local/cuda/lib64/libcublasLt.so.13* /out/lib/
+
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+COPY docker/setup_runtime.sh /tmp/
+RUN bash /tmp/setup_runtime.sh && rm /tmp/setup_runtime.sh
+COPY --from=build /out/lib/ /usr/local/lib/
+RUN ldconfig
+
+COPY --from=build /out/ulie /usr/local/bin/ulie
+COPY docker/healthcheck.sh /usr/local/bin/ulie-healthcheck
+COPY LICENSE NOTICE /usr/share/doc/ulie/
+
+LABEL org.opencontainers.image.title="ulie" \
+      org.opencontainers.image.description="ULIE LLM inference engine, OpenAI-compatible server (NVIDIA CUDA)" \
+      org.opencontainers.image.source="https://github.com/2sandy-glitch/ulie" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+# Inside a container the server must listen on every address to be reachable; publish the port on
+# 127.0.0.1 of the host (docker/README.md) or set an API key.
+ENV ULIE_HOST=0.0.0.0 \
+    ULIE_PORT=8000 \
+    ULIE_MODEL=/models
+USER 10001:10001
+EXPOSE 8000
+# A model can take minutes to load: failures count only after the start period.
+HEALTHCHECK --interval=10s --timeout=6s --start-period=10m --retries=3 CMD ["ulie-healthcheck"]
+ENTRYPOINT ["ulie"]
+CMD ["serve"]
