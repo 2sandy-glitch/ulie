@@ -78,7 +78,7 @@ MODEL_DIR=/path/to/model docker compose -f docker/compose.yaml --profile cpu up 
 | Health | `HEALTHCHECK` asks `/ready`; 10 minutes of start period for loading. Move the port with `ULIE_PORT`, not `--port`, or the check asks the wrong one |
 | Stop | `docker stop -t 40`: running answers get up to `drain-timeout-s` (30 s) |
 | GPU, NVIDIA | `--gpus all` needs the NVIDIA Container Toolkit on the host. cuBLAS is in the image |
-| GPU, NVIDIA under WSL 2 | Should work without the toolkit (not tested yet): `--device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro -e LD_LIBRARY_PATH=/usr/lib/wsl/lib` |
+| GPU, NVIDIA under WSL 2 | Works without the toolkit (tested on the RTX A4000): `--device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro -e LD_LIBRARY_PATH=/usr/lib/wsl/lib` |
 | GPU, AMD | `--device /dev/kfd --device /dev/dri` and the host's `video` and `render` groups. No hipBLAS in the image: ULIE's own GEMM runs |
 
 `docker/test_image.sh IMAGE [MODEL_DIR]` (`make image-test`) checks an image: non-root, no weights,

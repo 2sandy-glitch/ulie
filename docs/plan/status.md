@@ -74,7 +74,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
 | ST4 | logprobs | v0.2 | A | 14 | not started | Was stretch |
 | T40 | Admission control | v0.2 | A | 15 | not started | Design in #155; step-time model #156 |
-| ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | built, PR open | #9; `feat/ST5-docker-images`. CPU image serves Qwen3-0.6B and passes the SDK test. CUDA and ROCm images build and pass it with the fake engine on a machine without a GPU; the CUDA image has not run on the A4000 yet |
+| ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | built, PR open | #9; `feat/ST5-docker-images`. CPU and CUDA images serve Qwen3-0.6B and pass the SDK test, the CUDA one on the A4000. The ROCm image builds and passes it with the fake engine on the CPU; no AMD card to run it. The CI job has not run yet |
 | T41 | GGUF reader | v0.3 | B | 4 | done | Merged 2026-12-15; safe-Rust parser behind `ULIE_GGUF_RUST` (D41, off by default; follow-ups #151) |
 | T42 | GGUF dequant F32, F16, BF16, Q8_0 | v0.3 | B | 5 | in progress | Built on `feat/T42-gguf-dequant`, not merged |
 | T43 | GGUF K-quants Q4_K, Q5_K, Q6_K | v0.3 | B | 6 | in progress | Built on `feat/T43-gguf-kquants`, not merged |
