@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // weight_dtype_test.cpp: parsing and resolving the GPU weight storage type (#59, ST8).
 
+#include "models/weight_dtype.h"
+
 #include <string>
 
 #include <gtest/gtest.h>
 
-#include "models/weight_dtype.h"
 #include "ulie/dtype.h"
 
 namespace {
@@ -27,7 +28,8 @@ TEST(WeightDtype, ParsesEveryNameAndRefusesOthers) {
         const auto r = parse_weight_dtype(bad);
         ASSERT_FALSE(r.ok()) << bad;
         EXPECT_EQ(r.status().code(), ulie::ErrorCode::kInvalidArgument);
-        EXPECT_NE(std::string(r.status().message()).find("auto, f32, bf16, f16"), std::string::npos);
+        EXPECT_NE(std::string(r.status().message()).find("auto, f32, bf16, f16"),
+                  std::string::npos);
     }
 }
 
@@ -40,10 +42,12 @@ TEST(WeightDtype, AutoPicksTheSmallestNativeFormat) {
 TEST(WeightDtype, ForcedTypesAreHonouredWithAReason) {
     for (const bool bf16 : {false, true}) {
         for (const bool fp16 : {false, true}) {
-            EXPECT_EQ(resolve_weight_dtype(WeightDtypeRequest::kF32, bf16, fp16).dtype, DType::kF32);
+            EXPECT_EQ(resolve_weight_dtype(WeightDtypeRequest::kF32, bf16, fp16).dtype,
+                      DType::kF32);
             EXPECT_EQ(resolve_weight_dtype(WeightDtypeRequest::kBF16, bf16, fp16).dtype,
                       DType::kBF16);
-            EXPECT_EQ(resolve_weight_dtype(WeightDtypeRequest::kF16, bf16, fp16).dtype, DType::kF16);
+            EXPECT_EQ(resolve_weight_dtype(WeightDtypeRequest::kF16, bf16, fp16).dtype,
+                      DType::kF16);
         }
     }
     EXPECT_NE(resolve_weight_dtype(WeightDtypeRequest::kBF16, false, true).reason.find("generic"),
