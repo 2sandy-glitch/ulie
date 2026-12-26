@@ -142,10 +142,37 @@ protected:
         }
         std::cout << "[golden] gemm "
                   << (kernels_.gemm == ulie::cpu::gemm_blocked ? "blocked" : "blas") << "\n";
-        auto model = LlamaCpuModel::load(snapshot, nullptr, kernels_);
+        fs::path model_dir = snapshot;
+        if (manifest_.contains("config_overrides")) {
+            // The golden was made with these config.json keys replaced (T37: a small sliding
+            // window): a scratch folder holds the patched config.json and links to the rest.
+            json config = read_json(snapshot / "config.json");
+            ASSERT_TRUE(config.is_object());
+            config.update(manifest_.at("config_overrides"));
+            overridden_ = fs::temp_directory_path() / ("ulie_golden_" + GetParam());
+            fs::remove_all(overridden_);
+            fs::create_directories(overridden_);
+            for (const auto& entry : fs::directory_iterator(snapshot)) {
+                if (entry.path().filename() != "config.json") {
+                    fs::create_symlink(fs::canonical(entry.path()),
+                                       overridden_ / entry.path().filename());
+                }
+            }
+            std::ofstream(overridden_ / "config.json") << config.dump(2);
+            model_dir = overridden_;
+        }
+        auto model = LlamaCpuModel::load(model_dir, nullptr, kernels_);
         ASSERT_TRUE(model.ok()) << model.status().to_string();
         model_ = std::make_unique<LlamaCpuModel>(std::move(model).value());
     }
+
+    void TearDown() override {
+        if (!overridden_.empty()) {
+            fs::remove_all(overridden_);
+        }
+    }
+
+    fs::path overridden_;
 
     json manifest_;
     Tolerance logits_tol_;
@@ -357,7 +384,7 @@ TEST_P(GoldenForward, GreedyIdsLogitsAndLayersMatchHuggingFace) {
 
 INSTANTIATE_TEST_SUITE_P(Models, GoldenForward,
                          ::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
-                                           "tiny-llama3.2"),
+                                           "tiny-qwen2.5-swa", "tiny-llama3.2"),
                          [](const ::testing::TestParamInfo<std::string>& param) {
                              std::string name = param.param;
                              std::ranges::replace_if(

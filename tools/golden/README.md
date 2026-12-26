@@ -49,6 +49,14 @@ uv pip compile tools/golden/requirements.in --python-version 3.12 \
 and regenerate the goldens (a new torch or transformers may change the last bits of the floats).
 `tools/golden/.venv` is git-ignored.
 
+## Config overrides
+
+A `models.json` entry may carry `config_overrides`: `config.json` keys replaced before the model
+is built (the script stops if one does not take). `tiny-qwen2.5-swa` uses it to put a sliding
+window of 3 on layer 1 of the tiny Qwen2.5, so the window matters within the short prompts
+(T37). The manifest records the overrides, and the golden test applies them to the cached
+`config.json` in a scratch folder.
+
 ## What each golden file holds
 
 One safetensors file per model and prompt. `T` = prompt tokens, `N` = new tokens, `K` = 20,

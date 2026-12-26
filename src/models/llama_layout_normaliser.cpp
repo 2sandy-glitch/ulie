@@ -4,6 +4,7 @@
 #include "llama_layout_normaliser.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -12,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "attention_window.h"
 #include "config_fields.h"
 #include "rope_config.h"
 #include "ulie/dtype.h"
@@ -32,7 +34,9 @@ constexpr int64_t kMaxHeads = 4096;
 constexpr int64_t kMaxHeadDim = 4096;
 constexpr int64_t kMaxPositions = int64_t{1} << 31;
 
-constexpr std::string_view kSlidingWindowLater = "sliding window arrives in v0.2";
+// transformers' Qwen2 / Qwen3 defaults when the keys are absent.
+constexpr int64_t kDefaultSlidingWindow = 4096;
+constexpr int64_t kDefaultMaxWindowLayers = 28;
 
 Status check_size(const ConfigFields& f, std::string_view key, int64_t value, int64_t max) {
     if (value <= 0 || value > max) {
@@ -135,6 +139,8 @@ Status read_attention(ConfigFields& f, const ArchEntry& entry, ModelConfig& c) {
     return {};
 }
 
+// layer_types, when present, must name exactly the layers attention_window gives a window
+// (transformers would follow the list; ULIE derives layers from the rule, so they must agree).
 Status read_layer_types(ConfigFields& f, const ModelConfig& c) {
     const nlohmann::json* types = f.raw("layer_types");
     if (types == nullptr) {
@@ -148,34 +154,67 @@ Status read_layer_types(ConfigFields& f, const ModelConfig& c) {
                                     std::to_string(types->size()) + " entries for " +
                                     std::to_string(c.num_hidden_layers) + " layers");
     }
-    for (const nlohmann::json& t : *types) {
+    for (std::size_t i = 0; i < types->size(); ++i) {
+        const nlohmann::json& t = (*types)[i];
         if (!t.is_string()) {
             return f.type_error("layer_types", "a list of strings");
         }
         const auto& name = t.get_ref<const std::string&>();
-        if (name == "sliding_attention") {
-            return Status::unsupported(f.field("layer_types") + " has \"sliding_attention\"; " +
-                                       std::string(kSlidingWindowLater));
+        if (name != "full_attention" && name != "sliding_attention") {
+            return Status::unsupported(
+                f.field("layer_types") + " has \"" + name +
+                R"("; only "full_attention" and "sliding_attention" are supported)");
         }
-        if (name != "full_attention") {
-            return Status::unsupported(f.field("layer_types") + " has \"" + name +
-                                       R"("; only "full_attention" is supported in this version)");
+        const bool sliding = attention_window(c, static_cast<int64_t>(i)) > 0;
+        if ((name == "sliding_attention") != sliding) {
+            return Status::unsupported(
+                f.field("layer_types") + "[" + std::to_string(i) + "] is \"" + name +
+                "\" but use_sliding_window, sliding_window and max_window_layers make it \"" +
+                (sliding ? "sliding_attention" : "full_attention") +
+                "\"; other layer patterns are not supported");
         }
     }
     return {};
 }
 
-Status read_sliding_window(ConfigFields& f, ModelConfig& c) {
+// transformers' Qwen2 and Qwen3 window keys: use_sliding_window switches the window on; then
+// layers i >= max_window_layers use sliding_window. Absent keys take transformers' defaults; a
+// null sliding_window means no window. Other architectures (Llama) have no window: a window there
+// is refused rather than ignored. Mistral arrives with ST6.
+Status read_sliding_window(ConfigFields& f, ModelConfig& c, const ArchEntry& entry) {
+    const bool window_key = f.present("sliding_window");
     ULIE_ASSIGN_OR_RETURN(const std::optional<bool> use, f.optional_bool("use_sliding_window"));
     ULIE_ASSIGN_OR_RETURN(c.sliding_window, f.optional_int("sliding_window"));
     ULIE_ASSIGN_OR_RETURN(c.max_window_layers, f.optional_int("max_window_layers"));
-    // Qwen2/3 switch the window with use_sliding_window; configs without that key (the Mistral
-    // style) use the window whenever sliding_window is set.
-    c.use_sliding_window = use.has_value() ? *use : c.sliding_window.has_value();
+    const bool qwen_rule =
+        entry.architecture == "Qwen2ForCausalLM" || entry.architecture == "Qwen3ForCausalLM";
+    if (!qwen_rule) {
+        // Configs without use_sliding_window (the Mistral style) use the window whenever
+        // sliding_window is set.
+        c.use_sliding_window = use.has_value() ? *use : c.sliding_window.has_value();
+        if (c.use_sliding_window) {
+            return Status::unsupported(f.field(use ? "use_sliding_window" : "sliding_window") +
+                                       " enables sliding-window attention, which " +
+                                       std::string(entry.architecture) + " does not have");
+        }
+        return read_layer_types(f, c);
+    }
+    c.use_sliding_window = use.value_or(false);
     if (c.use_sliding_window) {
-        return Status::unsupported(f.field(use ? "use_sliding_window" : "sliding_window") +
-                                   " enables sliding-window attention; " +
-                                   std::string(kSlidingWindowLater));
+        if (!window_key) {
+            c.sliding_window = kDefaultSlidingWindow;
+        }
+        if (!c.max_window_layers.has_value()) {
+            c.max_window_layers = kDefaultMaxWindowLayers;
+        }
+        if (c.sliding_window.has_value() && *c.sliding_window < 1) {
+            return Status::invalid_argument(f.field("sliding_window") + " must be >= 1, got " +
+                                            std::to_string(*c.sliding_window));
+        }
+        if (*c.max_window_layers < 0) {
+            return Status::invalid_argument(f.field("max_window_layers") + " must be >= 0, got " +
+                                            std::to_string(*c.max_window_layers));
+        }
     }
     return read_layer_types(f, c);
 }
@@ -215,7 +254,7 @@ Result<ModelConfig> normalise_llama_layout(ConfigFields& f, const ArchEntry& ent
     ULIE_RETURN_IF_ERROR(read_attention(f, entry, c));
     ULIE_RETURN_IF_ERROR(read_dtype(f, c));
     ULIE_RETURN_IF_ERROR(read_tokens(f, c));
-    ULIE_RETURN_IF_ERROR(read_sliding_window(f, c));
+    ULIE_RETURN_IF_ERROR(read_sliding_window(f, c, entry));
     return c;
 }
 

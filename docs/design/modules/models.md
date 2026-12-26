@@ -82,7 +82,7 @@ RoPE maths and per-layer cache spec are T11 and later; T08 is the description an
 
 | Header | Item | What it does |
 |---|---|---|
-| [model_config.h](../../../include/ulie/model_config.h) | `ModelConfig` | One normalised struct: family (`kLlamaLayout`), architecture string, model type, sizes, KV heads, head dim, `rms_norm_eps`, `rope_theta`, `RopeScaling` (`kNone` / `kLlama3` + its four fields), max positions, `tie_word_embeddings`, `attention_bias` (q/k/v), `o_proj_bias`, `qk_norm`, `torch_dtype`, bos/eos/pad ids, sliding-window settings (recorded), `generation` |
+| [model_config.h](../../../include/ulie/model_config.h) | `ModelConfig` | One normalised struct: family (`kLlamaLayout`), architecture string, model type, sizes, KV heads, head dim, `rms_norm_eps`, `rope_theta`, `RopeScaling` (`kNone` / `kLlama3` + its four fields), max positions, `tie_word_embeddings`, `attention_bias` (q/k/v), `o_proj_bias`, `qk_norm`, `torch_dtype`, bos/eos/pad ids, sliding-window settings (`attention_window(config, layer)` gives each layer's window, T37), `generation` |
 | | `parse_model_config(text)`, `load_model_config(dir)` | Strict parse (1 MiB, depth 16, no duplicate keys, via the loader's `parse_strict_json`); the folder reader adds the optional `generation_config.json` and prefixes errors with the file path |
 | | `GenerationDefaults`, `parse_generation_config(text)` | bos, eos list, pad, do_sample, temperature, top_k, top_p, repetition_penalty, max_new_tokens: recorded only, never applied (greedy golden mode must not pick them up) |
 | | `ModelConfig::stop_token_ids()` | generation_config's eos list when present, else config.json's |
@@ -116,7 +116,7 @@ Anything else: `kUnsupported`, naming the string and listing the supported ones 
 | `rms_norm_eps`, `rope_theta`, `tie_word_embeddings`, `hidden_act` | Defaults 1e-6, 10000, false, `silu` (the HF defaults for all three families). `hidden_act` other than `silu` is refused |
 | `rope_scaling` / `rope_parameters` | `rope_type` or old `type`; `default` = none; `llama3` needs factor, low/high freq factors (high > low) and original max positions; `linear`, `dynamic`, `yarn`, `longrope` and unknown types refused. `rope_parameters` (transformers 5) wins and may carry `rope_theta` |
 | `torch_dtype` / `dtype` | float32, float16 or bfloat16; both keys read, must agree |
-| `use_sliding_window`, `sliding_window`, `layer_types` | Recorded. Enabled window (or no `use_sliding_window` key with a non-null `sliding_window`, or a `sliding_attention` layer) refused: "sliding window arrives in v0.2". `layer_types` must list one `full_attention` per layer |
+| `use_sliding_window`, `sliding_window`, `max_window_layers`, `layer_types` | Qwen2 and Qwen3 (T37): with `use_sliding_window`, layer i uses `sliding_window` when i >= `max_window_layers`, as transformers builds `layer_types`. Absent keys take transformers' defaults (4096, 28); a null `sliding_window` means no window. An explicit `layer_types` must agree layer by layer. Llama refuses a window (transformers' Llama has none). Mistral: ST6. CPU only until T38: `GpuLlamaModel::create` refuses a model with a windowed layer (`kUnsupported`) |
 | `mlp_bias: true`, `partial_rotary_factor != 1`, `quantization_config` | Refused (`kUnsupported`); quantized checkpoints arrive in v0.3 |
 | Others (`attention_dropout`, `initializer_range`, `use_cache`, ...) | Ignored; each logged at debug ("config key ignored") |
 
@@ -238,6 +238,61 @@ The golden test runs every prompt on the contiguous cache (all HF checks), then 
 prefill activations. `tests/integration/models/batched_forward_test.cpp` (label `golden`) runs the
 8 prompts of each model together with the blocked GEMM in 3 schedules and requires every prompt's
 logits bit-identical to running it alone; it passes for all 4 models.
+
+## As built (ST8, branch feat/ST8-bf16-weights)
+
+How a GPU stores the weights (#59). Merged into `dev/dec-2026` on 2026-12-22 (PR #167).
+
+| Part | Where | What |
+|---|---|---|
+| Policy | `weight_dtype.{h,cpp}` | `parse_weight_dtype` (`auto`, `f32`, `bf16`, `f16`; a bad value lists the accepted ones) and `resolve_weight_dtype`. `auto` gives `bf16` when the device has BF16 maths, else `f16` when it has FP16 maths, else `f32`. A forced 16-bit type is always honoured: without native maths it runs on the generic kernel. Every choice carries a one-line reason. Pure logic, tested on the CPU |
+| `pick_weight_dtype` | `gpu/gpu_llama_model.{h,cpp}` | Turns the setting into a `DType` for one device and logs "weights dtype selected" (device, wanted, dtype, reason) |
+| `GpuKernelOptions::weight_dtype` | same | Default `kF32`, the reference the golden tests use. With `kBF16` or `kF16` the seven projections per layer, the token embedding and the LM head are converted on the host in chunks and uploaded in 16 bits; tied embeddings keep one copy. Norms, biases, RoPE tables, activations and the KV cache stay FP32. FP16 refuses a finite weight outside its range |
+| Kernels | same | Projections and the LM head use the 16-bit GEMM chain from the [ops registry](ops-registry.md#as-built-st8-branch-featst8-bf16-weights) (vendor `GemmEx`, else generic); the token lookup uses `embedding_w16`. The `GemmEx` scratch for the widest GEMM input is taken at `create()`, so a step still allocates nothing. "model on gpu" logs `weights_dtype` |
+| Setting | `gpu-weight-dtype` (`ULIE_GPU_WEIGHT_DTYPE`) | Default `auto`. `ulie serve` and `ulie bench` resolve it per device ([configuration](../../user-guide/configuration.md)) |
+
+The host still loads the checkpoint and widens it to FP32 (`WeightStore`, T11) before the 16-bit
+upload, so loading a 16-bit GPU model still needs an FP32 copy of the weights in host memory
+(`ulie serve` frees it after the upload, `ulie bench` keeps it). Loading 16-bit weights without
+that copy is ST9 (#169); see [loader](loader.md#note-16-bit-gpu-weights-st8-and-the-fp32-host-copy-st9).
+
+Agreement with Hugging Face (RTX A4000, `GpuW16Golden`, information only: `tolerances.json` has
+no 16-bit rule yet, D27). Qwen3-0.6B in BF16 and in FP16 gives the HF greedy ids on 8/8 prompts,
+128/128 steps; the tiny random models match 53-64 of 64 steps, and every divergence is at a golden
+top-1/top-2 gap of 1.6e-6 to 3.9e-5, far below the near-tie gap of 1e-3. Top-k logit error on
+Qwen3-0.6B is up to 460x (BF16) and 39x (FP16) the FP32 limit, as expected from 8- and 11-bit
+mantissas. FP32 is unchanged (12/12 golden tests).
+
+Speed, `ulie bench` on the RTX A4000, FP32 -> BF16, two rounds: a single number is the average of the rounds, a range shows both ([results](../../../results/models/2026-12-22-pc-1-bf16-weights/README.md)):
+
+| Model | Weights on GPU | decode-b1 tok/s | prefill-512 tok/s | Decode first token | serve-8 tok/s |
+|---|---|---|---|---|---|
+| Qwen2.5-3B | 12.34 -> 6.17 GB | 19.5 -> 28.7 | 806 -> 2,290 | 139 -> 52 ms | 106 -> 181 |
+| Qwen3-0.6B | halved | 54 -> 62 | 2,871-3,502 -> 4,314-4,655 | 27.5-34.6 -> 23.8-24.2 ms | 289-331 -> 379-389 |
+
+Decode does not reach 2x: the BF16 run reaches 57% of its own (halved) roofline against 76% for
+FP32, because per-step costs that do not shrink with the weights now weigh more (follow-ups #62,
+ST1, #43, #61). Qwen3-0.6B is bound by step overhead, not weight bytes.
+
+## As built (ST7, branch feat/ST7-split-kv)
+
+Split-KV decode attention in the GPU model (#65, D48). Merged into `dev/dec-2026` on 2026-12-22
+(PR #168). The kernel is on the [kernels](kernels.md#as-built-st7-branch-featst7-split-kv) page.
+
+| Part | What |
+|---|---|
+| `GpuKernelOptions::split_kv_chunk` | Keys per range, default 256; 0 turns split-KV off. Used only when the decode kernel is on |
+| Workspace | Taken at `create()` for a decode step of `max_seqs` tokens, with as many ranges as the longest allowed context needs, at most 64 (past that the ranges grow) |
+| Step | `stage_inputs` records the step's longest context; decode-only steps go through `paged_attention_split`, which runs the old kernel when the context fits one chunk. Mixed prefill steps are not split |
+| Log | "attention selected" logs `split_kv_chunk` and `split_kv_max_splits`; `split_kv_chunk()` reports the setting |
+| Setting | `split-kv-chunk` (`ULIE_SPLIT_KV_CHUNK`, `--split-kv-chunk`), default 256, read by `ulie serve` ([configuration](../../user-guide/configuration.md)) |
+
+Golden check (RTX A4000, `GpuFallbackGolden`): with every decode step split into 4-key ranges, and
+with split-KV off, Qwen3-0.6B, tiny-qwen3, tiny-qwen2.5 and tiny-llama3.2 give the HF greedy ids,
+alone and through the engine (`ulie_gpu_golden_tests` 56 passed, 2 skipped: the optional extra
+model). One user on Qwen3-0.6B FP32 decodes 2.2x faster at ~3,410 prompt tokens (14.6-16.5 ->
+33.0-34.5 tok/s) and 1.6x at ~947; short prompts are unchanged
+([results](../../../results/models/2026-12-22-pc-1-split-kv/README.md)).
 
 ## Decisions
 

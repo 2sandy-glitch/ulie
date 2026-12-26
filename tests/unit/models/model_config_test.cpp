@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include "models/attention_window.h"
 #include "models_test_util.h"
 #include "ulie/dtype.h"
 #include "ulie/log.h"
@@ -305,20 +306,74 @@ TEST(ModelConfigRefuse, NonSiluActivation) {
     expect_error(j, ErrorCode::kUnsupported, {"hidden_act", "gelu", "silu"});
 }
 
-TEST(ModelConfigRefuse, SlidingWindowEnabled) {
-    json j = sample_json("qwen2.5-0.5b-instruct.config.json");
+// Sliding window (T37), the transformers rule for Qwen2 and Qwen3: with use_sliding_window, layer
+// i uses the window when i >= max_window_layers. Absent keys take transformers' defaults
+// (sliding_window 4096, max_window_layers 28); a null sliding_window means no window.
+TEST(ModelConfigSliding, Qwen2LayersFromMaxWindowLayers) {
+    json j = sample_json("tiny-qwen2.5.config.json");  // 2 layers
     j["use_sliding_window"] = true;
-    expect_error(j, ErrorCode::kUnsupported, {"sliding window arrives in v0.2"});
+    j["sliding_window"] = 4;
+    j["max_window_layers"] = 1;
+    j.erase("layer_types");
+    const ModelConfig c = parse_ok(j.dump());
+    EXPECT_TRUE(c.use_sliding_window);
+    EXPECT_EQ(ulie::models::attention_window(c, 0), 0);
+    EXPECT_EQ(ulie::models::attention_window(c, 1), 4);
+    j["layer_types"] = {"full_attention", "sliding_attention"};  // the same, spelled out
+    EXPECT_EQ(ulie::models::attention_window(parse_ok(j.dump()), 1), 4);
+    j["max_window_layers"] = 0;
+    j["layer_types"] = {"sliding_attention", "sliding_attention"};
+    const ModelConfig all = parse_ok(j.dump());
+    EXPECT_EQ(ulie::models::attention_window(all, 0), 4);
+    EXPECT_EQ(ulie::models::attention_window(all, 1), 4);
 }
 
-TEST(ModelConfigRefuse, SlidingLayerTypes) {
+TEST(ModelConfigSliding, TransformersDefaults) {
+    json j = sample_json("qwen2.5-0.5b-instruct.config.json");  // 24 layers
+    j["use_sliding_window"] = true;
+    j.erase("sliding_window");
+    j.erase("max_window_layers");
+    const ModelConfig c = parse_ok(j.dump());
+    EXPECT_EQ(c.sliding_window, 4096);
+    EXPECT_EQ(c.max_window_layers, 28);
+    EXPECT_EQ(ulie::models::attention_window(c, 23), 0);  // 28 > 23: every layer full
+    j["sliding_window"] = nullptr;  // null: transformers uses no window at all
+    j["max_window_layers"] = 0;
+    EXPECT_EQ(ulie::models::attention_window(parse_ok(j.dump()), 5), 0);
+}
+
+TEST(ModelConfigSliding, OffMeansFullAttention) {
+    const ModelConfig c = parse_ok(sample_json("qwen2.5-0.5b-instruct.config.json").dump());
+    EXPECT_FALSE(c.use_sliding_window);
+    EXPECT_EQ(ulie::models::attention_window(c, 23), 0);
+}
+
+TEST(ModelConfigRefuse, BadSlidingWindow) {
     json j = sample_json("tiny-qwen2.5.config.json");
+    j["use_sliding_window"] = true;
+    j["max_window_layers"] = 0;
+    j.erase("layer_types");
+    j["sliding_window"] = 0;
+    expect_error(j, ErrorCode::kInvalidArgument, {"sliding_window"});
+    j["sliding_window"] = 4;
+    j["max_window_layers"] = -1;
+    expect_error(j, ErrorCode::kInvalidArgument, {"max_window_layers"});
+}
+
+TEST(ModelConfigRefuse, LayerTypesThatDisagreeWithTheWindowRule) {
+    json j = sample_json("tiny-qwen2.5.config.json");  // use_sliding_window false
     j["layer_types"] = {"full_attention", "sliding_attention"};
-    expect_error(j, ErrorCode::kUnsupported, {"layer_types", "sliding window arrives in v0.2"});
+    expect_error(j, ErrorCode::kUnsupported, {"layer_types\"[1]", "sliding_attention"});
     j["layer_types"] = {"full_attention", "linear_attention"};
     expect_error(j, ErrorCode::kUnsupported, {"layer_types", "linear_attention"});
     j["layer_types"] = {"full_attention"};
     expect_error(j, ErrorCode::kOutOfRange, {"layer_types"});
+}
+
+TEST(ModelConfigRefuse, SlidingWindowOnLlama) {
+    json j = sample_json("tiny-llama-3.2.config.json");
+    j["sliding_window"] = 4;  // transformers' Llama has no window; refuse rather than ignore
+    expect_error(j, ErrorCode::kUnsupported, {"sliding_window"});
 }
 
 TEST(ModelConfigRefuse, QuantizedCheckpoint) {
