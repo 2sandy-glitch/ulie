@@ -76,6 +76,11 @@ const RealModel kModels[] = {
      .architecture = "LlamaForCausalLM",
      .qkv_bias = false,
      .qk_norm = false},
+    {.repo = "trl-internal-testing/tiny-MistralForCausalLM-0.2",
+     .revision = "49f9e51102f6800add4544c2a6b62f3ed895dd5b",
+     .architecture = "MistralForCausalLM",
+     .qkv_bias = false,
+     .qk_norm = false},
 };
 
 // Readable ctest names (gtest_discover_tests prints the parameter, else as raw bytes).

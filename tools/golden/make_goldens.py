@@ -46,7 +46,7 @@ import tokenizers
 import torch
 import transformers
 from safetensors.numpy import save_file
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
@@ -190,9 +190,18 @@ def make_model(spec: dict, defaults: dict, corpus: dict, out_root: Path) -> dict
     set_determinism(d["torch_threads"])
     print(f"[{spec['slug']}] loading {spec['repo']}@{spec['revision'][:12]}", flush=True)
     tok = AutoTokenizer.from_pretrained(spec["repo"], revision=spec["revision"])
+    # config_overrides (T37): config.json keys replaced before the model is built, e.g. a small
+    # sliding window on a tiny model so the window matters within a short prompt. The test applies
+    # the same overrides to the cached config.json.
+    overrides = spec.get("config_overrides", {})
+    config = AutoConfig.from_pretrained(spec["repo"], revision=spec["revision"], **overrides)
+    for key, value in overrides.items():
+        if getattr(config, key, None) != value:
+            raise SystemExit(f"[{spec['slug']}] config override {key}={value!r} did not take")
     model = AutoModelForCausalLM.from_pretrained(
         spec["repo"],
         revision=spec["revision"],
+        config=config,
         dtype=torch.float32,
         attn_implementation=d["attn_implementation"],
     )
@@ -245,6 +254,7 @@ def make_model(spec: dict, defaults: dict, corpus: dict, out_root: Path) -> dict
         "family": spec["family"],
         "kind": spec["kind"],
         "config": model_config_summary(model.config),
+        **({"config_overrides": overrides} if overrides else {}),
         "settings": {
             "dtype": d["dtype"],
             "device": d["device"],

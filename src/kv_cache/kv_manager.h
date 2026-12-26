@@ -47,6 +47,13 @@ public:
     // child shares all of parent's blocks (FR-K19). child must not exist yet.
     Status fork(RequestId parent, RequestId child);
 
+    // Sliding window (T37). Call after a step's forward: the next query sits at position
+    // num_tokens and sees keys num_tokens - window + 1 .. num_tokens, so blocks wholly before
+    // that are given back (kReplace diffs to kNullBlock). Only safe when every layer uses this
+    // window, as all layers share one table. window 0 frees nothing. Returns the number freed.
+    // kNotFound for an unknown request, kInvalidArgument for a negative window.
+    Result<int64_t> free_outside_window(RequestId request, int64_t window);
+
     // Keys the full blocks of `request` covered by `tokens` (its token ids from position 0) so a
     // later prefix_hit can find them. A block whose hash another block already holds is skipped.
     Status register_full_blocks(RequestId request, std::span<const int32_t> tokens,

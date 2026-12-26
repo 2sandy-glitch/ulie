@@ -74,6 +74,10 @@ Status SequenceRunner::forward(std::span<const int32_t> ids, std::span<float> lo
                                        .logit_tokens = last};
     ULIE_RETURN_IF_ERROR(model_->forward_paged(step, *paged_, logits, trace));
     length_ += ids.size();
+    // Sliding window (T37): blocks the next query can no longer see go back to the pool.
+    ULIE_RETURN_IF_ERROR(
+        kv_->free_outside_window(kRequest, static_cast<int64_t>(model_->kv_free_window()))
+            .status());
     return {};
 }
 
