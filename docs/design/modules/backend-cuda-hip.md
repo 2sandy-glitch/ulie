@@ -171,6 +171,21 @@ Checked on the RTX A4000 (cuBLAS):
 There is no GPU activation tolerance yet (the owner sets it), so logit errors are reported for
 information only. FP32 weights only; BF16 and INT4 on the GPU come later (T38, T49).
 
+## As built (ST8, branch feat/ST8-bf16-weights)
+
+16-bit weights on the GPU (#59). Merged into `dev/dec-2026` on 2026-12-22 (PR #167).
+
+| Part | Where | What |
+|---|---|---|
+| `GemmEx` binding | `blas/blas_loader.{h,cu}` | `cublasGemmEx` / `hipblasGemmEx` bound as an optional symbol, with the data-type, compute-type and algorithm values from the cuBLAS 13 and hipBLAS 3 headers (16-bit A and B, FP32 C, FP32 compute). A library without it still loads and serves FP32 |
+| Shared handle | `blas/gpu_gemm.cu` | The per-device handle cache is now `blas_handle_for()`, so the FP32 and 16-bit GEMMs share one handle per device |
+| 16-bit ops | `blas/gpu_gemm_w16.cu`, `kernels/weights16.cu`, `kernels/half_bits.cuh` | `gemm_w16_vendor`, `gemm_w16_generic`, `embedding_w16` ([kernels](kernels.md#as-built-st8-branch-featst8-bf16-weights)) |
+| GPU model | `models/gpu/gpu_llama_model.{h,cpp}` | Stores the projections, embedding and LM head in BF16 or FP16 when asked ([models](models.md#as-built-st8-branch-featst8-bf16-weights)) |
+
+The T25 line "FP32 weights only" above no longer holds: the GPU model takes FP32, BF16 or FP16
+weights. Checked on the RTX A4000 (CUDA 13.5, `-Werror`): `ulie_backend_gpu_tests` 42/42, 0
+skipped; the FP32 paths unchanged.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md), [kernels](kernels.md), CUDA toolkit or ROCm at
