@@ -25,7 +25,7 @@ FORMAT_FILES = git ls-files --cached --others --exclude-standard -- '*.h' '*.hpp
 
 .DEFAULT_GOAL := help
 .PHONY: help configure build test invariance fuzz format format-check asan tsan clean build-image \
-        guards hooks goldens-venv goldens goldens-check sdk-venv gpu-report
+        images image-test guards hooks goldens-venv goldens goldens-check sdk-venv gpu-report
 
 # Sanitizer run-time options for `make asan` / `make tsan` (CI sets the same): stop at the first
 # report and print a stack, so any finding fails the test. A value already in the environment wins.
@@ -54,12 +54,27 @@ help:
 	@echo "  gpu-report    GPU kernel registers/spills/occupancy (GPU_PRESET=cuda or hip, T26)"
 	@echo "  clean         remove build/"
 	@echo "  build-image   build the ulie-build:local developer image"
+	@echo "  images        build the runtime images ulie:cpu ulie:cuda ulie:rocm (or IMAGES=cpu)"
+	@echo "  image-test    check them: non-root, no weights, SDK test (needs sdk-venv; MODEL_DIR=...)"
 	@echo "Variables: PRESET=$(PRESET) JOBS=$(JOBS) IN_DOCKER=$(IN_DOCKER) BUILD_DIR=$(BUILD_DIR)"
 	@echo "           CMAKE_ARGS='-DULIE_WERROR=ON' adds options to the configure step"
 	@echo "Presets: cpu cpu-debug cpu-asan cpu-tsan cuda hip"
 
 build-image:
 	docker build -f docker/Dockerfile.build -t $(IMAGE) .
+
+# Runtime images (ST5, docker/README.md). MODEL_DIR adds a run with a real model, with the extra
+# `docker run` flags in RUN_ARGS (a GPU: RUN_ARGS='--gpus all -e ULIE_DEVICE=cuda:0').
+IMAGES    ?= cpu cuda rocm
+MODEL_DIR ?=
+RUN_ARGS  ?=
+
+images:
+	set -e; for i in $(IMAGES); do \
+		docker build -f docker/Dockerfile.$$i --build-arg JOBS=$(JOBS) -t ulie:$$i .; done
+
+image-test:
+	set -e; for i in $(IMAGES); do docker/test_image.sh ulie:$$i '$(MODEL_DIR)' $(RUN_ARGS); done
 
 # Guards run on the host in every mode: they need only bash and git.
 guards:

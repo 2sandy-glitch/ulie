@@ -1,0 +1,36 @@
+# ULIE in a container, reachable from this machine only. From the repo root:
+#   MODEL_DIR=/path/to/model docker compose -f docker/compose.yaml --profile cpu up --build
+# Profiles: cpu, cuda (NVIDIA Container Toolkit), rocm (untested on a GPU). MODEL_DIR is a folder with
+# config.json, tokenizer.json and safetensors files (real files, not links into another folder).
+x-ulie: &ulie
+  # The port is open on 127.0.0.1 only. To serve other machines, set ULIE_API_KEY and change this.
+  ports: ["127.0.0.1:${ULIE_PUBLISH_PORT:-8000}:8000"]
+  volumes: ["${MODEL_DIR:?set MODEL_DIR to a model folder}:/models:ro"]
+  environment:
+    ULIE_API_KEY: ${ULIE_API_KEY:-}
+    ULIE_SERVED_MODEL_NAME: ${ULIE_SERVED_MODEL_NAME:-}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  # Longer than drain-timeout-s (30 s), so running answers can finish on `down`.
+  stop_grace_period: 40s
+
+services:
+  cpu:
+    <<: *ulie
+    profiles: [cpu]
+    image: ulie:cpu
+    build: {context: .., dockerfile: docker/Dockerfile.cpu}
+  cuda:
+    <<: *ulie
+    profiles: [cuda]
+    image: ulie:cuda
+    build: {context: .., dockerfile: docker/Dockerfile.cuda}
+    gpus: all
+  rocm:
+    <<: *ulie
+    profiles: [rocm]
+    image: ulie:rocm
+    build: {context: .., dockerfile: docker/Dockerfile.rocm}
+    devices: [/dev/kfd, /dev/dri]
+    group_add: [video, render]

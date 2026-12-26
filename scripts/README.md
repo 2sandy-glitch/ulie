@@ -11,5 +11,6 @@ Helper scripts for CI and maintenance.
 | Rules | POSIX `sh`/`bash` with LF endings, plus a PowerShell twin where Windows CI needs one; each script prints what it checks and exits non-zero on failure |
 | Planned build day | Day 1-2, 2026-11-30 to 2026-12-01 (T02, T05) |
 | Built (T05) | `check_vendor_isolation.sh` (D31), `check_golden_lock.sh` (D27), `hooks/pre-commit` (install with `make hooks`) |
+| Built (ST5) | `smoke_test.sh URL`: `/health`, `/ready`, `/v1/models` and one short chat against a running server; used by `docker/test_image.sh` |
 
 Layout: [repository-layout.md](../docs/developer-guide/repository-layout.md)
