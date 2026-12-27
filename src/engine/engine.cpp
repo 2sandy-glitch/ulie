@@ -19,6 +19,7 @@
 #include "engine/model_runner.h"
 #include "engine/state_rows.h"
 #include "kv_cache/kv_manager.h"
+#include "models/attention_window.h"
 #include "sampler/sampling_params.h"
 #include "scheduler/request.h"
 #include "scheduler/scheduler.h"
@@ -40,6 +41,7 @@ EngineOutput output(const RowState& state, std::vector<int32_t> tokens, FinishRe
     o.finish = finish;
     o.error = std::move(error);
     o.completion_tokens = completion_tokens;
+    o.cached_tokens = state.cached_tokens;
     o.seed = state.seed;
     o.times = state.times;
     return o;
@@ -117,13 +119,18 @@ Result<std::unique_ptr<Engine>> Engine::create(const EngineConfig& config,
     if (!make_runner) {
         return Status::invalid_argument("engine: a runner factory is required");
     }
-    std::unique_ptr<Engine> e(new Engine(config, model_config, std::move(sink), log));
+    // Blocks outside a window every layer shares go back after each step, on the CPU (T37) and the
+    // GPU (T38). Safe on both: execute() returns only when the step's reads and writes are done,
+    // and a later step's attention neither reads nor checks blocks before the window.
+    EngineConfig effective = config;
+    effective.scheduler.kv_free_window = models::kv_free_window(model_config);
+    std::unique_ptr<Engine> e(new Engine(effective, model_config, std::move(sink), log));
     ULIE_ASSIGN_OR_RETURN(
         kv::KvManager kv,
         kv::KvManager::create({.num_blocks = config.num_blocks, .block_size = config.block_size}));
     e->kv_ = std::make_unique<kv::KvManager>(std::move(kv));
     ULIE_ASSIGN_OR_RETURN(scheduler::Scheduler sched,
-                          scheduler::Scheduler::create(config.scheduler, *e->kv_));
+                          scheduler::Scheduler::create(effective.scheduler, *e->kv_));
     e->scheduler_ = std::make_unique<scheduler::Scheduler>(std::move(sched));
     ULIE_ASSIGN_OR_RETURN(e->runner_, make_runner(e->rows_));
     e->stats_.max_waiting = config.max_waiting;
@@ -439,15 +446,17 @@ Result<bool> Engine::step() {
         }
         ULIE_RETURN_IF_ERROR(runner_->apply_diffs(kv_->take_diffs()));
         const Clock::time_point now = Clock::now();
-        const auto mark_scheduled = [&](RequestId id) {
-            const int32_t row = rows_.find(id);
-            if (row >= 0 && rows_.at(row).times.scheduled == Clock::time_point{}) {
-                rows_.at(row).times.scheduled = now;
-            }
-        };
         for (const scheduler::ScheduledItem& item : plan->items) {
+            const scheduler::Request& req = *scheduler_->find(item.id);
+            const auto mark_scheduled = [&](RequestId id) {
+                const int32_t row = rows_.find(id);
+                if (row >= 0 && rows_.at(row).times.scheduled == Clock::time_point{}) {
+                    rows_.at(row).times.scheduled = now;
+                    rows_.at(row).cached_tokens = req.cached_tokens;
+                }
+            };
             mark_scheduled(item.id);
-            std::ranges::for_each(scheduler_->find(item.id)->choices, mark_scheduled);
+            std::ranges::for_each(req.choices, mark_scheduled);
         }
         if (plan->items.empty()) {
             fail_all(Status::resource_exhausted(

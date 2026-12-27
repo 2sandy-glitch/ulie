@@ -37,6 +37,9 @@ public:
     // An integer or a list of integers (token ids); absent or null gives an empty list.
     [[nodiscard]] Result<std::vector<int64_t>> int_or_int_list(std::string_view key);
 
+    // True when the key is in the object, even with a null value. Does not mark it used.
+    [[nodiscard]] bool present(std::string_view key) const;
+
     // The raw value, or nullptr when absent or null. Marks the key as used.
     [[nodiscard]] const nlohmann::json* raw(std::string_view key);
 

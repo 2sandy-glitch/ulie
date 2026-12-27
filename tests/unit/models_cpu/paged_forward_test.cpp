@@ -238,4 +238,100 @@ TEST_F(TinyPaged, ForwardPagedRefusesBadBatches) {
     EXPECT_EQ(model_->forward_paged(b, *kv, logits).code(), ulie::ErrorCode::kOutOfRange);
 }
 
+// Sliding window (T37) on the same tiny weights. `max_window_layers` 0 windows both layers (old
+// blocks are then freed after every paged step); 1 windows only layer 1 (nothing is freed).
+class TinyWindowed : public ::testing::Test {
+protected:
+    static std::unique_ptr<LlamaCpuModel> load(TempDir& dir, int window, int max_window_layers) {
+        std::string config(kConfig);
+        config.insert(config.rfind('}'), R"(, "use_sliding_window": true, "sliding_window": )" +
+                                             std::to_string(window) + R"(, "max_window_layers": )" +
+                                             std::to_string(max_window_layers));
+        write_text(dir / "config.json", config);
+        auto parsed = ulie::models::parse_model_config(config);
+        EXPECT_TRUE(parsed.ok()) << parsed.status().to_string();
+        ulie::models::cpu::testing::write_model(*parsed, dir / "model.safetensors", true);
+        auto model = LlamaCpuModel::load(dir.path(), nullptr);
+        EXPECT_TRUE(model.ok()) << model.status().to_string();
+        return model.ok() ? std::make_unique<LlamaCpuModel>(std::move(model).value()) : nullptr;
+    }
+
+    static std::unique_ptr<LlamaCpuModel> model_full() {
+        static TempDir dir;
+        write_text(dir / "config.json", kConfig);
+        auto parsed = ulie::models::parse_model_config(kConfig);
+        EXPECT_TRUE(parsed.ok());
+        ulie::models::cpu::testing::write_model(*parsed, dir / "model.safetensors", true);
+        auto model = LlamaCpuModel::load(dir.path(), nullptr);
+        EXPECT_TRUE(model.ok()) << model.status().to_string();
+        return std::make_unique<LlamaCpuModel>(std::move(model).value());
+    }
+
+    static std::vector<std::vector<float>> logits(const LlamaCpuModel& model, KvCacheKind kind,
+                                                  std::size_t block_size) {
+        const std::vector<int32_t> prompt = {5, 17, 3, 40, 9, 11, 30};
+        GreedyOptions options;
+        options.max_new_tokens = 20;
+        options.kv_cache = kind;
+        options.block_size = block_size;
+        std::vector<std::vector<float>> out;
+        auto result = greedy_generate(model, prompt, options, [&](const GreedyStep& s) {
+            out.emplace_back(s.logits.begin(), s.logits.end());
+            return ulie::Status{};
+        });
+        EXPECT_TRUE(result.ok()) << result.status().to_string();
+        return out;
+    }
+
+    static bool all_same(const std::vector<std::vector<float>>& a,
+                         const std::vector<std::vector<float>>& b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            if (!same_bits(a[i], b[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
+
+TEST_F(TinyWindowed, PagedWithFreedBlocksEqualsContiguousBitwise) {
+    for (const int max_window_layers : {0, 1}) {
+        TempDir dir;
+        const auto model = load(dir, 4, max_window_layers);
+        ASSERT_NE(model, nullptr);
+        EXPECT_EQ(model->kv_free_window(), max_window_layers == 0 ? 4U : 0U);
+        EXPECT_EQ(model->layer_windows()[1], 4U);
+        EXPECT_EQ(model->layer_windows()[0], max_window_layers == 0 ? 4U : 0U);
+        const auto want = logits(*model, KvCacheKind::kContiguous, 16);
+        ASSERT_EQ(want.size(), 20U);
+        for (const std::size_t bs : {1U, 3U, 16U}) {
+            EXPECT_TRUE(all_same(logits(*model, KvCacheKind::kPaged, bs), want))
+                << "max_window_layers " << max_window_layers << ", block size " << bs;
+        }
+    }
+}
+
+TEST_F(TinyWindowed, AWindowCoveringEveryPositionIsFullAttention) {
+    TempDir dir;
+    const auto model = load(dir, 64, 0);  // 7 + 20 positions < 64
+    ASSERT_NE(model, nullptr);
+    const auto full = logits(*model_full(), KvCacheKind::kContiguous, 16);
+    EXPECT_TRUE(all_same(logits(*model, KvCacheKind::kContiguous, 16), full));
+    EXPECT_TRUE(all_same(logits(*model, KvCacheKind::kPaged, 4), full));
+}
+
+TEST_F(TinyWindowed, ASmallWindowChangesTheOutput) {
+    TempDir dir;
+    const auto model = load(dir, 4, 0);
+    ASSERT_NE(model, nullptr);
+    const auto full = logits(*model_full(), KvCacheKind::kContiguous, 16);
+    const auto windowed = logits(*model, KvCacheKind::kContiguous, 16);
+    ASSERT_EQ(windowed.size(), full.size());
+    // The prompt has 7 tokens: its last token (step 0) already misses keys 0-2.
+    EXPECT_FALSE(same_bits(windowed[0], full[0]));
+}
+
 }  // namespace

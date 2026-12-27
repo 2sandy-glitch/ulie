@@ -4,6 +4,7 @@
 #include "models/cpu/weight_store.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -60,6 +61,46 @@ Status convert_tensor_to_f32(const loader::TensorInfo& info, std::span<const std
             ulie::cpu::convert_bf16_to_f32(chunk.data(), out.data() + done, n);
         } else {
             ulie::cpu::convert_f16_to_f32(chunk.data(), out.data() + done, n);
+        }
+    }
+    return {};
+}
+
+Status convert_tensor_to_half(const loader::TensorInfo& info, std::span<const std::byte> bytes,
+                              DType to, std::span<uint16_t> out) {
+    if (to != DType::kBF16 && to != DType::kF16) {
+        return Status::unsupported(info.name + ": " + std::string(dtype_name(to)) +
+                                   " is not a 16-bit float type");
+    }
+    if (info.dtype == to) {  // the file's own bits
+        if (bytes.size() != out.size_bytes()) {
+            return Status::invalid_argument(info.name + ": " + std::to_string(bytes.size()) +
+                                            " bytes do not hold " + std::to_string(out.size()) +
+                                            " elements of " + std::string(dtype_name(to)));
+        }
+        if (!bytes.empty()) {
+            std::memcpy(out.data(), bytes.data(), bytes.size());
+        }
+        return {};
+    }
+    const std::size_t elem = dtype_size(info.dtype);
+    std::vector<float> wide(std::min(kChunk, out.size()));
+    for (std::size_t done = 0; done < out.size(); done += wide.size()) {
+        const std::size_t n = std::min(wide.size(), out.size() - done);
+        // The last chunk takes all that is left, so a wrong total size is refused.
+        const std::size_t at = std::min(done * elem, bytes.size());
+        const bool last = done + n == out.size();
+        const auto part =
+            bytes.subspan(at, last ? std::dynamic_extent : std::min(n * elem, bytes.size() - at));
+        ULIE_RETURN_IF_ERROR(convert_tensor_to_f32(info, part, std::span(wide).first(n)));
+        for (std::size_t i = 0; i < n; ++i) {
+            const float v = wide[i];
+            const uint16_t h = to == DType::kBF16 ? f32_to_bf16_bits(v) : f32_to_f16_bits(v);
+            if (to == DType::kF16 && std::isfinite(v) && (h & 0x7FFFU) == 0x7C00U) {
+                return Status::out_of_range(info.name + ": weight value " + std::to_string(v) +
+                                            " is outside the f16 range; use bf16 or f32");
+            }
+            out[done + i] = h;
         }
     }
     return {};

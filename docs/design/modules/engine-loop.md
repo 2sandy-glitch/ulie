@@ -70,7 +70,8 @@ class ModelRunner {
 
 ## Not in v0.1.0
 
-Depth 2 (overlap), CUDA/HIP graphs (v0.2), worker process mode, watchdog.
+Depth 2 (overlap), CUDA/HIP graphs (v0.2, built in
+[ST1](models.md#as-built-st1-branch-featst1-decode-graphs)), worker process mode, watchdog.
 
 ## As built (T11, 2026-12-01)
 

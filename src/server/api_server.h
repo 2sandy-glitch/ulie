@@ -103,6 +103,7 @@ private:
         std::shared_ptr<RequestStream> events;
         std::vector<Choice> choices;
         std::int64_t prompt_tokens = 0;
+        std::int64_t cached_tokens = 0;
         ResponseMeta meta;
         bool include_usage = false;
         Clock::time_point received{};

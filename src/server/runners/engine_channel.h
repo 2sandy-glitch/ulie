@@ -76,6 +76,7 @@ struct EngineEvent {
     FinishReason finish = FinishReason::kNone;
     Status error;                        // set when finish == kError
     std::int64_t completion_tokens = 0;  // ids the choice generated so far, these included
+    std::int64_t cached_tokens = 0;      // of the prompt, served from the prefix cache
     EngineTimes times;                   // the choice's engine times so far
 };
 

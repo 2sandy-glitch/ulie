@@ -6,25 +6,32 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "backends/cpu/attention/paged_kv.h"
+#include "backends/cpu/attention/paged_kv_int8.h"
 #include "gpu_ops.h"
+#include "models/attention_window.h"
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/llama_cpu_model.h"
+#include "models/cpu/weight_store.h"
 #include "models/weight_dtype.h"
 #include "ops/device.h"
 #include "ops/gemm_args.h"
 #include "ops/ops_registry.h"
 #include "ulie/dtype.h"
+#include "ulie/loader.h"
+#include "ulie/model_config.h"
+#include "ulie/model_weights.h"
 #include "ulie/status.h"
 
 namespace ulie::models::gpu {
@@ -39,7 +46,37 @@ std::size_t align_up(std::size_t n) {
 
 constexpr std::size_t kCounters = 3;  // bad ids, bad slots, bad tokens
 
+constexpr std::size_t kUploadChunk = std::size_t{1} << 22;  // elements converted per copy
+
+// Decode graphs (ST1). A capture costs about as much host time as one or two eager steps, and a
+// graph of a 28-layer model holds 4-6 MiB of GPU memory, so a step shape gets a graph only when it
+// comes back, and the least recently used graph goes when there are too many.
+constexpr std::size_t kCaptureAtUse = 3;  // the first two steps of a shape run eagerly
+constexpr std::size_t kMaxGraphs = 16;
+constexpr std::size_t kMaxShapes = 64;  // step shapes whose uses are counted
+
 }  // namespace
+
+// One tensor on the host: its bytes and dtype, and the checkpoint they are mapped from (nullptr for
+// an FP32 host copy).
+struct GpuLlamaModel::HostTensor {
+    loader::TensorInfo info;  // name, dtype
+    std::span<const std::byte> bytes;
+    const loader::WeightSource* source = nullptr;
+
+    // `n` elements from `at` on.
+    [[nodiscard]] std::span<const std::byte> part(std::size_t at, std::size_t n) const {
+        const std::size_t elem = dtype_size(info.dtype);
+        return bytes.subspan(at * elem, n * elem);
+    }
+
+    // Lets the pages read so far leave host memory.
+    void release() const {
+        if (source != nullptr) {
+            source->release(info);
+        }
+    }
+};
 
 Result<DType> pick_weight_dtype(std::string_view setting, const ops::Device& device,
                                 Logger* logger) {
@@ -56,9 +93,38 @@ Result<DType> pick_weight_dtype(std::string_view setting, const ops::Device& dev
     return choice.dtype;
 }
 
+Result<DecodeGraphs> parse_decode_graphs(std::string_view setting) {
+    if (setting == "auto") {
+        return DecodeGraphs::kAuto;
+    }
+    if (setting == "on") {
+        return DecodeGraphs::kOn;
+    }
+    if (setting == "off") {
+        return DecodeGraphs::kOff;
+    }
+    return Status::invalid_argument("decode-graphs must be auto, on or off; got \"" +
+                                    std::string(setting) + "\"");
+}
+
+Result<DType> parse_kv_dtype(std::string_view setting) {
+    if (setting == "f32") {
+        return DType::kF32;
+    }
+    if (setting == "int8") {
+        return DType::kI8;
+    }
+    return Status::invalid_argument("gpu-kv-dtype must be f32 or int8; got \"" +
+                                    std::string(setting) + "\"");
+}
+
 GpuLlamaModel::GpuLlamaModel(ModelConfig config, cpu::LayerShape shape, ops::Device& device,
                              const GpuModelLimits& limits)
     : config_(std::move(config)), shape_(shape), device_(&device), limits_(limits) {
+    windows_.resize(static_cast<std::size_t>(config_.num_hidden_layers));
+    for (std::size_t i = 0; i < windows_.size(); ++i) {
+        windows_[i] = static_cast<std::size_t>(attention_window(config_, static_cast<int64_t>(i)));
+    }
 }
 
 GpuLlamaModel::~GpuLlamaModel() {
@@ -72,26 +138,80 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
                                                              const GpuModelLimits& limits,
                                                              Logger* logger,
                                                              const GpuKernelOptions& kernels) {
+    const cpu::WeightStore& store = host.weights();
+    const TensorReader read = [&store](const std::string& name,
+                                       std::size_t floats) -> Result<HostTensor> {
+        const float* p = store.find(name);
+        if (p == nullptr) {
+            return Status::internal(name + ": not in the host model");
+        }
+        HostTensor t;
+        t.info.name = name;
+        t.bytes = std::as_bytes(std::span(p, floats));
+        return t;
+    };
+    return create_from(host.config(), read, "f32 host copy", device, limits, logger, kernels);
+}
+
+Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::load(const std::filesystem::path& model_dir,
+                                                           ops::Device& device,
+                                                           const GpuModelLimits& limits,
+                                                           Logger* logger,
+                                                           const GpuKernelOptions& kernels) {
+    if (kernels.weight_dtype == DType::kF32) {
+        ULIE_ASSIGN_OR_RETURN(const cpu::LlamaCpuModel host,
+                              cpu::LlamaCpuModel::load(model_dir, logger));
+        return create(host, device, limits, logger, kernels);
+    }
+    ULIE_ASSIGN_OR_RETURN(ModelConfig config, load_model_config(model_dir));
+    ULIE_ASSIGN_OR_RETURN(const std::unique_ptr<loader::WeightSource> source,
+                          loader::WeightSource::open_safetensors(model_dir));
+    ULIE_RETURN_IF_ERROR(validate_weights(config, *source));
+    const TensorReader read = [&source](const std::string& name,
+                                        std::size_t floats) -> Result<HostTensor> {
+        const loader::TensorInfo* info = source->find(name);
+        if (info == nullptr) {
+            return Status::internal(name + ": missing after validation");
+        }
+        HostTensor t{.info = *info, .bytes = source->bytes(*info), .source = source.get()};
+        if (t.bytes.size() != floats * dtype_size(info->dtype)) {
+            return Status::internal(name + ": unexpected size after validation");
+        }
+        return t;
+    };
+    return create_from(std::move(config), read, "checkpoint", device, limits, logger, kernels);
+}
+
+Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
+    ModelConfig config, const TensorReader& read, std::string_view weights_from,
+    ops::Device& device, const GpuModelLimits& limits, Logger* logger,
+    const GpuKernelOptions& kernels) {
     if (limits.max_tokens == 0 || limits.max_seqs == 0 || limits.max_blocks_per_seq == 0 ||
         limits.num_blocks == 0 || limits.block_size == 0) {
         return Status::invalid_argument("gpu model: every limit must be at least 1");
     }
-    if (host.layer_shape().head_dim > ulie::gpu::kMaxPagedHeadDim) {
-        return Status::invalid_argument(
-            "gpu model: head_dim " + std::to_string(host.layer_shape().head_dim) +
-            " is over the paged attention limit of " + std::to_string(ulie::gpu::kMaxPagedHeadDim));
+    const cpu::LayerShape shape = cpu::make_layer_shape(config);
+    ULIE_ASSIGN_OR_RETURN(const std::vector<float> inv_freq, cpu::make_inv_freq(config));
+    if (shape.head_dim > ulie::gpu::kMaxPagedHeadDim) {
+        return Status::invalid_argument("gpu model: head_dim " + std::to_string(shape.head_dim) +
+                                        " is over the paged attention limit of " +
+                                        std::to_string(ulie::gpu::kMaxPagedHeadDim));
     }
     if (kernels.weight_dtype != DType::kF32 && kernels.weight_dtype != DType::kBF16 &&
         kernels.weight_dtype != DType::kF16) {
         return Status::invalid_argument("gpu model: weight dtype must be f32, bf16 or f16, not " +
                                         std::string(dtype_name(kernels.weight_dtype)));
     }
+    if (kernels.kv_dtype != DType::kF32 && kernels.kv_dtype != DType::kI8) {
+        return Status::invalid_argument("gpu model: KV dtype must be f32 or i8, not " +
+                                        std::string(dtype_name(kernels.kv_dtype)));
+    }
     const auto start = std::chrono::steady_clock::now();
-    std::unique_ptr<GpuLlamaModel> m(
-        new GpuLlamaModel(host.config(), host.layer_shape(), device, limits));
+    std::unique_ptr<GpuLlamaModel> m(new GpuLlamaModel(std::move(config), shape, device, limits));
     m->weight_dtype_ = kernels.weight_dtype;
+    m->kv_dtype_ = kernels.kv_dtype;
     ULIE_ASSIGN_OR_RETURN(m->stream_, device.create_stream());
-    ULIE_RETURN_IF_ERROR(m->upload_weights(host));
+    ULIE_RETURN_IF_ERROR(m->upload_weights(read, inv_freq));
     ULIE_RETURN_IF_ERROR(m->allocate_step_buffers());
 
     // One kernel per op from the registry's fallback chain (vendor BLAS, then generic), with
@@ -184,6 +304,7 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
                          .chunk = kernels.split_kv_chunk};
         }
     }
+    m->select_decode_graphs(kernels.decode_graphs, logger);
     ULIE_RETURN_IF_ERROR(m->stream_->synchronize());
     if (logger != nullptr) {
         const std::chrono::duration<double, std::milli> ms =
@@ -192,7 +313,9 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
                      {{"device", device.id()},
                       {"gemm", std::string(m->gemm_name())},
                       {"weights_dtype", std::string(dtype_name(m->weight_dtype_))},
+                      {"weights_from", std::string(weights_from)},
                       {"weights_bytes", static_cast<int64_t>(m->weight_bytes_)},
+                      {"kv_dtype", std::string(dtype_name(m->kv_dtype_))},
                       {"kv_bytes", static_cast<int64_t>(m->kv_bytes_)},
                       {"max_tokens", static_cast<int64_t>(limits.max_tokens)},
                       {"upload_ms", ms.count()}});
@@ -207,6 +330,28 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
     return m;
 }
 
+// Decides whether decode steps use graphs, and logs it with the reason.
+void GpuLlamaModel::select_decode_graphs(DecodeGraphs wanted, Logger* logger) {
+    logger_ = logger;
+    break_capture_ = wanted == DecodeGraphs::kBrokenCapture;
+    const bool hip = device_->kind() == ops::DeviceKind::kHip;
+    const char* reason = "asked for";
+    graph_stats_.enabled = wanted != DecodeGraphs::kOff;
+    if (!decode_kernel_) {
+        graph_stats_.enabled = false;
+        reason = "the decode attention kernel is off";
+    } else if (wanted == DecodeGraphs::kAuto) {
+        graph_stats_.enabled = !hip;
+        reason = hip ? "not tested on an AMD card yet" : "default";
+    }
+    if (logger != nullptr) {
+        logger->info("models", "decode graphs selected",
+                     {{"device", device_->id()},
+                      {"graphs", graph_stats_.enabled ? "on" : "off"},
+                      {"reason", reason}});
+    }
+}
+
 Result<float*> GpuLlamaModel::alloc_floats(std::size_t floats) {
     ULIE_ASSIGN_OR_RETURN(ops::Buffer b, device_->alloc(std::max<std::size_t>(floats, 1) * 4));
     auto* p = static_cast<float*>(b.data());
@@ -214,123 +359,143 @@ Result<float*> GpuLlamaModel::alloc_floats(std::size_t floats) {
     return p;
 }
 
-Result<const float*> GpuLlamaModel::upload(const float* host, std::size_t floats) {
-    if (host == nullptr) {
-        return static_cast<const float*>(nullptr);
-    }
+// Copies a tensor to a new device buffer as FP32.
+Result<const float*> GpuLlamaModel::upload(const HostTensor& t, std::size_t floats) {
     ULIE_ASSIGN_OR_RETURN(float* p, alloc_floats(floats));
-    ULIE_RETURN_IF_ERROR(
-        device_->copy_to_device(buffers_.back(), 0, host, floats * sizeof(float), nullptr));
+    if (t.info.dtype == DType::kF32) {
+        ULIE_RETURN_IF_ERROR(device_->copy_to_device(buffers_.back(), 0, t.bytes.data(),
+                                                     floats * sizeof(float), nullptr));
+    } else {
+        std::vector<float> wide(floats);
+        ULIE_RETURN_IF_ERROR(cpu::convert_tensor_to_f32(t.info, t.bytes, wide));
+        ULIE_RETURN_IF_ERROR(device_->copy_to_device(buffers_.back(), 0, wide.data(),
+                                                     floats * sizeof(float), nullptr));
+    }
+    t.release();
     weight_bytes_ += floats * sizeof(float);
     return static_cast<const float*>(p);
 }
 
-// Converts `floats` host values to the 16-bit weight type in chunks and copies them to a new
-// device buffer. FP16 refuses a finite value that would become infinity.
-Result<const uint16_t*> GpuLlamaModel::upload16(const float* host, std::size_t floats) {
-    if (host == nullptr) {
-        return static_cast<const uint16_t*>(nullptr);
-    }
+// Converts a tensor to the 16-bit weight type in chunks and copies them to a new device buffer.
+// FP16 refuses a finite value that would become infinity.
+Result<const uint16_t*> GpuLlamaModel::upload16(const HostTensor& t, std::size_t floats) {
     ULIE_ASSIGN_OR_RETURN(ops::Buffer b,
                           device_->alloc(std::max<std::size_t>(floats, 1) * sizeof(uint16_t)));
     const auto* p = static_cast<const uint16_t*>(b.data());
     buffers_.push_back(std::move(b));
-    constexpr std::size_t kChunk = std::size_t{1} << 22;
-    std::vector<uint16_t> bits(std::min(floats, kChunk));
-    const bool bf16 = weight_dtype_ == DType::kBF16;
-    for (std::size_t at = 0; at < floats; at += kChunk) {
-        const std::size_t len = std::min(kChunk, floats - at);
-        for (std::size_t i = 0; i < len; ++i) {
-            const float v = host[at + i];
-            const uint16_t h = bf16 ? f32_to_bf16_bits(v) : f32_to_f16_bits(v);
-            if (!bf16 && std::isfinite(v) && (h & 0x7FFFU) == 0x7C00U) {
-                return Status::out_of_range("gpu model: weight value " + std::to_string(v) +
-                                            " is outside the f16 range; use bf16 or f32");
-            }
-            bits[i] = h;
-        }
+    std::vector<uint16_t> bits(std::min(floats, kUploadChunk));
+    for (std::size_t at = 0; at < floats; at += kUploadChunk) {
+        const std::size_t len = std::min(kUploadChunk, floats - at);
+        ULIE_RETURN_IF_ERROR(cpu::convert_tensor_to_half(t.info, t.part(at, len), weight_dtype_,
+                                                         std::span(bits).first(len)));
         ULIE_RETURN_IF_ERROR(device_->copy_to_device(buffers_.back(), at * sizeof(uint16_t),
                                                      bits.data(), len * sizeof(uint16_t), nullptr));
+        t.release();
     }
     weight_bytes_ += floats * sizeof(uint16_t);
     return p;
 }
 
-Status GpuLlamaModel::upload_weights(const cpu::LlamaCpuModel& host) {
-    const cpu::LlamaWeights& w = host.weights().weights();
+Status GpuLlamaModel::upload_weights(const TensorReader& read, std::span<const float> inv_freq) {
     const cpu::LayerShape& s = shape_;
     const auto vocab = static_cast<std::size_t>(config_.vocab_size);
     const std::size_t q_dim = s.heads * s.head_dim;
     const std::size_t kv_dim = s.kv_heads * s.head_dim;
-    const bool w16 = weight_dtype_ != DType::kF32;
-    if (w16) {
-        ULIE_ASSIGN_OR_RETURN(embed16_, upload16(w.embed, vocab * s.hidden));
-        if (w.lm_head == w.embed) {
-            lm_head16_ = embed16_;  // tied embeddings: one copy
+    // A norm or bias: always FP32.
+    const auto small = [&](const std::string& name, std::size_t n) -> Result<const float*> {
+        ULIE_ASSIGN_OR_RETURN(const HostTensor t, read(name, n));
+        return upload(t, n);
+    };
+    // A projection, embedding or LM head: FP32 or the 16-bit weight type.
+    const auto large = [&](const std::string& name, std::size_t n, const float*& f32,
+                           const uint16_t*& half) -> Status {
+        ULIE_ASSIGN_OR_RETURN(const HostTensor t, read(name, n));
+        if (weight_dtype_ == DType::kF32) {
+            ULIE_ASSIGN_OR_RETURN(f32, upload(t, n));
         } else {
-            ULIE_ASSIGN_OR_RETURN(lm_head16_, upload16(w.lm_head, vocab * s.hidden));
+            ULIE_ASSIGN_OR_RETURN(half, upload16(t, n));
         }
+        return {};
+    };
+    ULIE_RETURN_IF_ERROR(large("model.embed_tokens.weight", vocab * s.hidden, embed_, embed16_));
+    if (config_.tie_word_embeddings) {
+        lm_head_ = embed_;  // tied embeddings: one copy
+        lm_head16_ = embed16_;
     } else {
-        ULIE_ASSIGN_OR_RETURN(embed_, upload(w.embed, vocab * s.hidden));
-        if (w.lm_head == w.embed) {
-            lm_head_ = embed_;  // tied embeddings: one copy
-        } else {
-            ULIE_ASSIGN_OR_RETURN(lm_head_, upload(w.lm_head, vocab * s.hidden));
+        ULIE_RETURN_IF_ERROR(large("lm_head.weight", vocab * s.hidden, lm_head_, lm_head16_));
+    }
+    ULIE_ASSIGN_OR_RETURN(final_norm_, small("model.norm.weight", s.hidden));
+    HostTensor freq;
+    freq.bytes = std::as_bytes(inv_freq);
+    ULIE_ASSIGN_OR_RETURN(inv_freq_, upload(freq, inv_freq.size()));
+    for (int64_t i = 0; i < config_.num_hidden_layers; ++i) {
+        const std::string layer = "model.layers." + std::to_string(i) + ".";
+        const std::string attn = layer + "self_attn.";
+        const std::string mlp = layer + "mlp.";
+        cpu::LayerWeights d;
+        Layer16 h;
+        ULIE_ASSIGN_OR_RETURN(d.input_norm, small(layer + "input_layernorm.weight", s.hidden));
+        ULIE_RETURN_IF_ERROR(large(attn + "q_proj.weight", q_dim * s.hidden, d.q_proj, h.q_proj));
+        ULIE_RETURN_IF_ERROR(large(attn + "k_proj.weight", kv_dim * s.hidden, d.k_proj, h.k_proj));
+        ULIE_RETURN_IF_ERROR(large(attn + "v_proj.weight", kv_dim * s.hidden, d.v_proj, h.v_proj));
+        ULIE_RETURN_IF_ERROR(large(attn + "o_proj.weight", s.hidden * q_dim, d.o_proj, h.o_proj));
+        if (config_.attention_bias) {
+            ULIE_ASSIGN_OR_RETURN(d.q_bias, small(attn + "q_proj.bias", q_dim));
+            ULIE_ASSIGN_OR_RETURN(d.k_bias, small(attn + "k_proj.bias", kv_dim));
+            ULIE_ASSIGN_OR_RETURN(d.v_bias, small(attn + "v_proj.bias", kv_dim));
+        }
+        if (config_.o_proj_bias) {
+            ULIE_ASSIGN_OR_RETURN(d.o_bias, small(attn + "o_proj.bias", s.hidden));
+        }
+        if (config_.qk_norm) {
+            ULIE_ASSIGN_OR_RETURN(d.q_norm, small(attn + "q_norm.weight", s.head_dim));
+            ULIE_ASSIGN_OR_RETURN(d.k_norm, small(attn + "k_norm.weight", s.head_dim));
+        }
+        ULIE_ASSIGN_OR_RETURN(d.post_norm,
+                              small(layer + "post_attention_layernorm.weight", s.hidden));
+        ULIE_RETURN_IF_ERROR(
+            large(mlp + "gate_proj.weight", s.intermediate * s.hidden, d.gate_proj, h.gate_proj));
+        ULIE_RETURN_IF_ERROR(
+            large(mlp + "up_proj.weight", s.intermediate * s.hidden, d.up_proj, h.up_proj));
+        ULIE_RETURN_IF_ERROR(
+            large(mlp + "down_proj.weight", s.hidden * s.intermediate, d.down_proj, h.down_proj));
+        layers_.push_back(d);
+        if (weight_dtype_ != DType::kF32) {
+            layers16_.push_back(h);
         }
     }
-    ULIE_ASSIGN_OR_RETURN(final_norm_, upload(w.final_norm, s.hidden));
-    const std::span<const float> inv_freq = host.inv_freq();
-    ULIE_ASSIGN_OR_RETURN(inv_freq_, upload(inv_freq.data(), inv_freq.size()));
-    for (const cpu::LayerWeights& l : w.layers) {
-        cpu::LayerWeights d;
-        ULIE_ASSIGN_OR_RETURN(d.input_norm, upload(l.input_norm, s.hidden));
-        Layer16 d16;
-        if (w16) {
-            ULIE_ASSIGN_OR_RETURN(d16.q_proj, upload16(l.q_proj, q_dim * s.hidden));
+    return {};
+}
+
+template <typename T>
+Result<T*> GpuLlamaModel::alloc_raw(std::size_t n) {
+    ULIE_ASSIGN_OR_RETURN(ops::Buffer b, device_->alloc(n * sizeof(T)));
+    auto* p = static_cast<T*>(b.data());
+    buffers_.push_back(std::move(b));
+    return p;
+}
+
+// The paged KV pool, the CPU layout (D30) per layer, in FP32 or int8 (ST2).
+Status GpuLlamaModel::allocate_kv() {
+    const cpu::LayerShape& s = shape_;
+    const std::size_t rows = limits_.num_blocks * limits_.block_size * s.kv_heads;
+    for (std::size_t layer = 0; layer < layers_.size(); ++layer) {
+        ulie::gpu::PagedKvView view{.num_blocks = limits_.num_blocks,
+                                    .block_size = limits_.block_size,
+                                    .kv_heads = s.kv_heads,
+                                    .head_dim = s.head_dim};
+        if (kv_dtype_ == DType::kI8) {
+            ULIE_ASSIGN_OR_RETURN(view.k16, alloc_raw<uint16_t>(rows * s.head_dim));
+            ULIE_ASSIGN_OR_RETURN(view.v8, alloc_raw<int8_t>(rows * s.head_dim));
+            ULIE_ASSIGN_OR_RETURN(view.v_scale, alloc_floats(rows));
+            kv_bytes_ += limits_.num_blocks * limits_.block_size *
+                         ulie::cpu::PagedKvInt8Layer::token_bytes(s.kv_heads, s.head_dim);
         } else {
-            ULIE_ASSIGN_OR_RETURN(d.q_proj, upload(l.q_proj, q_dim * s.hidden));
+            ULIE_ASSIGN_OR_RETURN(view.k, alloc_floats(rows * s.head_dim));
+            ULIE_ASSIGN_OR_RETURN(view.v, alloc_floats(rows * s.head_dim));
+            kv_bytes_ += 2 * rows * s.head_dim * sizeof(float);
         }
-        if (w16) {
-            ULIE_ASSIGN_OR_RETURN(d16.k_proj, upload16(l.k_proj, kv_dim * s.hidden));
-        } else {
-            ULIE_ASSIGN_OR_RETURN(d.k_proj, upload(l.k_proj, kv_dim * s.hidden));
-        }
-        if (w16) {
-            ULIE_ASSIGN_OR_RETURN(d16.v_proj, upload16(l.v_proj, kv_dim * s.hidden));
-        } else {
-            ULIE_ASSIGN_OR_RETURN(d.v_proj, upload(l.v_proj, kv_dim * s.hidden));
-        }
-        if (w16) {
-            ULIE_ASSIGN_OR_RETURN(d16.o_proj, upload16(l.o_proj, s.hidden * q_dim));
-        } else {
-            ULIE_ASSIGN_OR_RETURN(d.o_proj, upload(l.o_proj, s.hidden * q_dim));
-        }
-        ULIE_ASSIGN_OR_RETURN(d.q_bias, upload(l.q_bias, q_dim));
-        ULIE_ASSIGN_OR_RETURN(d.k_bias, upload(l.k_bias, kv_dim));
-        ULIE_ASSIGN_OR_RETURN(d.v_bias, upload(l.v_bias, kv_dim));
-        ULIE_ASSIGN_OR_RETURN(d.o_bias, upload(l.o_bias, s.hidden));
-        ULIE_ASSIGN_OR_RETURN(d.q_norm, upload(l.q_norm, s.head_dim));
-        ULIE_ASSIGN_OR_RETURN(d.k_norm, upload(l.k_norm, s.head_dim));
-        ULIE_ASSIGN_OR_RETURN(d.post_norm, upload(l.post_norm, s.hidden));
-        if (w16) {
-            ULIE_ASSIGN_OR_RETURN(d16.gate_proj, upload16(l.gate_proj, s.intermediate * s.hidden));
-        } else {
-            ULIE_ASSIGN_OR_RETURN(d.gate_proj, upload(l.gate_proj, s.intermediate * s.hidden));
-        }
-        if (w16) {
-            ULIE_ASSIGN_OR_RETURN(d16.up_proj, upload16(l.up_proj, s.intermediate * s.hidden));
-        } else {
-            ULIE_ASSIGN_OR_RETURN(d.up_proj, upload(l.up_proj, s.intermediate * s.hidden));
-        }
-        if (w16) {
-            ULIE_ASSIGN_OR_RETURN(d16.down_proj, upload16(l.down_proj, s.hidden * s.intermediate));
-        } else {
-            ULIE_ASSIGN_OR_RETURN(d.down_proj, upload(l.down_proj, s.hidden * s.intermediate));
-        }
-        layers_.push_back(d);
-        if (w16) {
-            layers16_.push_back(d16);
-        }
+        kv_.push_back(view);
     }
     return {};
 }
@@ -341,19 +506,7 @@ Status GpuLlamaModel::allocate_step_buffers() {
     const std::size_t t = lim.max_tokens;
     const auto vocab = static_cast<std::size_t>(config_.vocab_size);
 
-    // The paged KV pool, the CPU layout (D30) per layer.
-    const std::size_t kv_floats = lim.num_blocks * lim.block_size * s.kv_heads * s.head_dim;
-    for (std::size_t layer = 0; layer < layers_.size(); ++layer) {
-        ulie::gpu::PagedKvView view{.num_blocks = lim.num_blocks,
-                                    .block_size = lim.block_size,
-                                    .kv_heads = s.kv_heads,
-                                    .head_dim = s.head_dim};
-        ULIE_ASSIGN_OR_RETURN(view.k, alloc_floats(kv_floats));
-        ULIE_ASSIGN_OR_RETURN(view.v, alloc_floats(kv_floats));
-        kv_.push_back(view);
-        kv_bytes_ += 2 * kv_floats * sizeof(float);
-    }
-
+    ULIE_RETURN_IF_ERROR(allocate_kv());
     hidden_buffer_ = buffers_.size();
     ULIE_ASSIGN_OR_RETURN(hidden_, alloc_floats(t * s.hidden));
     ULIE_ASSIGN_OR_RETURN(normed_, alloc_floats(t * s.hidden));
@@ -399,6 +552,7 @@ Status GpuLlamaModel::allocate_step_buffers() {
     L.indices = section(lim.max_seqs * lim.max_blocks_per_seq * sizeof(int32_t));
     L.slots = section(t * sizeof(int64_t));
     L.tiles = section(t * sizeof(ulie::gpu::PrefillTile));
+    L.split_len = section(layers_.size() * sizeof(uint32_t));
     L.counters = section(kCounters * sizeof(unsigned));
     L.total = at;
     ULIE_ASSIGN_OR_RETURN(inputs_, device_->alloc(L.total));
@@ -483,6 +637,10 @@ Status GpuLlamaModel::stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_
     put(layout_.logit_tokens, batch.logit_tokens);
     put(layout_.indptr, batch.indptr);
     put(layout_.indices, batch.indices);
+    for (std::size_t layer = 0; layer < layers_.size(); ++layer) {
+        host_input<uint32_t>(layout_.split_len)[layer] =
+            static_cast<uint32_t>(ulie::gpu::split_kv_len(split_, layer_keys(layer)));
+    }
     std::memset(host_input<unsigned>(layout_.counters), 0, kCounters * sizeof(unsigned));
     return {};
 }
@@ -527,8 +685,14 @@ Status GpuLlamaModel::linear(const float* x, std::size_t rows, std::size_t in, c
                         : ulie::gpu::gemm_generic(*device_, g, *stream_);
 }
 
-Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_t n_seqs,
-                                    std::size_t n_tiles) {
+// The decode attention kernel serves a step when every tile is one token (and it is not switched
+// off, T27).
+bool GpuLlamaModel::runs_decode_kernel(const StepShape& step) const noexcept {
+    return decode_kernel_ && step.tiles == step.tokens;
+}
+
+Status GpuLlamaModel::layer_forward(std::size_t layer, const StepShape& step) {
+    const std::size_t n = step.tokens;
     const cpu::LayerShape& s = shape_;
     const cpu::LayerWeights& w = layers_[layer];
     const Layer16 w16 = layers16_.empty() ? Layer16{} : layers16_[layer];
@@ -557,8 +721,8 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_
     ULIE_RETURN_IF_ERROR(
         ulie::gpu::rope(d, k_, n, s.kv_heads, s.head_dim, positions, inv_freq_, st));
 
-    // KV write, then causal paged attention: the decode kernel when every tile is one token
-    // (unless switched off, T27), else the prefill kernel over the tiles.
+    // KV write, then causal paged attention: the decode kernel, or the prefill kernel over the
+    // tiles.
     ULIE_RETURN_IF_ERROR(ulie::gpu::paged_kv_write(
         d, kv_[layer], device_input<int64_t>(layout_.slots), n, k_, v_, counters + 1, st));
     const ulie::gpu::PagedAttentionArgs args{
@@ -571,21 +735,24 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, std::size_t n, std::size_
         .out = attn_,
         .positions = positions,
         .token_seq = device_input<const int32_t>(layout_.token_seq),
-        .n_seqs = n_seqs,
+        .n_seqs = step.seqs,
         .indptr = device_input<const int32_t>(layout_.indptr),
-        .indices = device_input<const int32_t>(layout_.indices)};
-    if (decode_kernel_ && n_tiles == n) {
+        .indices = device_input<const int32_t>(layout_.indices),
+        .window = windows_[layer]};
+    if (runs_decode_kernel(step)) {
         // Split-KV when a context is longer than one chunk and the workspace holds the step.
         if (split_.chunk > 0 && n <= limits_.max_seqs) {
-            ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention_split(d, args, kv_[layer], split_,
-                                                                  max_visible_, counters + 2, st));
+            ulie::gpu::SplitKvWork split = split_;
+            split.split_len = device_input<const uint32_t>(layout_.split_len) + layer;
+            ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention_split(
+                d, args, kv_[layer], split, layer_keys(layer), counters + 2, st));
         } else {
             ULIE_RETURN_IF_ERROR(ulie::gpu::paged_attention(d, args, kv_[layer], counters + 2, st));
         }
     } else {
         ULIE_RETURN_IF_ERROR(ulie::gpu::paged_prefill_attention(
-            d, args, kv_[layer], device_input<const ulie::gpu::PrefillTile>(layout_.tiles), n_tiles,
-            counters + 2, st));
+            d, args, kv_[layer], device_input<const ulie::gpu::PrefillTile>(layout_.tiles),
+            step.tiles, counters + 2, st));
     }
 
     // o_proj (+ bias), residual; MLP: RMSNorm, down(silu(gate(x)) * up(x)), residual.
@@ -630,19 +797,13 @@ Status GpuLlamaModel::copy_kv_block(int32_t src, int32_t dst) {
     return {};
 }
 
-Status GpuLlamaModel::forward_paged(const cpu::PagedBatch& batch, std::span<float> logits,
-                                    const cpu::TraceFn* trace) {
+// Queues one staged step: the input copy, the forward pass, and the copies of the logits and the
+// counters to pinned host memory. Depends on nothing but `step`, the model and device memory, so
+// it runs eagerly or under graph capture alike (D29). `trace` (eager only) waits for the stream.
+Status GpuLlamaModel::queue_step(const StepShape& step, const cpu::TraceFn* trace) {
     const auto vocab = static_cast<std::size_t>(config_.vocab_size);
-    const std::size_t rows = batch.logit_tokens.size();
-    if (logits.size() != rows * vocab) {
-        return Status::invalid_argument("gpu forward_paged: logits buffer has " +
-                                        std::to_string(logits.size()) + " floats, want " +
-                                        std::to_string(rows * vocab));
-    }
-    std::size_t n_tiles = 0;
-    ULIE_RETURN_IF_ERROR(stage_inputs(batch, n_tiles));
-    const std::size_t n = batch.token_ids.size();
-    const std::size_t n_seqs = batch.indptr.size() - 1;
+    const std::size_t n = step.tokens;
+    const std::size_t rows = step.logit_rows;
     ops::Device& d = *device_;
     ops::Stream& st = *stream_;
     // Queued: the staging block is not touched again before the synchronize at the end.
@@ -660,7 +821,7 @@ Status GpuLlamaModel::forward_paged(const cpu::PagedBatch& batch, std::span<floa
     }
     ULIE_RETURN_IF_ERROR(trace_hidden(trace, cpu::TracePoint::kEmbedding, -1, n));
     for (std::size_t layer = 0; layer < layers_.size(); ++layer) {
-        ULIE_RETURN_IF_ERROR(layer_forward(layer, n, n_seqs, n_tiles));
+        ULIE_RETURN_IF_ERROR(layer_forward(layer, step));
         ULIE_RETURN_IF_ERROR(
             trace_hidden(trace, cpu::TracePoint::kLayerOutput, static_cast<int>(layer), n));
     }
@@ -678,12 +839,97 @@ Status GpuLlamaModel::forward_paged(const cpu::PagedBatch& batch, std::span<floa
         ULIE_RETURN_IF_ERROR(d.copy_to_host(host_logits_.data(), buffers_[logits_buffer_], 0,
                                             rows * vocab * sizeof(float), &st));
     }
-    unsigned bad[kCounters] = {};
     std::byte* host_counters = static_cast<std::byte*>(host_logits_.data()) + host_counters_;
-    ULIE_RETURN_IF_ERROR(d.copy_to_host(host_counters, inputs_, layout_.counters,
-                                        kCounters * sizeof(unsigned), &st));
-    ULIE_RETURN_IF_ERROR(st.synchronize());
-    std::memcpy(bad, host_counters, sizeof(bad));
+    return d.copy_to_host(host_counters, inputs_, layout_.counters, kCounters * sizeof(unsigned),
+                          &st);
+}
+
+// The graph of `step`, captured at the shape's kCaptureAtUse-th use; null before that.
+Result<ulie::gpu::StepGraph*> GpuLlamaModel::graph_for(const StepShape& step) {
+    const auto older = [](const CachedGraph& a, const CachedGraph& b) {
+        return a.last_used < b.last_used;
+    };
+    ++graph_clock_;
+    auto entry = std::find_if(graphs_.begin(), graphs_.end(),
+                              [&step](const CachedGraph& g) { return g.shape == step; });
+    if (entry == graphs_.end()) {
+        if (graphs_.size() == kMaxShapes) {
+            graphs_.erase(std::min_element(graphs_.begin(), graphs_.end(), older));
+        }
+        entry = graphs_.insert(graphs_.end(), CachedGraph{.shape = step});
+    }
+    entry->last_used = graph_clock_;
+    if (entry->graph != nullptr || ++entry->uses < kCaptureAtUse) {
+        return entry->graph.get();
+    }
+    std::vector<CachedGraph*> live;
+    for (CachedGraph& g : graphs_) {
+        if (g.graph != nullptr) {
+            live.push_back(&g);
+        }
+    }
+    if (live.size() == kMaxGraphs) {
+        // Safe to destroy: every step waits for the stream before it returns.
+        CachedGraph* oldest = *std::min_element(
+            live.begin(), live.end(),
+            [&older](const CachedGraph* a, const CachedGraph* b) { return older(*a, *b); });
+        oldest->graph.reset();
+        oldest->uses = 0;
+    }
+    ULIE_ASSIGN_OR_RETURN(entry->graph,
+                          ulie::gpu::capture_graph(*device_, *stream_, [&]() -> Status {
+                              ULIE_RETURN_IF_ERROR(queue_step(step, nullptr));
+                              return break_capture_ ? stream_->synchronize() : Status{};
+                          }));
+    ++graph_stats_.captured;
+    return entry->graph.get();
+}
+
+// Queues `step` from its graph. False when it has none yet, or when graphs just failed (logged,
+// and switched off for good: the next capture would most likely fail the same way). Nothing of
+// the step is queued then, so the caller runs it eagerly.
+bool GpuLlamaModel::queue_from_graph(const StepShape& step) {
+    Result<ulie::gpu::StepGraph*> graph = graph_for(step);
+    if (graph.ok() && *graph == nullptr) {
+        return false;
+    }
+    const Status launched = graph.ok() ? (*graph)->launch(*stream_) : graph.status();
+    if (launched.ok()) {
+        ++graph_stats_.launches;
+        return true;
+    }
+    graph_stats_.enabled = false;
+    graphs_.clear();
+    if (logger_ != nullptr) {
+        logger_->warn("models", "decode graphs failed; decode steps run eagerly",
+                      {{"device", device_->id()},
+                       {"tokens", static_cast<int64_t>(step.tokens)},
+                       {"reason", std::string(launched.message())}});
+    }
+    return false;
+}
+
+Status GpuLlamaModel::forward_paged(const cpu::PagedBatch& batch, std::span<float> logits,
+                                    const cpu::TraceFn* trace) {
+    const auto vocab = static_cast<std::size_t>(config_.vocab_size);
+    const std::size_t rows = batch.logit_tokens.size();
+    if (logits.size() != rows * vocab) {
+        return Status::invalid_argument("gpu forward_paged: logits buffer has " +
+                                        std::to_string(logits.size()) + " floats, want " +
+                                        std::to_string(rows * vocab));
+    }
+    StepShape step{.tokens = batch.token_ids.size(), .logit_rows = rows};
+    ULIE_RETURN_IF_ERROR(stage_inputs(batch, step.tiles));
+    step.seqs = batch.indptr.size() - 1;
+    step.splits = ulie::gpu::split_kv_count(split_, max_visible_);
+
+    const bool use_graph = graph_stats_.enabled && trace == nullptr && runs_decode_kernel(step);
+    if (!use_graph || !queue_from_graph(step)) {
+        ULIE_RETURN_IF_ERROR(queue_step(step, trace));
+    }
+    ULIE_RETURN_IF_ERROR(stream_->synchronize());
+    unsigned bad[kCounters] = {};
+    std::memcpy(bad, static_cast<std::byte*>(host_logits_.data()) + host_counters_, sizeof(bad));
     if (bad[0] + bad[1] + bad[2] != 0) {
         // The host checks above make this a kernel or page-table bug, never a bad request.
         return Status::internal("gpu forward_paged: the kernels flagged " + std::to_string(bad[0]) +

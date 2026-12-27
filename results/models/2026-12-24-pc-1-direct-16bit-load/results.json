@@ -1,0 +1,221 @@
+{
+ "date": "2026-12-24 and 2026-12-25",
+ "machine": "pc-1",
+ "gpu": "NVIDIA RTX A4000 16 GB (sm_86), Ubuntu 24.04 on WSL2",
+ "task": "ST9 (#169)",
+ "command": "ulie --device cuda:0 --gpu-weight-dtype <bf16|f16> --kv-cache-mib 512 --model <dir> serve",
+ "unit": "MiB (kB of /proc/PID/status divided by 1024)",
+ "note": "round 2 stopped after two runs; round 3 is a full one",
+ "runs": [
+  {
+   "round": 1,
+   "build": "before",
+   "model": "tiny random Qwen2.5",
+   "weights": "bf16",
+   "ready_s": 2.2,
+   "mib": {
+    "VmHWM": 601,
+    "VmRSS": 601,
+    "RssAnon": 387,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 387,
+   "lowest_available_mib": 15277
+  },
+  {
+   "round": 1,
+   "build": "before",
+   "model": "Qwen/Qwen2.5-3B-Instruct",
+   "weights": "bf16",
+   "ready_s": 84.1,
+   "mib": {
+    "VmHWM": 12356,
+    "VmRSS": 731,
+    "RssAnon": 518,
+    "RssFile": 97
+   },
+   "peak_anon_mib": 12131,
+   "lowest_available_mib": 3363
+  },
+  {
+   "round": 1,
+   "build": "before",
+   "model": "Qwen/Qwen2.5-3B-Instruct",
+   "weights": "f16",
+   "ready_s": 61.0,
+   "mib": {
+    "VmHWM": 15697,
+    "VmRSS": 729,
+    "RssAnon": 520,
+    "RssFile": 93
+   },
+   "peak_anon_mib": 12143,
+   "lowest_available_mib": 4111
+  },
+  {
+   "round": 1,
+   "build": "after",
+   "model": "tiny random Qwen2.5",
+   "weights": "bf16",
+   "ready_s": 2.2,
+   "mib": {
+    "VmHWM": 601,
+    "VmRSS": 601,
+    "RssAnon": 387,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 387,
+   "lowest_available_mib": 15834
+  },
+  {
+   "round": 1,
+   "build": "after",
+   "model": "Qwen/Qwen2.5-3B-Instruct",
+   "weights": "bf16",
+   "ready_s": 6.3,
+   "mib": {
+    "VmHWM": 595,
+    "VmRSS": 587,
+    "RssAnon": 373,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 373,
+   "lowest_available_mib": 16545
+  },
+  {
+   "round": 1,
+   "build": "after",
+   "model": "Qwen/Qwen2.5-3B-Instruct",
+   "weights": "f16",
+   "ready_s": 6.2,
+   "mib": {
+    "VmHWM": 596,
+    "VmRSS": 589,
+    "RssAnon": 375,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 375,
+   "lowest_available_mib": 16794
+  },
+  {
+   "round": 2,
+   "build": "before",
+   "model": "tiny random Qwen2.5",
+   "weights": "bf16",
+   "ready_s": 0.7,
+   "mib": {
+    "VmHWM": 602,
+    "VmRSS": 602,
+    "RssAnon": 387,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 387,
+   "lowest_available_mib": 17276
+  },
+  {
+   "round": 2,
+   "build": "before",
+   "model": "Qwen/Qwen2.5-3B-Instruct",
+   "weights": "bf16",
+   "ready_s": 25.3,
+   "mib": {
+    "VmHWM": 16653,
+    "VmRSS": 729,
+    "RssAnon": 518,
+    "RssFile": 94
+   },
+   "peak_anon_mib": 12118,
+   "lowest_available_mib": 6121
+  },
+  {
+   "round": 3,
+   "build": "before",
+   "model": "tiny random Qwen2.5",
+   "weights": "bf16",
+   "ready_s": 0.6,
+   "mib": {
+    "VmHWM": 599,
+    "VmRSS": 599,
+    "RssAnon": 384,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 384,
+   "lowest_available_mib": 20058
+  },
+  {
+   "round": 3,
+   "build": "before",
+   "model": "Qwen/Qwen2.5-3B-Instruct",
+   "weights": "bf16",
+   "ready_s": 31.6,
+   "mib": {
+    "VmHWM": 17767,
+    "VmRSS": 732,
+    "RssAnon": 518,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 12144,
+   "lowest_available_mib": 8788
+  },
+  {
+   "round": 3,
+   "build": "before",
+   "model": "Qwen/Qwen2.5-3B-Instruct",
+   "weights": "f16",
+   "ready_s": 37.5,
+   "mib": {
+    "VmHWM": 17766,
+    "VmRSS": 734,
+    "RssAnon": 520,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 12137,
+   "lowest_available_mib": 8814
+  },
+  {
+   "round": 3,
+   "build": "after",
+   "model": "tiny random Qwen2.5",
+   "weights": "bf16",
+   "ready_s": 0.7,
+   "mib": {
+    "VmHWM": 601,
+    "VmRSS": 601,
+    "RssAnon": 387,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 387,
+   "lowest_available_mib": 20522
+  },
+  {
+   "round": 3,
+   "build": "after",
+   "model": "Qwen/Qwen2.5-3B-Instruct",
+   "weights": "bf16",
+   "ready_s": 2.5,
+   "mib": {
+    "VmHWM": 594,
+    "VmRSS": 588,
+    "RssAnon": 373,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 373,
+   "lowest_available_mib": 20499
+  },
+  {
+   "round": 3,
+   "build": "after",
+   "model": "Qwen/Qwen2.5-3B-Instruct",
+   "weights": "f16",
+   "ready_s": 6.3,
+   "mib": {
+    "VmHWM": 595,
+    "VmRSS": 589,
+    "RssAnon": 375,
+    "RssFile": 98
+   },
+   "peak_anon_mib": 375,
+   "lowest_available_mib": 20490
+  }
+ ]
+}

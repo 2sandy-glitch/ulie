@@ -75,4 +75,11 @@ private:
 Status convert_tensor_to_f32(const loader::TensorInfo& info, std::span<const std::byte> bytes,
                              std::span<float> out);
 
+// Converts one tensor's bytes to 16-bit values of `to` (kBF16 or kF16), as widening to FP32 and
+// rounding to nearest even would, without an FP32 copy (ST9). `bytes` may be unaligned and may be
+// part of the tensor. kUnsupported for other dtypes, kInvalidArgument when `bytes` does not hold
+// out.size() elements, kOutOfRange for a finite value that FP16 would turn into infinity.
+Status convert_tensor_to_half(const loader::TensorInfo& info, std::span<const std::byte> bytes,
+                              DType to, std::span<uint16_t> out);
+
 }  // namespace ulie::models::cpu
