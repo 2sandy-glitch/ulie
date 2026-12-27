@@ -55,6 +55,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - 16-bit GPU weights load straight from the checkpoint, task ST9 (#169): no FP32 copy in host memory.
   Peak host memory of `ulie serve` with Qwen2.5-3B on the RTX A4000: 12-18 GB before, 0.6 GB now.
 
+### Fixed
+
+- `usage.prompt_tokens_details.cached_tokens` reports the prompt tokens served from the prefix cache;
+  it was always 0 (#157).
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

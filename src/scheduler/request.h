@@ -34,7 +34,8 @@ struct Request {
     std::vector<TokenId> prompt;
     int64_t max_new_tokens = 1;
     std::vector<TokenId> output;
-    int64_t num_computed = 0;  // tokens whose KV is cached
+    int64_t num_computed = 0;   // tokens whose KV is cached
+    int64_t cached_tokens = 0;  // prompt tokens the prefix cache served at the first admission
     int32_t preemptions = 0;
     RequestState state = RequestState::kWaiting;
 

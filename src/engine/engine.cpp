@@ -33,15 +33,16 @@ namespace {
 
 // One output with every field set (the struct has defaults; this keeps -Wextra quiet).
 EngineOutput output(RequestId id, std::vector<int32_t> tokens, FinishReason finish, Status error,
-                    int64_t completion_tokens, uint64_t seed, RequestTimes times = {}) {
+                    int64_t completion_tokens, const RowState& state = {}) {
     EngineOutput o;
     o.id = id;
     o.tokens = std::move(tokens);
     o.finish = finish;
     o.error = std::move(error);
     o.completion_tokens = completion_tokens;
-    o.seed = seed;
-    o.times = times;
+    o.cached_tokens = state.cached_tokens;
+    o.seed = state.seed;
+    o.times = state.times;
     return o;
 }
 
@@ -280,7 +281,7 @@ void Engine::admit(EngineRequest& request) {
     const RequestId id = request.id;
     const Result<int32_t> row = rows_.acquire(id);
     if (!row.ok()) {
-        sink_(output(id, {}, FinishReason::kError, row.status(), 0, 0));
+        sink_(output(id, {}, FinishReason::kError, row.status(), 0));
         return;
     }
     RowState& state = rows_.at(*row);
@@ -301,9 +302,9 @@ void Engine::admit(EngineRequest& request) {
     req.max_new_tokens = request.params.max_tokens;
     const Status added = scheduler_->add(std::move(req));
     if (!added.ok()) {
-        const uint64_t seed = state.seed;
+        EngineOutput out = output(id, {}, FinishReason::kError, added, 0, state);
         (void)rows_.release(id);
-        sink_(output(id, {}, FinishReason::kError, added, 0, seed));
+        sink_(std::move(out));
     }
 }
 
@@ -314,11 +315,10 @@ void Engine::cancel_now(RequestId id) {
     }
     const auto done = static_cast<int64_t>(req->output.size());
     const int32_t row = rows_.find(id);
-    const uint64_t seed = row >= 0 ? rows_.at(row).seed : 0;
-    const RequestTimes times = row >= 0 ? rows_.at(row).times : RequestTimes{};
+    const RowState state = row >= 0 ? rows_.at(row) : RowState{};
     (void)scheduler_->abort(id);
     (void)rows_.release(id);
-    sink_(output(id, {}, FinishReason::kAbort, {}, done, seed, times));
+    sink_(output(id, {}, FinishReason::kAbort, {}, done, state));
 }
 
 void Engine::fail(RequestId id, const Status& error) {
@@ -328,15 +328,14 @@ void Engine::fail(RequestId id, const Status& error) {
     }
     const auto done = static_cast<int64_t>(req->output.size());
     const int32_t row = rows_.find(id);
-    const uint64_t seed = row >= 0 ? rows_.at(row).seed : 0;
-    const RequestTimes times = row >= 0 ? rows_.at(row).times : RequestTimes{};
+    const RowState state = row >= 0 ? rows_.at(row) : RowState{};
     (void)scheduler_->abort(id);
     (void)rows_.release(id);
     if (log_ != nullptr) {
         log_->warn("engine", "request failed",
                    {{"request", std::to_string(id)}, {"error", error.to_string()}});
     }
-    sink_(output(id, {}, FinishReason::kError, error, done, seed, times));
+    sink_(output(id, {}, FinishReason::kError, error, done, state));
 }
 
 void Engine::fail_all(const Status& error) {
@@ -381,6 +380,7 @@ Result<bool> Engine::step() {
             const int32_t row = rows_.find(item.id);
             if (row >= 0 && rows_.at(row).times.scheduled == Clock::time_point{}) {
                 rows_.at(row).times.scheduled = now;
+                rows_.at(row).cached_tokens = scheduler_->find(item.id)->cached_tokens;
             }
         }
         if (plan->items.empty()) {
@@ -434,9 +434,6 @@ Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, scheduler::StepR
         if (state.times.first_token == Clock::time_point{}) {
             state.times.first_token = Clock::now();
         }
-        const uint64_t seed = state.seed;
-        const RequestTimes times = state.times;
-        const bool logprobs = state.params.logprobs.has_value();
         const auto done =
             static_cast<int64_t>(live != nullptr ? live->output.size() : fin->output.size());
         const bool stop = std::ranges::find(state.eos_ids, token) != state.eos_ids.end();
@@ -449,12 +446,12 @@ Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, scheduler::StepR
         } else if (fin != finished.end()) {
             finish = FinishReason::kLength;
         }
+        EngineOutput out = output(id, {token}, finish, {}, done, state);
+        if (state.params.logprobs.has_value()) {
+            out.logprobs.push_back(std::move(result.logprobs[i]));
+        }
         if (finish != FinishReason::kNone) {
             ULIE_RETURN_IF_ERROR(rows_.release(id));
-        }
-        EngineOutput out = output(id, {token}, finish, {}, done, seed, times);
-        if (logprobs) {
-            out.logprobs.push_back(std::move(result.logprobs[i]));
         }
         sink_(std::move(out));
     }

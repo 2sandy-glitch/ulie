@@ -38,6 +38,7 @@ struct RowState {
     uint64_t seed = 0;               // resolved at submit (params.seed or a fresh one)
     std::vector<int32_t> eos_ids;    // finish with "stop" on these; empty with ignore_eos
     RequestTimes times;
+    int64_t cached_tokens = 0;  // prompt tokens served from the prefix cache
     bool in_use = false;
 };
 
