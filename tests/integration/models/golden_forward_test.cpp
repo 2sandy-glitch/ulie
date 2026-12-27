@@ -384,7 +384,8 @@ TEST_P(GoldenForward, GreedyIdsLogitsAndLayersMatchHuggingFace) {
 
 INSTANTIATE_TEST_SUITE_P(Models, GoldenForward,
                          ::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
-                                           "tiny-qwen2.5-swa", "tiny-llama3.2"),
+                                           "tiny-qwen2.5-swa", "tiny-mistral", "tiny-mistral-swa",
+                                           "tiny-llama3.2"),
                          [](const ::testing::TestParamInfo<std::string>& param) {
                              std::string name = param.param;
                              std::ranges::replace_if(

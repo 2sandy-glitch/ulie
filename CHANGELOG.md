@@ -17,6 +17,12 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - Sliding-window attention on the CPU, task T37: Qwen2 and Qwen3 models with `use_sliding_window`
   now load, and KV blocks that no layer can see any more are freed when every layer has the same
   window. On a GPU these models are refused with a clear error; use `--device cpu`.
+- Mistral through the Llama-layout builder, task ST6: `MistralForCausalLM` (Mistral 7B v0.1,
+  v0.2, v0.3) loads on the CPU; `sliding_window` follows transformers (absent: 4096, null: no
+  window, a number: every layer) and feeds the T37 sliding-window attention; keys that would make
+  ULIE differ from transformers (`attention_bias: true`, `use_sliding_window` or
+  `max_window_layers` that contradict the window) are refused. Golden entries `tiny-mistral` and
+  `tiny-mistral-swa` (window 3).
 - Split-KV decode attention, task ST7 (#65, D48): new setting `split-kv-chunk` (default 256,
   `0` turns it off; `ULIE_SPLIT_KV_CHUNK`, `--split-kv-chunk`) for `ulie serve`. Long decode
   contexts are split into ranges that run in parallel and are merged exactly; on the RTX A4000,

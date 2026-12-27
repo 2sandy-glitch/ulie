@@ -54,14 +54,15 @@ constexpr std::array kEntries = {
         .options = "head_dim, tie_word_embeddings, attention_bias, rope_scaling: default, llama3",
     },
     ArchEntry{
-        .architecture = "MistralForCausalLM",
+        .architecture = "MistralForCausalLM",  // Mistral 7B v0.1, v0.2, v0.3 (ST6)
         .family = ArchFamily::kLlamaLayout,
-        .status = ArchStatus::kPlanned,
-        .planned_version = "v0.2",
-        .bias_rule = AttentionBiasRule::kFromConfig,
+        .status = ArchStatus::kSupported,
+        .planned_version = "",
+        .bias_rule = AttentionBiasRule::kFromConfig,  // attention_bias: true is refused
         .qk_norm = false,
         .weight_names = "Llama layout",
-        .options = "sliding_window (v0.2)",
+        .options = "head_dim, sliding_window on every layer (absent: 4096, null: none; CPU), "
+                   "rope_scaling: default, llama3",
     },
 };
 

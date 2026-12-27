@@ -58,6 +58,29 @@
       }
     },
     {
+      "slug": "tiny-mistral",
+      "repo": "trl-internal-testing/tiny-MistralForCausalLM-0.2",
+      "revision": "49f9e51102f6800add4544c2a6b62f3ed895dd5b",
+      "family": "mistral",
+      "kind": "tiny-random",
+      "new_tokens": 8,
+      "activation_positions": "all",
+      "full_logits_prompts": ["ascii", "chat"]
+    },
+    {
+      "slug": "tiny-mistral-swa",
+      "repo": "trl-internal-testing/tiny-MistralForCausalLM-0.2",
+      "revision": "49f9e51102f6800add4544c2a6b62f3ed895dd5b",
+      "family": "mistral",
+      "kind": "tiny-random",
+      "new_tokens": 8,
+      "activation_positions": "all",
+      "full_logits_prompts": ["ascii", "chat"],
+      "config_overrides": {
+        "sliding_window": 3
+      }
+    },
+    {
       "slug": "tiny-llama3.2",
       "repo": "trl-internal-testing/tiny-LlamaForCausalLM-3.2",
       "revision": "ca56c655e3da5ec96243a4b470faf767a3085783",

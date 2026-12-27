@@ -151,9 +151,192 @@ TEST(ModelConfigSample, TinyLlama3_2ReadsEosList) {
     EXPECT_EQ(c.head_dim, 8);
 }
 
-TEST(ModelConfigSample, MistralIsRefusedAsPlannedForV02) {
-    expect_error(sample_json("tiny-mistral.config.json"), ErrorCode::kUnsupported,
-                 {"MistralForCausalLM", "v0.2"});
+// ---- Mistral (ST6): the Llama layout plus transformers' Mistral window rule ------------------
+// transformers' MistralConfig: sliding_window defaults to 4096 when the key is absent; null means
+// no window; a number windows every layer. Mistral has no attention bias, no QK norm and no
+// use_sliding_window / max_window_layers keys.
+
+// Every layer of `c` has window `w` (0: full attention).
+void expect_window_on_every_layer(const ModelConfig& c, int64_t w) {
+    for (int64_t l = 0; l < c.num_hidden_layers; ++l) {
+        EXPECT_EQ(ulie::models::attention_window(c, l), w) << "layer " << l;
+    }
+}
+
+void expect_mistral_7b_shape(const ModelConfig& c) {
+    EXPECT_EQ(c.family, ArchFamily::kLlamaLayout);
+    EXPECT_EQ(c.architecture, "MistralForCausalLM");
+    EXPECT_EQ(c.model_type, "mistral");
+    EXPECT_EQ(c.hidden_size, 4096);
+    EXPECT_EQ(c.intermediate_size, 14336);
+    EXPECT_EQ(c.num_hidden_layers, 32);
+    EXPECT_EQ(c.num_attention_heads, 32);
+    EXPECT_EQ(c.num_key_value_heads, 8);
+    EXPECT_EQ(c.head_dim, 128);  // no head_dim key: 4096 / 32
+    EXPECT_EQ(c.max_position_embeddings, 32768);
+    EXPECT_DOUBLE_EQ(c.rms_norm_eps, 1e-5);
+    EXPECT_EQ(c.rope_scaling.type, RopeScalingType::kNone);
+    EXPECT_FALSE(c.attention_bias);
+    EXPECT_FALSE(c.o_proj_bias);
+    EXPECT_FALSE(c.qk_norm);
+    EXPECT_FALSE(c.tie_word_embeddings);
+    EXPECT_EQ(c.torch_dtype, DType::kBF16);
+    EXPECT_EQ(c.bos_token_id, 1);
+    EXPECT_EQ(c.eos_token_ids, std::vector<int64_t>{2});
+}
+
+TEST(ModelConfigSample, Mistral7Bv0_1WindowsEveryLayer) {
+    const ModelConfig c = parse_sample("mistral-7b-v0.1.config.json");
+    expect_mistral_7b_shape(c);
+    EXPECT_EQ(c.vocab_size, 32000);
+    EXPECT_DOUBLE_EQ(c.rope_theta, 10000.0);
+    EXPECT_TRUE(c.use_sliding_window);
+    EXPECT_EQ(c.sliding_window, 4096);
+    EXPECT_FALSE(c.max_window_layers.has_value());  // not a Mistral key
+    expect_window_on_every_layer(c, 4096);
+}
+
+TEST(ModelConfigSample, Mistral7BInstructV0_2HasNoWindow) {
+    const ModelConfig c = parse_sample("mistral-7b-instruct-v0.2.config.json");
+    expect_mistral_7b_shape(c);
+    EXPECT_EQ(c.vocab_size, 32000);
+    EXPECT_DOUBLE_EQ(c.rope_theta, 1000000.0);
+    EXPECT_FALSE(c.use_sliding_window);
+    EXPECT_FALSE(c.sliding_window.has_value());  // null: no window
+    expect_window_on_every_layer(c, 0);
+}
+
+TEST(ModelConfigSample, Mistral7BInstructV0_3HasNoWindowAndALargerVocab) {
+    const ModelConfig c = parse_sample("mistral-7b-instruct-v0.3.config.json");
+    expect_mistral_7b_shape(c);
+    EXPECT_EQ(c.vocab_size, 32768);
+    EXPECT_DOUBLE_EQ(c.rope_theta, 1000000.0);
+    EXPECT_FALSE(c.use_sliding_window);
+    expect_window_on_every_layer(c, 0);
+}
+
+TEST(ModelConfigSample, TinyMistralHasExplicitHeadDimAndNoWindow) {
+    const ModelConfig c = parse_sample("tiny-mistral.config.json");
+    EXPECT_EQ(c.architecture, "MistralForCausalLM");
+    EXPECT_EQ(c.model_type, "mistral");
+    EXPECT_EQ(c.vocab_size, 32000);
+    EXPECT_EQ(c.hidden_size, 8);
+    EXPECT_EQ(c.intermediate_size, 32);
+    EXPECT_EQ(c.num_hidden_layers, 2);
+    EXPECT_EQ(c.num_attention_heads, 4);
+    EXPECT_EQ(c.num_key_value_heads, 2);
+    EXPECT_EQ(c.head_dim, 8);  // explicit; not hidden / heads (2)
+    EXPECT_DOUBLE_EQ(c.rope_theta, 1000000.0);
+    EXPECT_DOUBLE_EQ(c.rms_norm_eps, 1e-5);
+    EXPECT_FALSE(c.attention_bias);
+    EXPECT_FALSE(c.qk_norm);
+    EXPECT_EQ(c.torch_dtype, DType::kBF16);  // "dtype" spelling
+    EXPECT_FALSE(c.use_sliding_window);
+    expect_window_on_every_layer(c, 0);
+}
+
+TEST(ModelConfigMistral, SlidingWindowNumberWindowsEveryLayer) {
+    json j = sample_json("tiny-mistral.config.json");
+    j["sliding_window"] = 3;
+    const ModelConfig c = parse_ok(j.dump());
+    EXPECT_TRUE(c.use_sliding_window);
+    EXPECT_EQ(c.sliding_window, 3);
+    expect_window_on_every_layer(c, 3);
+}
+
+TEST(ModelConfigMistral, AbsentSlidingWindowTakesTheTransformersDefault) {
+    json j = sample_json("tiny-mistral.config.json");
+    j.erase("sliding_window");
+    const ModelConfig c = parse_ok(j.dump());
+    EXPECT_TRUE(c.use_sliding_window);
+    EXPECT_EQ(c.sliding_window, 4096);
+    expect_window_on_every_layer(c, 4096);
+}
+
+TEST(ModelConfigMistral, WindowKeysThatAgreeAreAccepted) {
+    json j = sample_json("tiny-mistral.config.json");
+    j["sliding_window"] = 4;
+    j["use_sliding_window"] = true;
+    j["max_window_layers"] = 0;
+    j["layer_types"] = {"sliding_attention", "sliding_attention"};
+    expect_window_on_every_layer(parse_ok(j.dump()), 4);
+    j["sliding_window"] = nullptr;
+    j["use_sliding_window"] = false;
+    j["layer_types"] = {"full_attention", "full_attention"};
+    expect_window_on_every_layer(parse_ok(j.dump()), 0);
+}
+
+TEST(ModelConfigMistral, MaxWindowLayersWithoutAWindowIsHarmless) {
+    // No window: there is no layer the ignored key could change.
+    json j = sample_json("tiny-mistral.config.json");
+    j["sliding_window"] = nullptr;
+    j["max_window_layers"] = 28;
+    expect_window_on_every_layer(parse_ok(j.dump()), 0);
+}
+
+TEST(ModelConfigMistral, KeyValueHeadsFollowTheTransformersDefault) {
+    // MistralConfig: an absent key means 8 key/value heads, null means one per attention head.
+    json j = sample_json("mistral-7b-v0.1.config.json");
+    j.erase("num_key_value_heads");
+    EXPECT_EQ(parse_ok(j.dump()).num_key_value_heads, 8);
+    j["num_key_value_heads"] = nullptr;
+    EXPECT_EQ(parse_ok(j.dump()).num_key_value_heads, 32);
+}
+
+TEST(ModelConfigMistral, BadSlidingWindowValuesAreRefused) {
+    json j = sample_json("tiny-mistral.config.json");
+    for (const int64_t bad : {int64_t{0}, int64_t{-1}}) {
+        j["sliding_window"] = bad;
+        expect_error(j, ErrorCode::kInvalidArgument, {"sliding_window", std::to_string(bad)});
+    }
+    j["sliding_window"] = "4096";
+    expect_error(j, ErrorCode::kParseError, {"sliding_window"});
+    j["sliding_window"] = 4.5;
+    expect_error(j, ErrorCode::kParseError, {"sliding_window"});
+}
+
+TEST(ModelConfigMistral, WindowKeysThatDisagreeWithTransformersAreRefused) {
+    // transformers' Mistral ignores use_sliding_window, max_window_layers and layer_types and
+    // windows every layer by sliding_window alone; a config that says otherwise is refused, not
+    // run differently from transformers.
+    json j = sample_json("tiny-mistral.config.json");
+    j["sliding_window"] = 4;
+    j["use_sliding_window"] = false;
+    expect_error(j, ErrorCode::kUnsupported, {"use_sliding_window", "MistralForCausalLM"});
+    j.erase("use_sliding_window");
+    j["max_window_layers"] = 1;
+    expect_error(j, ErrorCode::kUnsupported, {"max_window_layers", "MistralForCausalLM"});
+    j.erase("max_window_layers");
+    j["layer_types"] = {"full_attention", "sliding_attention"};
+    expect_error(j, ErrorCode::kUnsupported, {"layer_types\"[0]"});
+    j.erase("layer_types");
+    j["sliding_window"] = nullptr;
+    j["use_sliding_window"] = true;
+    expect_error(j, ErrorCode::kUnsupported, {"use_sliding_window", "MistralForCausalLM"});
+}
+
+TEST(ModelConfigMistral, AttentionBiasIsRefused) {
+    // transformers' Mistral builds q/k/v/o without bias whatever attention_bias says.
+    json j = sample_json("tiny-mistral.config.json");
+    j["attention_bias"] = true;
+    expect_error(j, ErrorCode::kUnsupported, {"attention_bias", "MistralForCausalLM"});
+    j["attention_bias"] = false;
+    EXPECT_FALSE(parse_ok(j.dump()).attention_bias);
+}
+
+TEST(ModelConfigMistral, OtherRefusalsStillApply) {
+    json j = sample_json("mistral-7b-v0.1.config.json");
+    j["hidden_act"] = "gelu";
+    expect_error(j, ErrorCode::kUnsupported, {"hidden_act"});
+    j = sample_json("mistral-7b-v0.1.config.json");
+    j["rope_scaling"] = {{"rope_type", "yarn"}, {"factor", 4.0}};
+    expect_error(j, ErrorCode::kUnsupported, {"yarn"});
+    j = sample_json("mistral-7b-v0.1.config.json");
+    j["quantization_config"] = {{"quant_method", "awq"}};
+    expect_error(j, ErrorCode::kUnsupported, {"quantization_config"});
+    j = sample_json("mistral-7b-v0.1.config.json");
+    j["num_key_value_heads"] = 7;
+    expect_error(j, ErrorCode::kOutOfRange, {"num_key_value_heads"});
 }
 
 // ---- Defaults -------------------------------------------------------------------------------
@@ -285,9 +468,9 @@ TEST(ModelConfigRope, PartialRotaryIsRefused) {
 TEST(ModelConfigRefuse, UnknownArchitectureListsSupportedOnes) {
     json j = sample_json("qwen3-0.6b.config.json");
     j["architectures"] = {"T5ForConditionalGeneration"};
-    expect_error(
-        j, ErrorCode::kUnsupported,
-        {"T5ForConditionalGeneration", "Qwen3ForCausalLM", "Qwen2ForCausalLM", "LlamaForCausalLM"});
+    expect_error(j, ErrorCode::kUnsupported,
+                 {"T5ForConditionalGeneration", "Qwen3ForCausalLM", "Qwen2ForCausalLM",
+                  "LlamaForCausalLM", "MistralForCausalLM"});
 }
 
 TEST(ModelConfigRefuse, MissingOrEmptyArchitectures) {
