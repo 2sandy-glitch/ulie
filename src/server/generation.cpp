@@ -154,9 +154,10 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
     if (!events.ok()) {
         switch (events.status().code()) {
             case ErrorCode::kResourceExhausted:
-                return error_response(
-                    ApiError::unavailable("server_is_overloaded",
-                                          "the server is busy; retry after the Retry-After time"));
+                return error_response(ApiError::unavailable(
+                    "server_is_overloaded",
+                    "the server is busy: " + std::string(events.status().message()) +
+                        "; retry after the Retry-After time"));
             case ErrorCode::kCancelled:
                 return error_response(
                     ApiError::unavailable("draining", "the server is shutting down"));

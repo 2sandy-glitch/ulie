@@ -9,6 +9,7 @@ one machine. Standard library only; never used by the engine at run time.
 |---|---|
 | `compare_serving.py` | 1 warm-up, then N single-user runs (median tokens/s and first-token time), then M users at once (total tokens/s, per-user tokens/s, first-token p50); `--json` writes the numbers |
 | `serve_matrix.py` | A grid of prompt sizes x user counts. Every request gets its own prompt with a unique opening line, so no request can reuse another's cached prefix. Each cell is repeated; it reports median, p99 and a 95% bootstrap interval of the median for first-token time, per-user and total tokens/s, plus the server's own token counts and GPU samples (`nvidia-smi`). `--json` writes the numbers after every cell |
+| `overload.py` | More clients than the server can hold, back to back (T40): passes when every answer is a full 200 or a 503 with `Retry-After`, the 503s equal `ulie_request_rejected_total`, and the server still answers afterwards |
 
 ```bash
 python3 tools/serve-bench/compare_serving.py --url http://127.0.0.1:8100 --name ulie-fp32 \

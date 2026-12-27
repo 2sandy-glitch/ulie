@@ -124,7 +124,9 @@ EngineStats BatchEngine::stats() const {
                        .kv_blocks_total = s.kv_blocks_total,
                        .preemptions = s.preemptions,
                        .prefix_query_tokens = s.prefix_query_tokens,
-                       .prefix_hit_tokens = s.prefix_hit_tokens};
+                       .prefix_hit_tokens = s.prefix_hit_tokens,
+                       .rejected_queue = s.rejected_queue,
+                       .rejected_kv = s.rejected_kv};
 }
 
 engine::EngineStats BatchEngine::engine_stats() const {

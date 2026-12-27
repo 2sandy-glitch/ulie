@@ -307,6 +307,7 @@ ulie_add_gtest(ulie_server_tests
     unit/server/server_metrics_test.cpp
     unit/server/http_disconnect_test.cpp
     unit/server/cached_tokens_usage_test.cpp
+    unit/server/http_load_test.cpp
   LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
   LABELS unit)
 target_include_directories(ulie_server_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability"

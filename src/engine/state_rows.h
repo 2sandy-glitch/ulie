@@ -41,6 +41,7 @@ struct RowState {
     std::vector<int32_t> eos_ids;    // finish with "stop" on these; empty with ignore_eos
     RequestTimes times;
     int64_t cached_tokens = 0;  // prompt tokens served from the prefix cache
+    int64_t kv_charge = 0;  // given back when the row is released; 0 with n > 1 (Group holds it)
     bool in_use = false;
 };
 
