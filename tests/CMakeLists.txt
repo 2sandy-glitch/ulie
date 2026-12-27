@@ -192,6 +192,7 @@ ulie_add_gtest(ulie_backend_cpu_tests
     unit/backend_cpu/gemm_test.cpp
     unit/backend_cpu/attention_test.cpp
     unit/backend_cpu/paged_attention_test.cpp
+    unit/backend_cpu/paged_kv_int8_test.cpp
     unit/backend_cpu/dispatch_test.cpp
     unit/backend_cpu/cpu_device_test.cpp
   LINK ulie::backend_cpu nlohmann_json::nlohmann_json
@@ -238,6 +239,7 @@ if(TARGET ulie_engine_gpu)
   # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
   ulie_add_gtest(ulie_models_gpu_tests
     SOURCES unit/models_gpu/gpu_llama_model_test.cpp unit/models_gpu/gpu_windowed_engine_test.cpp
+            unit/models_gpu/gpu_engine_kv_test.cpp
     LINK ulie::engine_gpu ulie::models_gpu
     LABELS unit)
   target_include_directories(ulie_models_gpu_tests PRIVATE

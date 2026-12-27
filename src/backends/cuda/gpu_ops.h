@@ -104,6 +104,16 @@ struct PagedKvView {
     size_t block_size = 0;
     size_t kv_heads = 0;
     size_t head_dim = 0;
+    // int8 storage (ST2), the format of cpu::PagedKvInt8Layer: when v8 is set, the KV write
+    // converts into these and the attention kernels read them; k and v are not used.
+    uint16_t* k16 = nullptr;   // FP16 bits, [num_blocks][block_size][kv_heads][head_dim]
+    int8_t* v8 = nullptr;      // the same shape
+    float* v_scale = nullptr;  // [num_blocks][block_size][kv_heads]
+
+    // Every buffer of the storage in use is set.
+    [[nodiscard]] bool has_storage() const noexcept {
+        return v8 != nullptr ? k16 != nullptr && v_scale != nullptr : k != nullptr && v != nullptr;
+    }
 };
 
 // The largest head_dim paged_attention takes (every supported model family is at or under it).
