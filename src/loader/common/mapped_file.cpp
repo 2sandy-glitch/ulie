@@ -158,6 +158,23 @@ MappedFile::~MappedFile() {
     release();
 }
 
+void MappedFile::drop_pages(size_t offset, size_t n) const noexcept {
+    if (mapping_ == nullptr || n == 0 || offset >= size_ || n > size_ - offset) {
+        return;
+    }
+#ifndef _WIN32
+    const long page_size = ::sysconf(_SC_PAGESIZE);
+    if (page_size <= 0) {
+        return;
+    }
+    // From the start of the first page; pages shared with a neighbour are clean file pages too.
+    const auto page = static_cast<size_t>(page_size);
+    const size_t first = offset / page * page;
+    auto* base = static_cast<std::byte*>(mapping_);
+    static_cast<void>(::madvise(base + first, offset + n - first, MADV_DONTNEED));
+#endif
+}
+
 void MappedFile::release() noexcept {
     if (mapping_ != nullptr) {
         unmap(mapping_, size_);
