@@ -98,6 +98,7 @@ struct EngineOutput {
     FinishReason finish = FinishReason::kNone;
     Status error;                   // set when finish == kError
     int64_t completion_tokens = 0;  // ids this choice generated so far, these included
+    int64_t cached_tokens = 0;      // of the prompt, served from the prefix cache (whole blocks)
     uint64_t seed = 0;              // the seed this choice draws with
     RequestTimes times;             // the choice's times so far (T18 metrics)
 };

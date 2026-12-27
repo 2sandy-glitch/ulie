@@ -192,7 +192,7 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
 }
 
 Usage ApiServer::Generation::usage() const {
-    Usage u{.prompt_tokens = prompt_tokens, .completion_tokens = 0};
+    Usage u{.prompt_tokens = prompt_tokens, .completion_tokens = 0, .cached_tokens = cached_tokens};
     for (const Choice& c : choices) {
         u.completion_tokens += c.completion_tokens;
     }
@@ -363,6 +363,7 @@ std::optional<ApiServer::Outcome> ApiServer::handle_event(Generation& gen, const
     };
 
     choice.engine_times = event.times;
+    gen.cached_tokens = event.cached_tokens;  // the same for every choice
     if (!event.tokens.empty()) {
         const Clock::time_point now = Clock::now();
         if (choice.first_token_seen == Clock::time_point{}) {

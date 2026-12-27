@@ -1,5 +1,5 @@
 # Keep the Docker build context small. Dockerfile.build copies nothing from the repo;
-# the runtime images planned for v0.2 copy only sources.
+# the runtime images (ST5) copy only sources.
 .git/
 build/
 out/

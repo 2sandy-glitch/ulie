@@ -12,8 +12,9 @@
 #include "ulie/status.h"
 
 // Logical block i of a sequence holds token positions [i * block_size, (i + 1) * block_size). The
-// table holds a ref on each of its blocks. num_tokens counts reserved slots: append_slots(k) grows
-// it by k before the forward writes those k tokens' KV.
+// table holds a ref on each of its blocks, except kNullBlock slots: blocks a sliding window no
+// longer sees (release_before), always a prefix of the table. num_tokens counts reserved slots:
+// append_slots(k) grows it by k before the forward writes those k tokens' KV.
 //
 // Copy-on-write (FR-K19, ADR-0016 amendment): fork() shares every block (ref + 1). Only a holder
 // of a ref-1 block may write into it. A write lands in the last block when it is partly filled; if
@@ -51,6 +52,12 @@ public:
     // A new table holding `blocks`, all full, each taking one more ref (an evictable block is
     // revived). Prefix caching (T31) attaches cached blocks this way. All or nothing.
     static Result<BlockTable> adopt(BlockPool& pool, std::span<const BlockId> blocks);
+
+    // Sliding window (T37): gives back blocks 0 .. n_blocks - 1 (each loses this table's ref)
+    // and puts kNullBlock in their slots, so later positions keep their blocks. Already-null slots
+    // are skipped. Returns the table indices freed, in order. kInvalidArgument when n_blocks is
+    // negative, past the table, or takes a partly filled last block (the next write lands there).
+    Result<std::vector<int32_t>> release_before(BlockPool& pool, int64_t n_blocks);
 
     // Drops every ref, last block first (FR-K08: a prefix's tail is evicted before its head), and
     // empties the table.

@@ -24,6 +24,8 @@ struct BenchOptions {
     std::string simd_request{};       // cpu-simd setting
     std::span<const ops::ForcedImpl> forced_impls{};  // force-impl setting
     std::string gpu_weight_dtype = "f32";             // gpu-weight-dtype setting (#59)
+    std::string decode_graphs = "auto";               // decode-graphs setting (ST1)
+    std::string gpu_kv_dtype = "f32";                 // gpu-kv-dtype setting (ST2)
     Logger* logger = nullptr;
 };
 

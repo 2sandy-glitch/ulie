@@ -192,6 +192,7 @@ ulie_add_gtest(ulie_backend_cpu_tests
     unit/backend_cpu/gemm_test.cpp
     unit/backend_cpu/attention_test.cpp
     unit/backend_cpu/paged_attention_test.cpp
+    unit/backend_cpu/paged_kv_int8_test.cpp
     unit/backend_cpu/dispatch_test.cpp
     unit/backend_cpu/cpu_device_test.cpp
   LINK ulie::backend_cpu nlohmann_json::nlohmann_json
@@ -208,7 +209,7 @@ if(ULIE_BACKEND_CUDA)
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
             unit/backend_gpu/gpu_gemm_w16_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
-            unit/backend_gpu/gpu_sampler_test.cpp
+            unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
             unit/backend_gpu/gpu_compat_test.cu
     LINK ulie::backend_cuda ulie::backend_cpu ulie::sampler nlohmann_json::nlohmann_json
@@ -221,7 +222,7 @@ elseif(ULIE_BACKEND_HIP)
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
             unit/backend_gpu/gpu_gemm_w16_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
-            unit/backend_gpu/gpu_sampler_test.cpp
+            unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
             unit/backend_gpu/gpu_compat_test.cu
     LINK ulie::backend_hip ulie::backend_cpu ulie::sampler nlohmann_json::nlohmann_json
@@ -237,8 +238,9 @@ endif()
 if(TARGET ulie_engine_gpu)
   # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
   ulie_add_gtest(ulie_models_gpu_tests
-    SOURCES unit/models_gpu/gpu_llama_model_test.cpp
-    LINK ulie::models_gpu
+    SOURCES unit/models_gpu/gpu_llama_model_test.cpp unit/models_gpu/gpu_windowed_engine_test.cpp
+            unit/models_gpu/gpu_engine_kv_test.cpp
+    LINK ulie::engine_gpu ulie::models_gpu
     LABELS unit)
   target_include_directories(ulie_models_gpu_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
@@ -295,7 +297,7 @@ ulie_add_gtest(ulie_sampler_tests
 
 # Server and API (T17): request parsing and limits, JSON and SSE shapes, auth, the serial engine,
 # the whole API through real HTTP on an ephemeral 127.0.0.1 port with the fake engine, and
-# disconnect cancels with the real engine loop (T33).
+# disconnect cancels with the real engine loop (T33); cached_tokens in the usage object (#157).
 ulie_add_gtest(ulie_server_tests
   SOURCES
     unit/server/request_parser_test.cpp
@@ -304,6 +306,7 @@ ulie_add_gtest(ulie_server_tests
     unit/server/http_api_test.cpp
     unit/server/server_metrics_test.cpp
     unit/server/http_disconnect_test.cpp
+    unit/server/cached_tokens_usage_test.cpp
     unit/server/http_load_test.cpp
   LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
   LABELS unit)

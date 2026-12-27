@@ -320,6 +320,76 @@ TEST_F(TinyEngine, PrefixCacheOnEqualsOffBitwise) {
     EXPECT_EQ(stats[1].kv_blocks_used, 0);  // cached blocks are evictable, not used
 }
 
+// Sliding window (T37): the same tiny model with a window of 4 on both layers. Running requests
+// give back the blocks their next token cannot see, so they hold at most 3 blocks of 4 (keys
+// p-3..p span two blocks, plus the block being filled), yet every request still gets exactly the
+// tokens it gets alone, with chunked prefill, prefix caching and preemption.
+class TinyWindowedEngine : public TinyEngine {
+protected:
+    void SetUp() override {
+        std::string config(kConfig);
+        config.insert(
+            config.rfind('}'),
+            R"(, "use_sliding_window": true, "sliding_window": 4, "max_window_layers": 0)");
+        write_text(dir_ / "config.json", config);
+        auto parsed = ulie::models::parse_model_config(config);
+        ASSERT_TRUE(parsed.ok()) << parsed.status().to_string();
+        ulie::models::cpu::testing::write_model(*parsed, dir_ / "model.safetensors", true);
+        kernels_ = ulie::cpu::cpu_kernels();
+        kernels_.gemm = ulie::cpu::gemm_blocked;
+        auto model = LlamaCpuModel::load(dir_.path(), nullptr, kernels_);
+        ASSERT_TRUE(model.ok()) << model.status().to_string();
+        model_ = std::make_unique<LlamaCpuModel>(std::move(model).value());
+        ASSERT_EQ(model_->kv_free_window(), 4U);
+    }
+
+    // Steps until idle like run_to_idle, returning the most KV blocks in use after a step.
+    static int64_t run_tracking_blocks(Engine& e) {
+        int64_t peak = 0;
+        for (int i = 0; i < 10000; ++i) {
+            auto ran = e.step();
+            EXPECT_TRUE(ran.ok()) << ran.status().to_string();
+            const ulie::Status inv = e.check_invariants();
+            EXPECT_TRUE(inv.ok()) << inv.to_string();
+            peak = std::max(peak, static_cast<int64_t>(e.stats().kv_blocks_used));
+            if (!ran.ok() || !*ran) {
+                break;
+            }
+        }
+        return peak;
+    }
+};
+
+TEST_F(TinyWindowedEngine, FreesOldBlocksAndStillEqualsAlone) {
+    EngineConfig roomy = small_config();
+    EngineConfig cached = roomy;
+    cached.scheduler.enable_prefix_caching = true;
+    EngineConfig tight = roomy;
+    tight.scheduler.admission = AdmissionMode::kRecompute;
+    tight.num_blocks = 10;
+    const auto reqs = requests(8, 5);
+    const std::vector<EngineConfig> configs = {roomy, cached, tight};
+    for (std::size_t c = 0; c < configs.size(); ++c) {
+        auto e = make(configs[c]);
+        ASSERT_NE(e, nullptr);
+        for (EngineRequest r : reqs) {
+            r.id += 1000 * c;
+            ASSERT_TRUE(e->submit(r).ok());
+        }
+        const int64_t peak = run_tracking_blocks(*e);
+        // After a step, each of at most 4 running requests holds at most 3 blocks; a prefill
+        // chunk of up to 8 tokens may hold 2 more before its step ends.
+        EXPECT_LE(peak, 4 * 3 + 2) << "config " << c;
+        EXPECT_EQ(e->stats().kv_blocks_used, 0);
+    }
+    const auto got = out_.snapshot();
+    expect_equal_alone(reqs);
+    for (const EngineRequest& r : reqs) {
+        EXPECT_EQ(got.at(r.id + 1000).tokens, got.at(r.id).tokens) << "prefix cache, " << r.id;
+        EXPECT_EQ(got.at(r.id + 2000).tokens, got.at(r.id).tokens) << "tight pool, " << r.id;
+    }
+}
+
 TEST_F(TinyEngine, LogprobsComeFromTheRawLogitsAndChangeNoToken) {
     // ST4: half the requests ask for log-probabilities. Every request keeps the tokens it gets
     // alone, and each value equals the log-softmax of the raw logits of the sequence run alone:
@@ -358,6 +428,54 @@ TEST_F(TinyEngine, LogprobsComeFromTheRawLogitsAndChangeNoToken) {
                 return ulie::Status{};
             });
         ASSERT_TRUE(alone.ok());
+    }
+}
+
+TEST_F(TinyEngine, ReportsThePromptTokensServedFromThePrefixCache) {
+    // #157: the same 14-token prompt twice. The second time its three full blocks of 4 come from
+    // the cache, and every output says so; with the cache off nothing does.
+    for (const bool cache : {true, false}) {
+        EngineConfig c = small_config();
+        c.scheduler.enable_prefix_caching = cache;
+        std::map<uint64_t, std::vector<int64_t>> cached;  // by request, every output's value
+        auto e = Engine::create(
+            c, *model_,
+            [&cached](const EngineOutput& o) { cached[o.id].push_back(o.cached_tokens); }, nullptr);
+        ASSERT_TRUE(e.ok());
+        EngineRequest r = requests(1, 3)[0];
+        r.prompt = {9, 8, 7, 6, 5, 4, 3, 9, 8, 7, 6, 5, 4, 3};
+        r.params.max_tokens = 3;
+        for (const uint64_t id : {1U, 2U}) {
+            r.id = id;
+            ASSERT_TRUE((*e)->submit(r).ok());
+            run_to_idle(**e);
+        }
+        EXPECT_EQ(cached[1], std::vector<int64_t>(3, 0));
+        EXPECT_EQ(cached[2], std::vector<int64_t>(3, cache ? 12 : 0));
+    }
+}
+
+TEST_F(TinyEngine, BlocksFoundAgainAfterAPreemptionAreNotCachedPromptTokens) {
+    EngineConfig c = small_config();
+    c.scheduler.enable_prefix_caching = true;
+    c.scheduler.admission = AdmissionMode::kRecompute;
+    c.scheduler.max_num_batched_tokens = 16;
+    c.num_blocks = 12;  // too few for 4 running requests: some are preempted and come back
+    auto reqs = requests(6, 2);
+    std::map<uint64_t, int64_t> cached;
+    auto e = Engine::create(
+        c, *model_, [&cached](const EngineOutput& o) { cached[o.id] += o.cached_tokens; }, nullptr);
+    ASSERT_TRUE(e.ok());
+    for (EngineRequest& r : reqs) {
+        r.params.max_tokens = 12;
+        ASSERT_TRUE((*e)->submit(r).ok());
+    }
+    run_to_idle(**e);
+    const auto stats = (*e)->stats();
+    ASSERT_GT(stats.preemptions, 0U);
+    ASSERT_GT(stats.prefix_hit_tokens, 0U);  // the preempted requests did find their blocks
+    for (const auto& [id, tokens] : cached) {
+        EXPECT_EQ(tokens, 0) << "request " << id;  // all prompts differ
     }
 }
 

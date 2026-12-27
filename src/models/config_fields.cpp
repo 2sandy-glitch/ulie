@@ -63,6 +63,10 @@ Status ConfigFields::type_error(std::string_view key, std::string_view what) con
     return Status::parse_error(std::move(msg));
 }
 
+bool ConfigFields::present(std::string_view key) const {
+    return object_->contains(std::string(key));
+}
+
 const json* ConfigFields::raw(std::string_view key) {
     used_.emplace(key);
     const auto it = object_->find(std::string(key));
