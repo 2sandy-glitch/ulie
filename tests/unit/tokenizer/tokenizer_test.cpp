@@ -224,11 +224,24 @@ TEST(StreamingDecoder, ReleasesAfterTooManyHeldIds) {
     EXPECT_EQ(joined, tok.decode(ids, false).value());
 }
 
-TEST(StreamingDecoder, RejectsOutOfRangeIdAndStaysUsable) {
+TEST(StreamingDecoder, AnIdTheTokenizerLacksAddsNoText) {
+    // #178: a padded output layer has rows past the tokenizer's ids, and the sampler may pick one.
+    const Tokenizer tok = make_tokenizer();
+    const TokenId first = tok.vocab_size();
+    for (const TokenId unknown : {first, first + 1, TokenId{9999}}) {
+        // Alone, between tokens, and between the bytes of one character (U+0BA4: E0 AE A4).
+        EXPECT_EQ(stream_all(tok, {unknown}, true), "");
+        EXPECT_EQ(stream_all(tok, {unknown, 'a', unknown, 'b', unknown}, true), "ab");
+        EXPECT_EQ(stream_all(tok, {0xE0, unknown, 0xAE, 0xA4}, true), "த");
+        EXPECT_EQ(stream_all(tok, {'a', 0xE0, unknown}, true), "a\xEF\xBF\xBD");
+    }
+}
+
+TEST(StreamingDecoder, RejectsANegativeIdAndStaysUsable) {
     const Tokenizer tok = make_tokenizer();
     StreamingDecoder dec(tok, false);
     EXPECT_EQ(dec.push('a').value(), "a");
-    auto bad = dec.push(9999);
+    auto bad = dec.push(-1);
     ASSERT_FALSE(bad.ok());
     EXPECT_EQ(bad.status().code(), ErrorCode::kInvalidArgument);
     EXPECT_EQ(dec.push('b').value(), "b");
