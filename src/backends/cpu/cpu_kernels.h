@@ -201,7 +201,15 @@ struct AttentionShape {
     size_t n_kv_heads = 0;
     size_t head_dim = 0;
     float scale = 0.0F;  // usually 1 / sqrt(head_dim)
+    // Sliding window (T37): query i at position p = n_kv - n_q + i sees keys max(0, p - window
+    // + 1) .. p, the Hugging Face / Mistral rule. 0: full causal attention.
+    size_t window = 0;
 };
+
+// First key position a query at `pos` sees under a sliding window (0: no window).
+[[nodiscard]] constexpr size_t first_visible_key(size_t pos, size_t window) noexcept {
+    return window == 0 || pos + 1 <= window ? 0 : pos + 1 - window;
+}
 
 // Uses kernels.dot, kernels.softmax and kernels.axpy, one query token at a time (T14: the routine
 // the paged attention in paged_kv.h shares, so both give bit-identical output; a row does not

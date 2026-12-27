@@ -42,6 +42,22 @@
       "full_logits_prompts": ["ascii", "chat"]
     },
     {
+      "slug": "tiny-qwen2.5-swa",
+      "repo": "trl-internal-testing/tiny-Qwen2ForCausalLM-2.5",
+      "revision": "edca82771e1fad8f0b7ce110ffe770c682043fec",
+      "family": "qwen2.5",
+      "kind": "tiny-random",
+      "new_tokens": 8,
+      "activation_positions": "all",
+      "full_logits_prompts": ["ascii", "chat"],
+      "config_overrides": {
+        "use_sliding_window": true,
+        "sliding_window": 3,
+        "max_window_layers": 1,
+        "layer_types": ["full_attention", "sliding_attention"]
+      }
+    },
+    {
       "slug": "tiny-llama3.2",
       "repo": "trl-internal-testing/tiny-LlamaForCausalLM-3.2",
       "revision": "ca56c655e3da5ec96243a4b470faf767a3085783",

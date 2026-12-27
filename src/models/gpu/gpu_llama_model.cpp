@@ -18,6 +18,7 @@
 
 #include "backends/cpu/attention/paged_kv.h"
 #include "gpu_ops.h"
+#include "models/attention_window.h"
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/weight_dtype.h"
@@ -80,6 +81,16 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
         return Status::invalid_argument(
             "gpu model: head_dim " + std::to_string(host.layer_shape().head_dim) +
             " is over the paged attention limit of " + std::to_string(ulie::gpu::kMaxPagedHeadDim));
+    }
+    // The GPU attention kernels have no window mask before T38; running full attention instead
+    // would give wrong tokens without an error.
+    for (int64_t layer = 0; layer < host.config().num_hidden_layers; ++layer) {
+        if (const int64_t window = attention_window(host.config(), layer); window > 0) {
+            return Status::unsupported("gpu model: layer " + std::to_string(layer) +
+                                       " uses sliding-window attention (window " +
+                                       std::to_string(window) +
+                                       "), which runs on the CPU only for now; use --device cpu");
+        }
     }
     if (kernels.weight_dtype != DType::kF32 && kernels.weight_dtype != DType::kBF16 &&
         kernels.weight_dtype != DType::kF16) {

@@ -76,9 +76,14 @@ Result<BlockTable> BlockTable::adopt(BlockPool& pool, std::span<const BlockId> b
 
 Result<BlockTable> BlockTable::fork(BlockPool& pool) const {
     for (size_t i = 0; i < blocks_.size(); ++i) {
+        if (blocks_[i] == kNullBlock) {
+            continue;  // freed by a sliding window: nothing to share
+        }
         if (Status s = pool.inc_ref(blocks_[i]); !s.ok()) {
             for (size_t j = 0; j < i; ++j) {
-                (void)pool.dec_ref(blocks_[j]);  // undo; these refs were just taken
+                if (blocks_[j] != kNullBlock) {
+                    (void)pool.dec_ref(blocks_[j]);  // undo; these refs were just taken
+                }
             }
             return s;
         }
@@ -89,9 +94,35 @@ Result<BlockTable> BlockTable::fork(BlockPool& pool) const {
     return child;
 }
 
+Result<std::vector<int32_t>> BlockTable::release_before(BlockPool& pool, int64_t n_blocks) {
+    // A partly filled last block takes the next write, so it must stay.
+    const bool last_partial = num_tokens_ % pool.block_size() != 0;
+    const auto limit = static_cast<int64_t>(blocks_.size()) - (last_partial ? 1 : 0);
+    if (n_blocks < 0 || n_blocks > limit) {
+        return Status::invalid_argument(
+            "release_before: " + std::to_string(n_blocks) + " blocks of a table of " +
+            std::to_string(blocks_.size()) +
+            (last_partial ? " (its partly filled last block stays)" : ""));
+    }
+    std::vector<int32_t> freed;
+    for (int64_t i = 0; i < n_blocks; ++i) {
+        BlockId& b = blocks_[static_cast<size_t>(i)];
+        if (b == kNullBlock) {
+            continue;
+        }
+        ULIE_RETURN_IF_ERROR(pool.dec_ref(b));
+        b = kNullBlock;
+        freed.push_back(static_cast<int32_t>(i));
+    }
+    return freed;
+}
+
 Status BlockTable::release(BlockPool& pool) {
     Status first;
     for (const BlockId b : std::views::reverse(blocks_)) {
+        if (b == kNullBlock) {
+            continue;  // already given back by release_before
+        }
         if (Status s = pool.dec_ref(b); !s.ok() && first.ok()) {
             first = std::move(s);
         }

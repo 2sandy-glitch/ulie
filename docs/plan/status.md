@@ -64,7 +64,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 |---|---|---|---|---|---|---|
 | ST8 | 16-bit weights on the GPU | v0.2 | A | - | merged, CI not yet run | #59; merged into dev/dec-2026 on 2026-12-22 (PR #167). Qwen2.5-3B on the A4000: decode 19.5 -> 28.7 tok/s, prefill 2.8x, weights 12.34 -> 6.17 GB; Qwen3-0.6B BF16/FP16 ids equal HF on 8/8 prompts ([results](../../results/models/2026-12-22-pc-1-bf16-weights/README.md)). The 16-bit tolerance rule is still Santhosh's to set (D27); the FP32 host copy is ST9 |
 | ST7 | Split-KV decode attention | v0.2 | A | - | merged, CI not yet run | #65, D48; merged into dev/dec-2026 on 2026-12-22 (PR #168). Qwen3-0.6B one-user decode at ~3,410 tokens 14.6-16.5 -> 33.0-34.5 tok/s (2.2x); goldens equal HF with split forced on and off ([results](../../results/models/2026-12-22-pc-1-split-kv/README.md)). Qwen2.5-3B and 8-user runs wait for a free GPU |
-| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | in progress | Built on `feat/T37-sliding-window` (9 commits ahead of dev), not merged; merge is the first Mistral step |
+| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | built, PR open | `feat/T37-sliding-window`: window mask in dense and paged CPU attention, blocks outside the window freed, Qwen2/Qwen3 window config; tiny-qwen2.5-swa golden (window 3 on layer 1) equals HF, ids exact on 8 prompts; golden files locked 2026-12-24. The GPU model refuses windowed models until T38 |
 | ST6 | Mistral through the Llama-layout builder | v0.2 | B | 9 | not started | Was stretch |
 | T38 | Sliding window in GPU kernels | v0.2 | B | 12 | not started | |
 | ST9 | Load 16-bit GPU weights without an FP32 host copy | v0.2 | B | - | not started | #169; added by D49; needed by T39 |

@@ -311,4 +311,39 @@ TEST(GpuLlamaModel, ZeroLimitIsRefused) {
               ulie::ErrorCode::kInvalidArgument);
 }
 
+// The GPU attention kernels have no window mask before T38: a windowed layer would silently attend
+// to every key. Only an active window is refused; the same config with the window off loads.
+TEST(GpuLlamaModel, SlidingWindowIsRefusedUntilT38) {
+    auto probe = ulie::gpu::device_probe().probe();
+    if (!probe.ok() || probe->devices.empty()) {
+        GTEST_SKIP() << "no GPU";
+    }
+    const auto create_with = [&](const std::string& window_keys) {
+        std::string json = kQwen2;
+        json.insert(json.find('{') + 1, window_keys);
+        const TempDir dir;
+        write_text(dir / "config.json", json);
+        auto config = ulie::models::parse_model_config(json);
+        EXPECT_TRUE(config.ok()) << config.status().to_string();
+        ulie::models::cpu::testing::write_model(*config, dir / "model.safetensors", true);
+        auto cpu = LlamaCpuModel::load(dir.path(), nullptr);
+        EXPECT_TRUE(cpu.ok()) << cpu.status().to_string();
+        auto gpu = GpuLlamaModel::create(*cpu, *probe->devices.front(), kLimits, nullptr);
+        return gpu.ok() ? ulie::Status() : gpu.status();
+    };
+    // Layer 1 of 2 has the window: one windowed layer is enough to refuse.
+    const ulie::Status windowed =
+        create_with(R"("use_sliding_window": true, "sliding_window": 3, "max_window_layers": 1,)");
+    EXPECT_EQ(windowed.code(), ulie::ErrorCode::kUnsupported) << windowed.to_string();
+    EXPECT_NE(windowed.to_string().find("sliding"), std::string::npos) << windowed.to_string();
+
+    // Switched off, or on with no layer inside it (max_window_layers = the layer count).
+    const ulie::Status off =
+        create_with(R"("use_sliding_window": false, "sliding_window": 3, "max_window_layers": 1,)");
+    EXPECT_TRUE(off.ok()) << off.to_string();
+    const ulie::Status no_layer =
+        create_with(R"("use_sliding_window": true, "sliding_window": 3, "max_window_layers": 2,)");
+    EXPECT_TRUE(no_layer.ok()) << no_layer.to_string();
+}
+
 }  // namespace

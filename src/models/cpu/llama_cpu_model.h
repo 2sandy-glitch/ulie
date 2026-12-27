@@ -76,6 +76,13 @@ public:
 
     [[nodiscard]] const LayerShape& layer_shape() const noexcept { return shape_; }
 
+    // Sliding window of each decoder layer (T37, attention_window; 0: full attention).
+    [[nodiscard]] std::span<const std::size_t> layer_windows() const noexcept { return windows_; }
+
+    // The window after which KV blocks may be freed (KvManager::free_outside_window): the shared
+    // window when every layer uses the same one, else 0 (a full layer still reads old blocks).
+    [[nodiscard]] std::size_t kv_free_window() const noexcept;
+
     // A KV cache for one sequence of up to `capacity` tokens.
     [[nodiscard]] ContiguousKvCache new_cache(std::size_t capacity) const;
 
@@ -114,6 +121,7 @@ private:
     const ulie::cpu::CpuKernels* kernels_;
     LayerShape shape_;
     std::vector<float> inv_freq_;
+    std::vector<std::size_t> windows_;  // per layer
 };
 
 }  // namespace ulie::models::cpu
