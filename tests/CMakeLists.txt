@@ -199,7 +199,7 @@ if(ULIE_BACKEND_CUDA)
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
             unit/backend_gpu/gpu_gemm_w16_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
-            unit/backend_gpu/gpu_sampler_test.cpp
+            unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
             unit/backend_gpu/gpu_compat_test.cu
     LINK ulie::backend_cuda ulie::backend_cpu ulie::sampler nlohmann_json::nlohmann_json
@@ -212,7 +212,7 @@ elseif(ULIE_BACKEND_HIP)
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
             unit/backend_gpu/gpu_gemm_w16_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
-            unit/backend_gpu/gpu_sampler_test.cpp
+            unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
             unit/backend_gpu/gpu_compat_test.cu
     LINK ulie::backend_hip ulie::backend_cpu ulie::sampler nlohmann_json::nlohmann_json

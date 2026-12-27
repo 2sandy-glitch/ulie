@@ -33,6 +33,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - Docker images, task ST5 (#9): `docker/Dockerfile.cpu`, `.cuda` and `.rocm` (multi-stage, non-root,
   no model weights, health check on `/ready`), a compose file, `make images` and `make image-test`,
   `scripts/smoke_test.sh`, and a CI job that builds them. The ROCm image is build only.
+- Decode graphs, task ST1 (#60): new setting `decode-graphs` (`auto`, `on`, `off`; default `auto`:
+  on with CUDA, off with HIP; `ULIE_DECODE_GRAPHS`, `--decode-graphs`) for `ulie serve` and
+  `ulie bench`. Decode steps are replayed from a CUDA/HIP graph with one launch call; the output
+  is the same bits. GPU ops also select the device only when it changes. Qwen3-0.6B BF16 on the
+  RTX A4000: 88 -> 103 tok/s for one user, 468 -> 564 tok/s for eight.
 
 ### Changed
 
