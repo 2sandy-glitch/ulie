@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "sampler/token_logprobs.h"
 #include "ulie/status.h"
 
 namespace ulie::server {
@@ -32,6 +33,8 @@ struct SamplingParams {
     double top_p = 1.0;        // (0, 1]
     std::int64_t top_k = 0;    // 0: off
     std::optional<std::uint64_t> seed;
+    // Empty: no log-probabilities; N: the sampled token's and the N best tokens' (0 to 20).
+    std::optional<std::int32_t> logprobs;
 };
 
 struct EngineRequest {
@@ -66,6 +69,7 @@ struct EngineTimes {
 // One step of a request's output. The last event of a request has finish != kNone.
 struct EngineEvent {
     std::vector<TokenId> tokens;  // new ids, in order (may be empty on the last event)
+    std::vector<sampler::TokenLogprobs> logprobs;  // one per token when asked for, else empty
     FinishReason finish = FinishReason::kNone;
     Status error;                        // set when finish == kError
     std::int64_t completion_tokens = 0;  // ids generated so far, these included

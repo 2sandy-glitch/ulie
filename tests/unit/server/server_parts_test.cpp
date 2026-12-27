@@ -2,6 +2,7 @@
 // server_parts_test.cpp: the pieces under the HTTP layer: error envelope, response objects and
 // SSE framing, stop strings, UTF-8 hold-back, constant-time compare and API key loading.
 
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -16,6 +17,7 @@
 #include "server/http/auth.h"
 #include "server/openai/openai_json.h"
 #include "server/text/byte_codec.h"
+#include "server/text/logprob_track.h"
 #include "server/text/stop_matcher.h"
 
 namespace {
@@ -255,6 +257,49 @@ TEST(ApiKeys, FileErrorsNameTheFileNotTheKey) {
     const auto env_only = ApiKeys::load("  ", "");
     ASSERT_TRUE(env_only.ok());
     EXPECT_FALSE(env_only->enabled());
+}
+
+// ---- Log-probability entries in step with the text (ST4) ---------------------------------------
+
+std::vector<std::int32_t> ids_of(const std::vector<LogprobEntry>& entries) {
+    std::vector<std::int32_t> ids;
+    for (const LogprobEntry& e : entries) {
+        ids.push_back(e.token.id);
+    }
+    return ids;
+}
+
+LogprobEntry entry_of(std::int32_t id) {
+    LogprobEntry e;
+    e.token.id = id;
+    return e;
+}
+
+TEST(LogprobTrack, EntriesWaitForTheirTextAndTheEndTokenIsNeverReleased) {
+    LogprobTrack track;
+    track.add(entry_of(1), "one");
+    track.add(entry_of(2), "");  // the first bytes of a character
+    track.add(entry_of(3), "\xE0\xAE\xA4");
+    EXPECT_TRUE(track.release("").empty());
+    EXPECT_EQ(ids_of(track.release("on")), (std::vector<std::int32_t>{1}));  // "e" is held back
+    EXPECT_TRUE(track.release("e").empty());
+    const auto rest = track.release("\xE0\xAE\xA4");
+    EXPECT_EQ(ids_of(rest), (std::vector<std::int32_t>{2, 3}));
+    EXPECT_EQ(rest[1].text_offset, 3);
+    track.add(entry_of(4), "");  // an end-of-sequence id: no text, so no text releases it
+    EXPECT_TRUE(track.release("").empty());
+    EXPECT_EQ(ids_of(track.release_all()), (std::vector<std::int32_t>{4}));  // max_tokens keeps it
+}
+
+TEST(LogprobsJson, IdsUnknownToTheTokenizerAreNamed) {
+    LogprobEntry e = entry_of(7);
+    e.token.bytes = "a";
+    e.top = {{.id = 900, .bytes = std::nullopt, .logprob = -1.0}};
+    const json chat = logprobs_json(Endpoint::kChat, {e});
+    EXPECT_EQ(chat["content"][0]["top_logprobs"][0]["token"], "token_id:900");
+    EXPECT_TRUE(chat["content"][0]["top_logprobs"][0]["bytes"].is_null());
+    const json text = logprobs_json(Endpoint::kCompletion, {e});
+    EXPECT_EQ(text["top_logprobs"][0], json::parse(R"({"token_id:900": -1.0, "a": 0.0})"));
 }
 
 }  // namespace

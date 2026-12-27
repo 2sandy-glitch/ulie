@@ -5,6 +5,8 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -26,7 +28,75 @@ json base(const ResponseMeta& meta, std::string_view object) {
             {"system_fingerprint", meta.system_fingerprint}};
 }
 
+// The token text of a completions object: its bytes, spelled out when they are not whole UTF-8.
+std::string completion_token(const LogprobToken& t) {
+    if (!t.bytes.has_value()) {
+        return "token_id:" + std::to_string(t.id);
+    }
+    // dump() with the strict handler is the JSON library's own UTF-8 check.
+    try {
+        static_cast<void>(json(*t.bytes).dump());
+        return *t.bytes;
+    } catch (const json::type_error&) {
+        constexpr std::string_view kHex = "0123456789abcdef";
+        std::string out = "bytes:";
+        for (const char c : *t.bytes) {
+            const auto b = static_cast<unsigned char>(c);
+            out += "\\x";
+            out += kHex[b >> 4U];
+            out += kHex[b & 0xFU];
+        }
+        return out;
+    }
+}
+
+json chat_token(const LogprobToken& t) {
+    json out = {{"token", t.bytes.value_or("token_id:" + std::to_string(t.id))},
+                {"logprob", t.logprob},
+                {"bytes", nullptr}};
+    if (t.bytes.has_value()) {
+        json bytes = json::array();
+        for (const char c : *t.bytes) {
+            bytes.push_back(static_cast<unsigned>(static_cast<unsigned char>(c)));
+        }
+        out["bytes"] = std::move(bytes);
+    }
+    return out;
+}
+
 }  // namespace
+
+json logprobs_json(Endpoint endpoint, const std::vector<LogprobEntry>& entries) {
+    if (endpoint == Endpoint::kChat) {
+        json content = json::array();
+        for (const LogprobEntry& e : entries) {
+            json item = chat_token(e.token);
+            item["top_logprobs"] = json::array();
+            for (const LogprobToken& t : e.top) {
+                item["top_logprobs"].push_back(chat_token(t));
+            }
+            content.push_back(std::move(item));
+        }
+        return {{"content", std::move(content)}, {"refusal", nullptr}};
+    }
+    json out = {{"tokens", json::array()},
+                {"token_logprobs", json::array()},
+                {"top_logprobs", json::array()},
+                {"text_offset", json::array()}};
+    for (const LogprobEntry& e : entries) {
+        const std::string token = completion_token(e.token);
+        json top = json::object();
+        for (const LogprobToken& t : e.top) {
+            top.emplace(completion_token(t), t.logprob);  // the best one keeps a shared text
+        }
+        top.emplace(token, e.token.logprob);
+        out["tokens"].push_back(token);
+        out["token_logprobs"].push_back(e.token.logprob);
+        out["top_logprobs"].push_back(std::move(top));
+        out["text_offset"].push_back(e.text_offset);
+    }
+    return out;
+}
 
 json usage_json(const Usage& usage) {
     return {{"prompt_tokens", usage.prompt_tokens},
@@ -36,10 +106,10 @@ json usage_json(const Usage& usage) {
 }
 
 json completion_response(const ResponseMeta& meta, std::string_view text,
-                         std::string_view finish_reason, const Usage& usage) {
+                         std::string_view finish_reason, const Usage& usage, const json& logprobs) {
     const bool chat = meta.endpoint == Endpoint::kChat;
     json choice = {
-        {"index", 0}, {"logprobs", nullptr}, {"finish_reason", finish_json(finish_reason)}};
+        {"index", 0}, {"logprobs", logprobs}, {"finish_reason", finish_json(finish_reason)}};
     if (chat) {
         choice["message"] = {{"role", "assistant"}, {"content", text}};
     } else {
@@ -52,10 +122,10 @@ json completion_response(const ResponseMeta& meta, std::string_view text,
 }
 
 json stream_chunk(const ResponseMeta& meta, std::string_view text, std::string_view finish_reason,
-                  bool role_chunk, bool with_usage_null) {
+                  bool role_chunk, bool with_usage_null, const json& logprobs) {
     const bool chat = meta.endpoint == Endpoint::kChat;
     json choice = {
-        {"index", 0}, {"logprobs", nullptr}, {"finish_reason", finish_json(finish_reason)}};
+        {"index", 0}, {"logprobs", logprobs}, {"finish_reason", finish_json(finish_reason)}};
     if (chat) {
         json delta = json::object();
         if (role_chunk) {

@@ -72,7 +72,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | built, PR open | #60, part of #130; Qwen3-0.6B BF16 decode 88 -> 103 tok/s, eight users 468 -> 564; no clear gain with FP32 ([results](../../results/models/2026-12-25-pc-1-decode-graphs/README.md)). HIP compiles, not run on a card |
 | ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | not started | Was stretch |
 | ST2 | int8 KV cache | v0.2 | A | 14 | not started | Was stretch |
-| ST4 | logprobs | v0.2 | A | 14 | not started | Was stretch |
+| ST4 | logprobs | v0.2 | A | 14 | built, PR open | `feat/ST4-logprobs`. Chat and completions, plain and SSE, CPU and GPU runner; the limit against HF is derived from the locked FP32 logit rule ([sampler](../design/modules/sampler.md)). `sampler.cu` gets it with #43 |
 | T40 | Admission control | v0.2 | A | 15 | not started | Design in #155; step-time model #156 |
 | ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | built, PR open | #9; `feat/ST5-docker-images`. CPU and CUDA images serve Qwen3-0.6B and pass the SDK test, the CUDA one on the A4000. The ROCm image builds and passes it with the fake engine on the CPU; no AMD card to run it. The CI job has not run yet |
 | T41 | GGUF reader | v0.3 | B | 4 | done | Merged 2026-12-15; safe-Rust parser behind `ULIE_GGUF_RUST` (D41, off by default; follow-ups #151) |
