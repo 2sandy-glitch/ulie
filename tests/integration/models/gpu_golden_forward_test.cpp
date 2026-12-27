@@ -17,6 +17,9 @@
 // T27 (GpuFallbackGolden): the same two checks with each fast kernel switched off in turn (the
 // vendor GEMM by force-impl, the decode attention kernel by GpuKernelOptions), and the choice
 // must appear in the model's log lines.
+//
+// ST4: the engine run again with 20 log-probabilities per token, against Hugging Face within the
+// limit derived from the same FP32 logit rule (logprob_golden.h).
 
 #include <algorithm>
 #include <cmath>
@@ -42,8 +45,10 @@
 
 #include "engine/engine.h"
 #include "engine/gpu/gpu_model_runner.h"
+#include "golden_files.h"
 #include "gpu_device.h"
-#include "models/cpu/llama_cpu_model.h"
+#include "logprob_golden.h"
+#include "models/cpu/llama_cpu_model.h"  // PagedBatch
 #include "models/gpu/gpu_llama_model.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
@@ -56,7 +61,6 @@ namespace {
 
 namespace fs = std::filesystem;
 using nlohmann::json;
-using ulie::models::cpu::LlamaCpuModel;
 using ulie::models::gpu::DecodeGraphs;
 using ulie::models::gpu::GpuKernelOptions;
 using ulie::models::gpu::GpuLlamaModel;
@@ -137,6 +141,7 @@ struct Prompt {
     std::vector<float> gap;          // per step: golden top-1 minus top-2 logit
     std::vector<int32_t> topk_ids;   // [steps, k]
     std::vector<float> topk_values;  // [steps, k]
+    std::vector<float> logits_full;  // [first steps, vocab], empty when not stored
     std::size_t k = 0;
 };
 
@@ -204,9 +209,17 @@ protected:
         if (!fs::exists(snapshot / "config.json") || !has_weights) {
             GTEST_SKIP() << "weights of " << repo << "@" << revision << " are not in " << snapshot;
         }
-        auto host = LlamaCpuModel::load(snapshot, nullptr);
-        ASSERT_TRUE(host.ok()) << host.status().to_string();
-        auto model = GpuLlamaModel::create(*host, *device_, kLimits, &log_, kernels);
+        // One folder per test: ctest may run several tests of one model at the same time.
+        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+        std::string test = std::string(info->test_suite_name()) + "_" + info->name();
+        std::replace(test.begin(), test.end(), '/', '_');
+        const fs::path scratch = fs::temp_directory_path() / ("ulie_golden_" + test);
+        const fs::path model_dir = ulie_golden::golden_model_dir(manifest, snapshot, scratch);
+        if (model_dir == scratch) {
+            overridden_ = scratch;
+        }
+        // 16-bit weights go from the file straight to the GPU (ST9), as `ulie serve` loads them.
+        auto model = GpuLlamaModel::load(model_dir, *device_, kLimits, &log_, kernels);
         ASSERT_TRUE(model.ok()) << model.status().to_string();
         model_ = std::move(model).value();
         std::cout << "[gpu golden] " << name_ << " on " << device_->id() << ", gemm "
@@ -221,6 +234,9 @@ protected:
             p.want = g.at("generated_ids").i32;
             p.topk_ids = g.at("topk_ids").i32;
             p.topk_values = g.at("topk_values").f32;
+            if (g.contains("logits_full")) {
+                p.logits_full = g.at("logits_full").f32;
+            }
             p.k = static_cast<std::size_t>(g.at("topk_ids").shape.at(1));
             ASSERT_GE(p.k, 2U);
             for (std::size_t s = 0; s < p.want.size(); ++s) {
@@ -229,6 +245,14 @@ protected:
             prompts_.push_back(std::move(p));
         }
     }
+
+    void TearDown() override {
+        if (!overridden_.empty()) {
+            fs::remove_all(overridden_);
+        }
+    }
+
+    fs::path overridden_;  // the scratch model folder of a golden with config_overrides
 
     // Room for every golden prompt plus its generation (the longest is under 300 tokens), one
     // sequence per prompt; small enough that a 3B FP32 model still fits a 16 GB card.
@@ -241,8 +265,9 @@ protected:
     // The model alone: each prompt in one prefill step, then one decode step per token, greedy.
     void check_alone();
     // The engine with the GPU runner: every prompt at once, chunked prefill (a token budget of
-    // 64), greedy, each request's ids judged like the model alone.
-    void check_engine();
+    // 64), greedy, each request's ids judged like the model alone. With `logprobs` every request
+    // also asks for 20 log-probabilities per token, judged by logprob_golden.h (ST4).
+    void check_engine(bool logprobs = false);
 
     // The JSON log lines with this msg (and this op, when not empty).
     std::vector<json> log_lines(std::string_view msg, std::string_view op = {}) const {
@@ -342,13 +367,14 @@ void GoldenRun::check_alone() {
               << ", worst prompt " << worst_ratio << " x the GPU FP32 limit\n";
 }
 
-void GoldenRun::check_engine() {
+void GoldenRun::check_engine(bool logprobs) {
     ulie::engine::EngineConfig config;
     config.scheduler.max_num_batched_tokens = 64;
     config.scheduler.max_num_seqs = static_cast<int32_t>(kLimits.max_seqs);
     config.num_blocks = static_cast<int32_t>(kLimits.num_blocks);
     config.block_size = static_cast<int32_t>(kLimits.block_size);
     std::map<ulie::engine::RequestId, std::vector<int32_t>> got;
+    std::map<ulie::engine::RequestId, std::vector<ulie::sampler::TokenLogprobs>> got_logprobs;
     std::map<ulie::engine::RequestId, bool> finished;
     GpuLlamaModel& model = *model_;
     const ulie::engine::Engine::RunnerFactory gpu = [&model,
@@ -365,6 +391,8 @@ void GoldenRun::check_engine() {
             EXPECT_TRUE(out.error.ok()) << out.error.to_string();
             auto& ids = got[out.id];
             ids.insert(ids.end(), out.tokens.begin(), out.tokens.end());
+            auto& lps = got_logprobs[out.id];
+            lps.insert(lps.end(), out.logprobs.begin(), out.logprobs.end());
             if (out.finish != ulie::engine::FinishReason::kNone) {
                 finished[out.id] = true;
             }
@@ -380,6 +408,9 @@ void GoldenRun::check_engine() {
         // samples <|endoftext|> at step 7), so the engine must not stop there either.
         r.params.ignore_eos = true;
         r.params.max_tokens = static_cast<int64_t>(prompts_[i].want.size());
+        if (logprobs) {
+            r.params.logprobs = static_cast<int32_t>(prompts_[i].k);
+        }
         ASSERT_TRUE((*engine)->submit(std::move(r)).ok());
     }
     for (int steps = 0; finished.size() < prompts_.size(); ++steps) {
@@ -389,10 +420,30 @@ void GoldenRun::check_engine() {
         ASSERT_TRUE((*engine)->check_invariants().ok());
     }
     int near_ties = 0;
+    ulie_golden::LogprobStat stat;
     for (std::size_t i = 0; i < prompts_.size(); ++i) {
-        SCOPED_TRACE(prompts_[i].id);
-        compare_ids(prompts_[i], got[static_cast<ulie::engine::RequestId>(i + 1)], near_tie_,
-                    near_ties);
+        const Prompt& p = prompts_[i];
+        SCOPED_TRACE(p.id);
+        const auto id = static_cast<ulie::engine::RequestId>(i + 1);
+        const std::size_t same = compare_ids(p, got[id], near_tie_, near_ties);
+        if (logprobs) {
+            ulie_golden::LogprobGolden g;
+            g.id = p.id;
+            g.generated = p.want;
+            g.topk_ids = p.topk_ids;
+            g.topk_values = p.topk_values;
+            g.logits_full = p.logits_full;
+            g.k = p.k;
+            g.vocab = static_cast<std::size_t>(model.config().vocab_size);
+            g.rtol = logits_rtol_;
+            g.atol = logits_atol_;
+            ulie_golden::check_logprobs(g, got_logprobs[id], same, stat);
+        }
+    }
+    if (logprobs) {
+        std::cout << "[gpu golden] " << name_ << " logprobs: " << stat.absolute << " absolute and "
+                  << stat.relative << " relative values, worst " << stat.worst_ratio
+                  << " x the limit\n";
     }
     std::cout << "[gpu golden] " << name_ << " engine: " << prompts_.size() << " prompts, "
               << near_ties << " near-tie(s)\n";
@@ -412,6 +463,10 @@ TEST_P(GpuGoldenForward, GreedyIdsMatchHuggingFaceThroughTheEngine) {
     check_engine();
 }
 
+TEST_P(GpuGoldenForward, LogprobsMatchHuggingFaceThroughTheEngine) {
+    check_engine(/*logprobs=*/true);
+}
+
 std::string param_name(std::string name) {
     std::replace(name.begin(), name.end(), '-', '_');
     std::replace(name.begin(), name.end(), '.', '_');
@@ -420,7 +475,8 @@ std::string param_name(std::string name) {
 
 INSTANTIATE_TEST_SUITE_P(Models, GpuGoldenForward,
                          ::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
-                                           "tiny-llama3.2", "extra"),
+                                           "tiny-llama3.2", "tiny-qwen2.5-swa", "tiny-mistral",
+                                           "tiny-mistral-swa", "extra"),
                          [](const ::testing::TestParamInfo<std::string>& param) {
                              return param_name(param.param);
                          });
@@ -528,14 +584,14 @@ TEST_P(GpuFallbackGolden, GreedyIdsMatchHuggingFaceThroughTheEngine) {
     check_graphs_after();
 }
 
-INSTANTIATE_TEST_SUITE_P(Kernels, GpuFallbackGolden,
-                         ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3",
-                                                              "tiny-qwen2.5", "tiny-llama3.2"),
-                                            ::testing::ValuesIn(kFallbacks)),
-                         [](const ::testing::TestParamInfo<FallbackParam>& param) {
-                             return param_name(std::get<0>(param.param)) + "_" +
-                                    std::get<1>(param.param).name;
-                         });
+INSTANTIATE_TEST_SUITE_P(
+    Kernels, GpuFallbackGolden,
+    ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
+                                         "tiny-llama3.2", "tiny-qwen2.5-swa", "tiny-mistral-swa"),
+                       ::testing::ValuesIn(kFallbacks)),
+    [](const ::testing::TestParamInfo<FallbackParam>& param) {
+        return param_name(std::get<0>(param.param)) + "_" + std::get<1>(param.param).name;
+    });
 
 // ST1: the done-check on real checkpoints. Every golden prompt is prefilled, then decoded with its
 // golden ids in steps of changing batch size, with graphs off and on; every logit must have the

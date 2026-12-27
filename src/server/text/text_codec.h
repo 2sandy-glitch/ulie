@@ -64,6 +64,10 @@ public:
 
     [[nodiscard]] virtual std::unique_ptr<TokenDecoder> make_decoder() const = 0;
 
+    // The bytes one token stands for (log-probabilities show them); not always valid UTF-8 alone.
+    // kInvalidArgument for an id outside the vocabulary.
+    [[nodiscard]] virtual Result<std::string> token_bytes(TokenId id) const = 0;
+
     [[nodiscard]] virtual std::int32_t vocab_size() const noexcept = 0;
 };
 

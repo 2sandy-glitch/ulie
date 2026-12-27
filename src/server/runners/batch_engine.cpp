@@ -84,6 +84,7 @@ Result<std::shared_ptr<RequestStream>> BatchEngine::submit(EngineRequest request
     e.params.top_k = static_cast<int32_t>(request.sampling.top_k);
     e.params.seed = request.sampling.seed;
     e.params.max_tokens = request.max_tokens;
+    e.params.logprobs = request.sampling.logprobs;
     auto stream = std::make_shared<RequestStream>();
     {
         const std::lock_guard<std::mutex> lock(mutex_);
@@ -155,9 +156,11 @@ void BatchEngine::on_output(engine::EngineOutput out) {
     }
     EngineEvent ev;
     ev.tokens = std::move(out.tokens);
+    ev.logprobs = std::move(out.logprobs);
     ev.finish = to_server(out.finish);
     ev.error = std::move(out.error);
     ev.completion_tokens = out.completion_tokens;
+    ev.cached_tokens = out.cached_tokens;
     ev.times = {.queued = out.times.queued,
                 .scheduled = out.times.scheduled,
                 .first_token = out.times.first_token};

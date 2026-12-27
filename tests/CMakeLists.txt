@@ -131,6 +131,15 @@ ulie_add_gtest(ulie_mutation_self_tests
 target_compile_definitions(ulie_mutation_self_tests PRIVATE
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 
+# Log-probabilities of the engine (ST4) against log_softmax of the golden logits, within the limit
+# derived from the locked FP32 logit rule. Same weights and skip rule as the forward goldens.
+ulie_add_gtest(ulie_logprob_golden_tests
+  SOURCES integration/models/logprob_golden_test.cpp
+  LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_compile_definitions(ulie_logprob_golden_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
 # Batch invariance of the paged CPU forward (T14, D27): the 8 golden prompts of each model run
 # together in mixed prefill/decode batches must give every prompt bit-identical logits to running
 # it alone. Same weights and skip rule as the forward goldens.
@@ -229,7 +238,8 @@ endif()
 if(TARGET ulie_engine_gpu)
   # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
   ulie_add_gtest(ulie_models_gpu_tests
-    SOURCES unit/models_gpu/gpu_llama_model_test.cpp unit/models_gpu/gpu_engine_kv_test.cpp
+    SOURCES unit/models_gpu/gpu_llama_model_test.cpp unit/models_gpu/gpu_windowed_engine_test.cpp
+            unit/models_gpu/gpu_engine_kv_test.cpp
     LINK ulie::engine_gpu ulie::models_gpu
     LABELS unit)
   target_include_directories(ulie_models_gpu_tests PRIVATE
@@ -281,12 +291,13 @@ ulie_add_gtest(ulie_sampler_tests
     unit/sampler/logit_filters_test.cpp
     unit/sampler/sampler_test.cpp
     unit/sampler/stop_checker_test.cpp
+    unit/sampler/token_logprobs_test.cpp
   LINK ulie::sampler ulie::backend_cpu
   LABELS unit)
 
 # Server and API (T17): request parsing and limits, JSON and SSE shapes, auth, the serial engine,
 # the whole API through real HTTP on an ephemeral 127.0.0.1 port with the fake engine, and
-# disconnect cancels with the real engine loop (T33).
+# disconnect cancels with the real engine loop (T33); cached_tokens in the usage object (#157).
 ulie_add_gtest(ulie_server_tests
   SOURCES
     unit/server/request_parser_test.cpp
@@ -295,6 +306,7 @@ ulie_add_gtest(ulie_server_tests
     unit/server/http_api_test.cpp
     unit/server/server_metrics_test.cpp
     unit/server/http_disconnect_test.cpp
+    unit/server/cached_tokens_usage_test.cpp
   LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
   LABELS unit)
 target_include_directories(ulie_server_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability"

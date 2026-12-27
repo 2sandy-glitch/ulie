@@ -42,6 +42,7 @@
 #include "ulie/config.h"
 #include "ulie/dtype.h"
 #include "ulie/log.h"
+#include "ulie/model_config.h"
 #include "ulie/status.h"
 #include "ulie/version.h"
 
@@ -80,13 +81,14 @@ struct Backend {
     std::unique_ptr<ulie::cpu::CpuKernels> kernels;
     std::unique_ptr<server::TextCodec> codec;
     std::unique_ptr<server::SequenceRunner> runner;     // fake engine only
-    std::unique_ptr<models::cpu::LlamaCpuModel> model;  // real model: the T15 engine loop
+    std::unique_ptr<models::cpu::LlamaCpuModel> model;  // real model on the CPU: the T15 loop
 #ifdef ULIE_SERVE_GPU
-    // --device picked a GPU (T25): the host model is only the loader; its weights go to the
-    // device once and the host copy is dropped. gpu_model is destroyed before device.
+    // --device picked a GPU (T25): the weights go from the checkpoint to the device (ST9) and
+    // `model` stays empty. gpu_model is destroyed before device.
     std::unique_ptr<ops::Device> device;
     std::unique_ptr<models::gpu::GpuLlamaModel> gpu_model;
 #endif
+    models::ModelConfig config;  // of the real model
     server::ModelCard card;
     int64_t model_max_len = 0;
 
@@ -193,9 +195,23 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
     backend.kernels = std::make_unique<ulie::cpu::CpuKernels>(ulie::cpu::select_cpu_kernels(
         features, ulie::cpu::CpuKernelOptions{
                       .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log}));
-    auto model = models::cpu::LlamaCpuModel::load(dir, &log, *backend.kernels);
-    if (!model.ok()) {
-        return fail(err, kExitModelLoad, model.status().to_string());
+    bool on_gpu = false;
+#ifdef ULIE_SERVE_GPU
+    on_gpu = backend.device != nullptr;  // run_serve loads the weights onto the device
+#endif
+    if (on_gpu) {
+        auto model_config = models::load_model_config(dir);
+        if (!model_config.ok()) {
+            return fail(err, kExitModelLoad, model_config.status().to_string());
+        }
+        backend.config = std::move(model_config).value();
+    } else {
+        auto model = models::cpu::LlamaCpuModel::load(dir, &log, *backend.kernels);
+        if (!model.ok()) {
+            return fail(err, kExitModelLoad, model.status().to_string());
+        }
+        backend.config = model->config();
+        backend.model = std::make_unique<models::cpu::LlamaCpuModel>(std::move(model).value());
     }
     auto codec = server::HfTextCodec::load(dir);
     if (!codec.ok()) {
@@ -204,11 +220,10 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
     backend.card.id =
         config.served_model_name.empty() ? default_served_name(dir) : config.served_model_name;
     backend.card.source = dir.string();
-    backend.card.architecture = model->config().architecture;
+    backend.card.architecture = backend.config.architecture;
     backend.card.engine = "batch";
-    backend.model_max_len = model->config().max_position_embeddings;
+    backend.model_max_len = backend.config.max_position_embeddings;
     backend.codec = std::move(codec).value();
-    backend.model = std::make_unique<models::cpu::LlamaCpuModel>(std::move(model).value());
     return kExitOk;
 }
 
@@ -256,6 +271,7 @@ server::RequestLimits make_limits(const Config& config, const Backend& backend) 
     limits.max_stop_len = config.max_stop_len;
     limits.max_messages = config.max_messages;
     limits.vocab_size = backend.codec->vocab_size();
+    limits.logprobs = config.logprobs;
     return limits;
 }
 
@@ -318,13 +334,13 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
                      {{"device", backend.card.device}});
         }
         const Result<engine::EngineConfig> engine_config =
-            make_engine_config(config, backend.model->config(), max_queue, int8_kv);
+            make_engine_config(config, backend.config, max_queue, int8_kv);
         if (!engine_config.ok()) {
             return fail(err, kExitUsage, std::string(engine_config.status().message()));
         }
         Result<std::unique_ptr<server::BatchEngine>> batch = Status::internal("no engine");
 #ifdef ULIE_SERVE_GPU
-        if (backend.device) {  // T25: the weights go to the GPU once; the host copy is dropped
+        if (backend.device) {  // T25, ST9: the weights go straight to the GPU
             const auto bs = static_cast<std::size_t>(engine_config->block_size);
             const models::gpu::GpuModelLimits limits{
                 .max_tokens =
@@ -354,8 +370,8 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
             if (!kv_dtype.ok()) {
                 return fail(err, kExitUsage, std::string(kv_dtype.status().message()));
             }
-            auto gpu_model = models::gpu::GpuLlamaModel::create(
-                *backend.model, *backend.device, limits, &log,
+            auto gpu_model = models::gpu::GpuLlamaModel::load(
+                config.model, *backend.device, limits, &log,
                 models::gpu::GpuKernelOptions{
                     .forced_impls = *forced,
                     .weight_dtype = *weight_dtype,
@@ -366,7 +382,6 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
                 return fail(err, kExitModelLoad, gpu_model.status().to_string());
             }
             backend.gpu_model = std::move(gpu_model).value();
-            backend.model.reset();
             models::gpu::GpuLlamaModel& model = *backend.gpu_model;
             const int32_t num_blocks = engine_config->num_blocks;
             const int32_t block_size = engine_config->block_size;

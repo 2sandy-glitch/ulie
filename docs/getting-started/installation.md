@@ -11,7 +11,7 @@
 |---|---|---|
 | Build from source with CMake presets | Developers, anyone on an unusual machine | v0.1.0 (main path) |
 | Pre-built archive per OS and backend | Users who want one binary | Planned with the release candidates (T36, [releasing](../developer-guide/releasing.md)) |
-| Docker images (CPU, CUDA, ROCm) | Servers and clusters | v0.2 (December) |
+| Docker images (CPU, CUDA, ROCm) | Servers and clusters | v0.2 (December); built from source with `make images`, see [docker/README.md](../../docker/README.md) |
 | Package managers (Homebrew tap, others) | Desktop users | After v1.0 |
 
 ## 2. Supported targets (planned)

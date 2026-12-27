@@ -91,9 +91,10 @@ Status paged_kv_write(const PagedKvLayer& layer, const int64_t* slots, std::size
 
 // Paged causal grouped-query attention over a flattened batch of tokens from many sequences.
 // Token t belongs to page-table row token_seq[t] and sits at position positions[t]; it sees that
-// sequence's keys at positions 0 .. positions[t] (written to the cache before the call, this
-// step's keys included). q and out are [n_tokens, n_heads, head_dim]. Query head h reads KV head
-// h / (n_heads / n_kv_heads).
+// sequence's keys at positions first_visible_key(positions[t], window) .. positions[t] (written
+// to the cache before the call, this step's keys included). Block ids of blocks wholly before
+// that first key are never read or checked, so they may be freed (-1, T37). q and out are
+// [n_tokens, n_heads, head_dim]. Query head h reads KV head h / (n_heads / n_kv_heads).
 struct PagedAttentionArgs {
     std::size_t n_tokens = 0;
     std::size_t n_heads = 0;
@@ -107,6 +108,7 @@ struct PagedAttentionArgs {
     std::size_t n_seqs = 0;
     const int32_t* indptr = nullptr;   // [n_seqs + 1], CSR page table
     const int32_t* indices = nullptr;  // block ids
+    std::size_t window = 0;            // sliding window (T37); 0: full causal
 };
 
 // The kernel. Per token and head, in this order (the same order as attention_causal, so a

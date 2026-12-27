@@ -82,6 +82,30 @@ Status KvManager::fork(RequestId parent, RequestId child) {
     return {};
 }
 
+Result<int64_t> KvManager::free_outside_window(RequestId request, int64_t window) {
+    const auto it = tables_.find(request);
+    if (it == tables_.end()) {
+        return Status::not_found("free_outside_window: unknown " + req_str(request));
+    }
+    if (window < 0) {
+        return Status::invalid_argument("free_outside_window: negative window");
+    }
+    const int64_t tokens = it->second.num_tokens();
+    if (window == 0 || tokens < window) {
+        return int64_t{0};
+    }
+    const int64_t first_key = tokens + 1 - window;  // of the next query, at position `tokens`
+    // Whole blocks before first_key. The block holding first_key stays; when first_key is the
+    // next position itself (window 1) and starts a block, that block is not allocated yet.
+    const int64_t n_blocks = first_key / pool_.block_size();
+    ULIE_ASSIGN_OR_RETURN(const std::vector<int32_t> freed,
+                          it->second.release_before(pool_, n_blocks));
+    for (const int32_t index : freed) {
+        diffs_.push_back({DiffOp::kReplace, request, index, kNullBlock});
+    }
+    return static_cast<int64_t>(freed.size());
+}
+
 Status KvManager::register_full_blocks(RequestId request, std::span<const int32_t> tokens,
                                        const BlockHashExtras& extras) {
     const BlockTable* t = table(request);
@@ -98,7 +122,10 @@ Status KvManager::register_full_blocks(RequestId request, std::span<const int32_
         BlockKey key = make_block_key(done.parent, tokens.subspan(i * bs, bs), extras);
         const BlockHash hash = key.hash;
         const BlockId b = t->blocks()[i];
-        if (const BlockKey* held = pool_.key(b); held == nullptr || *held != key) {
+        // A block freed by a sliding window (kNullBlock) gets no key, but the chain goes on: the
+        // hash is of the tokens, not of the block.
+        const BlockKey* held = b == kNullBlock ? nullptr : pool_.key(b);
+        if (b != kNullBlock && (held == nullptr || *held != key)) {
             if (Status s = pool_.set_key(b, std::move(key));
                 !s.ok() && s.code() != ErrorCode::kAlreadyExists) {
                 return s;  // kAlreadyExists: another block caches this content; b stays unkeyed
@@ -200,7 +227,12 @@ Status KvManager::check_invariants() const {
                                     " blocks for " + std::to_string(tokens) + " tokens");
         }
         std::unordered_set<BlockId> mine;
+        bool seen_real = false;
         for (const BlockId b : t.blocks()) {
+            if (b == kNullBlock && !seen_real) {
+                continue;  // freed by a sliding window: allowed only as a prefix
+            }
+            seen_real = true;
             if (b < 0 || b >= pool_.num_blocks() || !mine.insert(b).second) {
                 return Status::internal(req_str(id) + " holds block " + std::to_string(b) +
                                         " twice or out of range");

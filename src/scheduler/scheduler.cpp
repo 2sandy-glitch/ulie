@@ -200,6 +200,8 @@ Result<StepPlan> Scheduler::schedule() {
                 break;
             }
             if (config_.enable_prefix_caching) {
+                // A preempted request finds its own blocks again: that is not a cached prompt.
+                r.cached_tokens = r.preemptions == 0 ? hit : r.cached_tokens;
                 prefix_queries_ += static_cast<uint64_t>(r.num_tokens());
                 prefix_hits_ += static_cast<uint64_t>(hit);
             }
@@ -254,6 +256,10 @@ Result<std::vector<Request>> Scheduler::update(const StepPlan& plan, const StepR
         }
         if (const auto s = sampled.find(it.id); s != sampled.end()) {
             r.output.push_back(s->second);
+        }
+        // Sliding window (T37): blocks the request's next token can no longer see go back.
+        if (config_.kv_free_window > 0 && !r.done()) {
+            ULIE_RETURN_IF_ERROR(kv_->free_outside_window(it.id, config_.kv_free_window).status());
         }
     }
     std::vector<Request> done;

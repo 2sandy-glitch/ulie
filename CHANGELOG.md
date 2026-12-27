@@ -14,10 +14,25 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   (`src/loader/gguf/rust/`), called through the Rust shim. Selected with `-DULIE_GGUF_RUST=ON`
   (default OFF while both parsers exist); every GGUF reader test runs against both parsers, and the
   `gguf_diff_fuzz` target checks that they agree.
+- Sliding-window attention on the CPU, task T37: Qwen2 and Qwen3 models with `use_sliding_window`
+  now load, and KV blocks that no layer can see any more are freed when every layer has the same
+  window.
+- Sliding-window attention on the GPU, task T38: the decode, split-KV and prefill kernels see only
+  the last `window` keys, so windowed Qwen and Mistral models run with `--device cuda:N`, and the
+  GPU engine frees KV blocks outside the window as the CPU one does.
+- Mistral through the Llama-layout builder, task ST6: `MistralForCausalLM` (Mistral 7B v0.1,
+  v0.2, v0.3) loads on the CPU; `sliding_window` follows transformers (absent: 4096, null: no
+  window, a number: every layer) and feeds the T37 sliding-window attention; keys that would make
+  ULIE differ from transformers (`attention_bias: true`, `use_sliding_window` or
+  `max_window_layers` that contradict the window) are refused. Golden entries `tiny-mistral` and
+  `tiny-mistral-swa` (window 3).
 - Split-KV decode attention, task ST7 (#65, D48): new setting `split-kv-chunk` (default 256,
   `0` turns it off; `ULIE_SPLIT_KV_CHUNK`, `--split-kv-chunk`) for `ulie serve`. Long decode
   contexts are split into ranges that run in parallel and are merged exactly; on the RTX A4000,
   one-user decode of Qwen3-0.6B at ~3,410 prompt tokens is 2.2x faster.
+- Docker images, task ST5 (#9): `docker/Dockerfile.cpu`, `.cuda` and `.rocm` (multi-stage, non-root,
+  no model weights, health check on `/ready`), a compose file, `make images` and `make image-test`,
+  `scripts/smoke_test.sh`, and a CI job that builds them. The ROCm image is build only.
 - Decode graphs, task ST1 (#60): new setting `decode-graphs` (`auto`, `on`, `off`; default `auto`:
   on with CUDA, off with HIP; `ULIE_DECODE_GRAPHS`, `--decode-graphs`) for `ulie serve` and
   `ulie bench`. Decode steps are replayed from a CUDA/HIP graph with one launch call; the output
@@ -27,6 +42,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `f32`; `ULIE_GPU_KV_DTYPE`, `--gpu-kv-dtype`) for `ulie serve` and `ulie bench`. Values in
   int8, keys in FP16: 2.6 times the tokens in the same memory; the output can change slightly.
 
+- Log-probabilities, task ST4: `logprobs` / `top_logprobs` on chat and `logprobs: N` on completions,
+  plain and streamed, up to 20 tokens per position. Values are the log-softmax of the raw logits,
+  before temperature and the other sampling settings. New setting `logprobs` (default `on`,
+  `ULIE_LOGPROBS`, `--logprobs`); `off` refuses such requests.
+
 ### Changed
 
 - 16-bit weights on the GPU, task ST8 (#59): new setting `gpu-weight-dtype` (`auto`, `f32`, `bf16`,
@@ -35,6 +55,13 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   has BF16 maths, else FP16, else FP32; sums stay FP32. Half the GPU memory for the weights; on the
   RTX A4000, Qwen2.5-3B decode 19.5 -> 28.7 tokens/s and prefill 2.8x faster. `ulie bench` records
   the weight type in `dtype`. This changes the GPU default from FP32; `f32` keeps the old path.
+- 16-bit GPU weights load straight from the checkpoint, task ST9 (#169): no FP32 copy in host memory.
+  Peak host memory of `ulie serve` with Qwen2.5-3B on the RTX A4000: 12-18 GB before, 0.6 GB now.
+
+### Fixed
+
+- `usage.prompt_tokens_details.cached_tokens` reports the prompt tokens served from the prefix cache;
+  it was always 0 (#157).
 
 ## [0.1.0] - 2026-12-13
 
