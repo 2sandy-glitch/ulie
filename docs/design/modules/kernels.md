@@ -183,6 +183,38 @@ Qwen3-0.6B FP32, one user, chunk 256 ([results](../../../results/models/2026-12-
 
 The model-side setting (`split_kv_chunk`, `split-kv-chunk`) is on the [models](models.md#as-built-st7-branch-featst7-split-kv) page.
 
+## As built (T38, 2026-12-24)
+
+Sliding-window attention on the GPU, in `kernels/paged_attention.cu`, with the CPU rule of
+[T37](backend-cpu.md): a query at position p sees keys `max(0, p - window + 1) .. p`
+(`PagedAttentionArgs::window`, 0: full causal attention).
+
+| Kernel | Change |
+|---|---|
+| Decode | Starts at the first visible key |
+| Split-KV | Ranges are cut from each token's first visible key; the caller passes the longest *visible* context, so a windowed layer uses fewer ranges |
+| Prefill | A tile starts at the first key any of its tokens sees; each token skips the keys before its own window |
+| Checks | Blocks wholly before the window are neither read nor checked, so they may be freed (`-1`). A bad block inside the window still gives a zero output and is counted once |
+| No window | Same start key, ranges and key order as before |
+
+`GpuLlamaModel` reads each layer's window from `models/attention_window.h`; its refusal of windowed
+models is gone. `Engine::create` now sets `kv_free_window` from the model config for every runner, so
+the GPU frees out-of-window blocks too. This is as safe as on the CPU: `GpuModelRunner::execute`
+returns after the stream is synchronised, so no queued kernel still reads a freed block, and later
+steps do not look at it.
+
+Checked on the RTX A4000:
+
+| Check | Result |
+|---|---|
+| `GpuSlidingWindow` grids against the double oracle | Decode and prefill: 6 shapes, 9 windows (1 to 1000). Split-KV: contexts to 8,191 keys, 6 windows, 2 chunk settings. Freed blocks before the window, and one inside it, on all three paths |
+| `GpuTwin`, windowed Qwen2 (layer 1 only) and Mistral | Every layer output within the CPU bound, with the fast and the generic kernels |
+| `GpuWindowedEngine` | Same ids as the CPU engine with chunked prefill, prefix caching and preemption; at most 3 blocks held per request |
+| Goldens `tiny-qwen2.5-swa`, `tiny-mistral`, `tiny-mistral-swa` | Hugging Face ids, alone and through the engine; both windowed ones also with each fast kernel off |
+
+`ctest -LE golden` 900 of 900 (20 skipped) and `ulie_gpu_golden_tests` 94 of 94 (4 skipped, no extra model)
+pass with CUDA. HIP compiles for gfx90a and gfx1100 with `-Werror`; no AMD GPU run.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md). Built into [backend-cpu](backend-cpu.md) and

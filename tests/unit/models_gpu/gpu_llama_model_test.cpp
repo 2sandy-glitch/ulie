@@ -80,6 +80,24 @@ constexpr const char* kLlamaPlain = R"({
   "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
 })";
 
+// Sliding windows (T38): Qwen2 with a window on layer 1 only, Mistral with one on every layer.
+// Both are shorter than the test's contexts, so an ignored or misplaced window fails.
+constexpr const char* kQwen2Window = R"({
+  "architectures": ["Qwen2ForCausalLM"], "model_type": "qwen2",
+  "vocab_size": 64, "hidden_size": 32, "intermediate_size": 48, "num_hidden_layers": 2,
+  "num_attention_heads": 4, "num_key_value_heads": 2,
+  "use_sliding_window": true, "sliding_window": 3, "max_window_layers": 1,
+  "max_position_embeddings": 128, "rms_norm_eps": 1e-6, "rope_theta": 1000000.0,
+  "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
+})";
+constexpr const char* kMistral = R"({
+  "architectures": ["MistralForCausalLM"], "model_type": "mistral",
+  "vocab_size": 64, "hidden_size": 32, "intermediate_size": 48, "num_hidden_layers": 2,
+  "num_attention_heads": 4, "num_key_value_heads": 2, "sliding_window": 5,
+  "max_position_embeddings": 128, "rms_norm_eps": 1e-5, "rope_theta": 10000.0,
+  "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2
+})";
+
 constexpr GpuModelLimits kLimits{
     .max_tokens = 64, .max_seqs = 4, .max_blocks_per_seq = 16, .num_blocks = 32, .block_size = 4};
 
@@ -137,10 +155,12 @@ using TwinParam = std::tuple<const char*, bool>;
 
 std::string family_name(const ::testing::TestParamInfo<TwinParam>& info) {
     const char* config = std::get<0>(info.param);
-    std::string name = config == kQwen3   ? "qwen3_qk_norm"
-                       : config == kQwen2 ? "qwen2_qkv_bias"
-                       : config == kLlama ? "llama_bias_rope_scaling_tied"
-                                          : "llama_plain";
+    std::string name = config == kQwen3         ? "qwen3_qk_norm"
+                       : config == kQwen2       ? "qwen2_qkv_bias"
+                       : config == kLlama       ? "llama_bias_rope_scaling_tied"
+                       : config == kQwen2Window ? "qwen2_window_on_layer_1"
+                       : config == kMistral     ? "mistral_window"
+                                                : "llama_plain";
     return name + (std::get<1>(info.param) ? "_generic_kernels" : "");
 }
 
@@ -289,7 +309,8 @@ TEST_P(GpuTwin, BadInputsGiveTypedErrors) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Families, GpuTwin,
-                         ::testing::Combine(::testing::Values(kQwen3, kQwen2, kLlama, kLlamaPlain),
+                         ::testing::Combine(::testing::Values(kQwen3, kQwen2, kLlama, kLlamaPlain,
+                                                              kQwen2Window, kMistral),
                                             ::testing::Bool()),
                          family_name);
 
@@ -311,39 +332,31 @@ TEST(GpuLlamaModel, ZeroLimitIsRefused) {
               ulie::ErrorCode::kInvalidArgument);
 }
 
-// The GPU attention kernels have no window mask before T38: a windowed layer would silently attend
-// to every key. Only an active window is refused; the same config with the window off loads.
-TEST(GpuLlamaModel, SlidingWindowIsRefusedUntilT38) {
+// A per-layer window reaches its own layer only: windows on, off and past the last layer all load,
+// and the windowed twins above compare every layer output with the CPU.
+TEST(GpuLlamaModel, SlidingWindowModelsLoad) {
     auto probe = ulie::gpu::device_probe().probe();
     if (!probe.ok() || probe->devices.empty()) {
         GTEST_SKIP() << "no GPU";
     }
-    const auto create_with = [&](const std::string& window_keys) {
+    const char* window_keys[] = {
+        R"("use_sliding_window": true, "sliding_window": 3, "max_window_layers": 1,)",
+        R"("use_sliding_window": true, "sliding_window": 3, "max_window_layers": 2,)",
+        R"("use_sliding_window": false, "sliding_window": 3, "max_window_layers": 1,)"};
+    for (const char* keys : window_keys) {
+        SCOPED_TRACE(keys);
         std::string json = kQwen2;
-        json.insert(json.find('{') + 1, window_keys);
+        json.insert(json.find('{') + 1, keys);
         const TempDir dir;
         write_text(dir / "config.json", json);
         auto config = ulie::models::parse_model_config(json);
-        EXPECT_TRUE(config.ok()) << config.status().to_string();
+        ASSERT_TRUE(config.ok()) << config.status().to_string();
         ulie::models::cpu::testing::write_model(*config, dir / "model.safetensors", true);
         auto cpu = LlamaCpuModel::load(dir.path(), nullptr);
-        EXPECT_TRUE(cpu.ok()) << cpu.status().to_string();
+        ASSERT_TRUE(cpu.ok()) << cpu.status().to_string();
         auto gpu = GpuLlamaModel::create(*cpu, *probe->devices.front(), kLimits, nullptr);
-        return gpu.ok() ? ulie::Status() : gpu.status();
-    };
-    // Layer 1 of 2 has the window: one windowed layer is enough to refuse.
-    const ulie::Status windowed =
-        create_with(R"("use_sliding_window": true, "sliding_window": 3, "max_window_layers": 1,)");
-    EXPECT_EQ(windowed.code(), ulie::ErrorCode::kUnsupported) << windowed.to_string();
-    EXPECT_NE(windowed.to_string().find("sliding"), std::string::npos) << windowed.to_string();
-
-    // Switched off, or on with no layer inside it (max_window_layers = the layer count).
-    const ulie::Status off =
-        create_with(R"("use_sliding_window": false, "sliding_window": 3, "max_window_layers": 1,)");
-    EXPECT_TRUE(off.ok()) << off.to_string();
-    const ulie::Status no_layer =
-        create_with(R"("use_sliding_window": true, "sliding_window": 3, "max_window_layers": 2,)");
-    EXPECT_TRUE(no_layer.ok()) << no_layer.to_string();
+        EXPECT_TRUE(gpu.ok()) << gpu.status().to_string();
+    }
 }
 
 }  // namespace

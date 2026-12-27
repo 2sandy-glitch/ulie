@@ -35,8 +35,8 @@ struct SchedulerConfig {
     // blocks are cached as their KV is written. At least one token is always computed. Off by
     // default here so the S3 trace replay stays exact; the `prefix-caching` setting turns it on.
     bool enable_prefix_caching = false;
-    // Sliding window (T37): when every layer of the model uses this window, after each step a
-    // running request gives back the KV blocks its next token can no longer see
+    // Sliding window (T37, T38 on the GPU): when every layer of the model uses this window, after
+    // each step a running request gives back the KV blocks its next token can no longer see
     // (KvManager::free_outside_window). 0 = off. The engine sets it from the model.
     int64_t kv_free_window = 0;
 };

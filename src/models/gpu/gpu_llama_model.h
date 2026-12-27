@@ -202,6 +202,7 @@ private:
     const float* inv_freq_ = nullptr;
     std::size_t weight_bytes_ = 0;
 
+    std::vector<std::size_t> windows_;        // each layer's sliding window (T38); 0: none
     std::vector<ulie::gpu::PagedKvView> kv_;  // one per layer
     ulie::gpu::SplitKvWork split_;            // split-KV workspace; chunk 0: off
     std::size_t max_visible_ = 0;             // this step's longest context, in keys

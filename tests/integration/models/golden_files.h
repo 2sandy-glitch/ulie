@@ -83,6 +83,29 @@ inline bool has_weights(const fs::path& snapshot) {
     return fs::exists(snapshot / "config.json") && fs::exists(snapshot / "model.safetensors");
 }
 
+// The model folder a golden was made from. A manifest with config_overrides (T37: a small sliding
+// window) needs those config.json keys replaced: `scratch` (created, emptied first) then holds the
+// patched config.json and links to the snapshot's other files, and is returned; the caller removes
+// it. Without overrides, the snapshot itself.
+inline fs::path golden_model_dir(const nlohmann::json& manifest, const fs::path& snapshot,
+                                 const fs::path& scratch) {
+    if (!manifest.contains("config_overrides")) {
+        return snapshot;
+    }
+    nlohmann::json config = read_json(snapshot / "config.json");
+    EXPECT_TRUE(config.is_object()) << snapshot / "config.json";
+    config.update(manifest.at("config_overrides"));
+    fs::remove_all(scratch);
+    fs::create_directories(scratch);
+    for (const auto& entry : fs::directory_iterator(snapshot)) {
+        if (entry.path().filename() != "config.json") {
+            fs::create_symlink(fs::canonical(entry.path()), scratch / entry.path().filename());
+        }
+    }
+    std::ofstream(scratch / "config.json") << config.dump(2);
+    return scratch;
+}
+
 // One golden tensor, copied out of the safetensors file as float (F32) or int32 (I32).
 struct GoldenTensor {
     std::vector<int64_t> shape;

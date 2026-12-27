@@ -142,24 +142,10 @@ protected:
         }
         std::cout << "[golden] gemm "
                   << (kernels_.gemm == ulie::cpu::gemm_blocked ? "blocked" : "blas") << "\n";
-        fs::path model_dir = snapshot;
-        if (manifest_.contains("config_overrides")) {
-            // The golden was made with these config.json keys replaced (T37: a small sliding
-            // window): a scratch folder holds the patched config.json and links to the rest.
-            json config = read_json(snapshot / "config.json");
-            ASSERT_TRUE(config.is_object());
-            config.update(manifest_.at("config_overrides"));
-            overridden_ = fs::temp_directory_path() / ("ulie_golden_" + GetParam());
-            fs::remove_all(overridden_);
-            fs::create_directories(overridden_);
-            for (const auto& entry : fs::directory_iterator(snapshot)) {
-                if (entry.path().filename() != "config.json") {
-                    fs::create_symlink(fs::canonical(entry.path()),
-                                       overridden_ / entry.path().filename());
-                }
-            }
-            std::ofstream(overridden_ / "config.json") << config.dump(2);
-            model_dir = overridden_;
+        const fs::path scratch = fs::temp_directory_path() / ("ulie_golden_" + GetParam());
+        const fs::path model_dir = ulie_golden::golden_model_dir(manifest_, snapshot, scratch);
+        if (model_dir == scratch) {
+            overridden_ = scratch;
         }
         auto model = LlamaCpuModel::load(model_dir, nullptr, kernels_);
         ASSERT_TRUE(model.ok()) << model.status().to_string();
