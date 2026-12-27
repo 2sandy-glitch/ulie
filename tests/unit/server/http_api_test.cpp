@@ -88,6 +88,7 @@ public:
         api.limits.max_stop_len = 32;
         api.limits.max_messages = 16;
         api.limits.vocab_size = codec_.vocab_size();
+        api.limits.max_n = 4;
         if (options.with_key) {
             api.keys = ApiKeys({std::string(kKey)});
         }
@@ -475,8 +476,8 @@ TEST(HttpApi, InputLimitsReturn400) {
         "invalid_request_error", "context_length_exceeded");
     expect_error(s.post("/v1/completions", json{{"prompt", {1, 256}}}), 400,
                  "invalid_request_error", "invalid_parameter");
-    expect_error(s.post("/v1/completions", json{{"prompt", "x"}, {"n", 3}}), 400,
-                 "invalid_request_error", "unsupported_parameter");
+    expect_error(s.post("/v1/completions", json{{"prompt", "x"}, {"n", 5}}), 400,
+                 "invalid_request_error", "invalid_parameter");
     expect_error(
         s.post("/v1/completions", json{{"prompt", "x"}, {"stop", {"a", "b", "c", "d", "e"}}}), 400,
         "invalid_request_error", "invalid_parameter");
@@ -679,6 +680,81 @@ TEST(HttpApi, LogprobsStopAtTheStopString) {
     }
     EXPECT_EQ(tokens, plain["logprobs"]["tokens"]);
     EXPECT_EQ(offsets, plain["logprobs"]["text_offset"]);
+}
+
+// ---- Several choices (ST3) ---------------------------------------------------------------------
+
+TEST(HttpApi, ChoicesPlain) {
+    TestServer s({.fake = {.reply = "abc", .token_delay = 0ms, .eos_after = -1, .fail_after = -1}});
+    json req = chat_body(3);
+    req["n"] = 3;
+    req["logprobs"] = true;
+    const auto res = s.post("/v1/chat/completions", req);
+    ASSERT_EQ(res->status, 200) << res->body;
+    const json body = body_json(res);
+    ASSERT_EQ(body["choices"].size(), 3U);
+    for (int i = 0; i < 3; ++i) {
+        const json& c = body["choices"][static_cast<std::size_t>(i)];
+        EXPECT_EQ(c["index"], i);
+        EXPECT_EQ(c["message"]["content"], "abc");
+        EXPECT_EQ(c["finish_reason"], "length");
+        EXPECT_EQ(c["logprobs"]["content"].size(), 3U);
+    }
+    EXPECT_EQ(body["usage"]["prompt_tokens"], 26);  // the prompt counts once
+    EXPECT_EQ(body["usage"]["completion_tokens"], 9);
+    EXPECT_EQ(body["usage"]["total_tokens"], 35);
+}
+
+TEST(HttpApi, ChoicesStream) {
+    TestServer s({.fake = {.reply = "abc", .token_delay = 0ms, .eos_after = -1, .fail_after = -1}});
+    json req = chat_body(3);
+    req["n"] = 2;
+    req["stream"] = true;
+    req["stream_options"] = {{"include_usage", true}};
+    const SseBody sse = parse_sse(s.post("/v1/chat/completions", req)->body);
+    std::vector<std::string> text(2);
+    std::vector<int> roles(2);
+    std::vector<int> finals(2);
+    json usage;
+    for (const std::string& data : sse.data) {
+        if (data == "[DONE]") {
+            continue;
+        }
+        const json chunk = json::parse(data);
+        if (chunk["choices"].empty()) {
+            usage = chunk["usage"];
+            continue;
+        }
+        ASSERT_EQ(chunk["choices"].size(), 1U);
+        const json& c = chunk["choices"][0];
+        const auto i = c["index"].get<std::size_t>();
+        ASSERT_LT(i, 2U);
+        roles[i] += c["delta"].contains("role") ? 1 : 0;
+        EXPECT_EQ(finals[i], 0) << "a chunk after the choice ended";
+        text[i] += c["delta"].value("content", "");
+        finals[i] += c["finish_reason"] == "length" ? 1 : 0;
+    }
+    EXPECT_EQ(text, (std::vector<std::string>{"abc", "abc"}));
+    EXPECT_EQ(roles, (std::vector<int>{1, 1}));
+    EXPECT_EQ(finals, (std::vector<int>{1, 1}));
+    EXPECT_EQ(usage["completion_tokens"], 6);
+    EXPECT_EQ(usage["prompt_tokens"], 26);
+    EXPECT_EQ(sse.data.back(), "[DONE]");
+}
+
+TEST(HttpApi, AStopStringEndsOnlyItsChoice) {
+    TestServer s(
+        {.fake = {
+             .reply = "one two three", .token_delay = 0ms, .eos_after = -1, .fail_after = -1}});
+    const auto res = s.post("/v1/completions",
+                            json{{"prompt", "x"}, {"max_tokens", 13}, {"n", 3}, {"stop", {"two"}}});
+    const json body = body_json(res);
+    ASSERT_EQ(body["choices"].size(), 3U) << res->body;
+    for (const json& c : body["choices"]) {
+        EXPECT_EQ(c["text"], "one ");
+        EXPECT_EQ(c["finish_reason"], "stop");
+    }
+    EXPECT_EQ(body["usage"]["completion_tokens"], 21);  // "one two" three times
 }
 
 TEST(HttpApi, KeepAliveCommentsWhileWaiting) {

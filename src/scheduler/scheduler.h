@@ -2,6 +2,7 @@
 // scheduler/scheduler.h: Scheduler, the token-budget step scheduler (ported from spike S3).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <unordered_map>
@@ -33,13 +34,15 @@ public:
     // kv must outlive the scheduler; the scheduler is its only user of allocate_slots/free.
     static Result<Scheduler> create(const SchedulerConfig& config, kv::KvManager& kv);
 
-    // Queues a request (FCFS). kInvalidArgument for an empty prompt or max_new_tokens < 1,
-    // kAlreadyExists for an id already queued or running, kResourceExhausted when its
-    // max_tokens() could never fit in the whole pool (rejected at the door, as S3 does).
+    // Queues a request (FCFS). kInvalidArgument for an empty prompt, max_new_tokens < 1 or more
+    // sequences (Request::choices) than max_num_seqs; kAlreadyExists for an id already queued or
+    // running; kResourceExhausted when its max_tokens() could never fit in the whole pool
+    // (rejected at the door, as S3 does), in no-evict mode with all its choices.
     Status add(Request request);
 
     // Removes a waiting or running request at a step boundary and frees its blocks. kNotFound
-    // when unknown. Returns nothing else: the caller already knows the id.
+    // when unknown. Returns nothing else: the caller already knows the id. Before the fork this
+    // drops the request's choices too; after it, each sequence is aborted by its own id.
     Status abort(RequestId id);
 
     // Plans the next step. An empty plan with has_work() true means no request can make progress
@@ -48,8 +51,10 @@ public:
 
     // Applies one executed step: num_computed += n for every item, appends the sampled token of
     // each item whose chunk reached the end of its tokens, then finishes requests that reached
-    // max_new_tokens (blocks freed) and returns them, in plan order. kInvalidArgument if a
-    // sample is missing for a completed chunk or given for an incomplete one or unknown request.
+    // max_new_tokens (blocks freed) and returns them, in plan order. A request with choices that
+    // completed its prompt is forked first: each choice becomes a running request right behind it,
+    // with the same prompt, its own first token and shared KV blocks. kInvalidArgument if a sample
+    // is missing for a completed chunk or given for an incomplete one or unknown request.
     Result<std::vector<Request>> update(const StepPlan& plan, const StepResult& result);
 
     [[nodiscard]] bool has_work() const noexcept { return !waiting_.empty() || !running_.empty(); }
@@ -60,6 +65,10 @@ public:
     [[nodiscard]] const std::vector<RequestId>& running() const noexcept { return running_; }
 
     [[nodiscard]] const std::deque<RequestId>& waiting() const noexcept { return waiting_; }
+
+    // The same in sequences: a request with choices counts as all of them.
+    [[nodiscard]] std::size_t running_sequences() const;
+    [[nodiscard]] std::size_t waiting_sequences() const;
 
     [[nodiscard]] const SchedulerConfig& config() const noexcept { return config_; }
 
@@ -76,7 +85,7 @@ public:
     // Scheduler and KV invariants, checked between steps (after update): the KV manager's own
     // check; every request in exactly one queue with a matching state; a running request's KV
     // table holds exactly num_computed tokens; a waiting or preempted request holds no table;
-    // num_computed <= num_tokens; output <= max_new_tokens; running <= max_num_seqs.
+    // num_computed <= num_tokens; output <= max_new_tokens; running sequences <= max_num_seqs.
     // kInternal naming the first broken rule.
     [[nodiscard]] Status check_invariants() const;
 
@@ -85,7 +94,9 @@ private:
 
     [[nodiscard]] int64_t tokens_for(const Request& r, int64_t budget) const;
     [[nodiscard]] bool fits_no_evict(const Request& candidate) const;
+    [[nodiscard]] int64_t blocks_to_finish(const Request& r) const;
     Status preempt(RequestId victim);
+    Status fork_choices(RequestId id, const std::unordered_map<RequestId, TokenId>& sampled);
 
     SchedulerConfig config_;
     kv::KvManager* kv_;

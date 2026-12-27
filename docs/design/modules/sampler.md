@@ -58,7 +58,7 @@ void launch_sample(const TensorView logits, const StateRows& rows,
 
 ## Not in v0.1.0
 
-Repetition and frequency penalties, n>1 (v0.2), sort-free top-p on GPU,
+Repetition and frequency penalties (v0.2), sort-free top-p on GPU,
 grammar masks.
 
 ## As built (T16, 2026-12-01, branch feat/T16-sampler)
@@ -87,8 +87,8 @@ unchanged and still serves the golden tests.
 | Counter (4 x 32 bit) | position low, position high, stream low, stream high |
 | Draw | `((word0 << 32 \| word1) >> 11) * 2^-53`, a double in [0, 1) |
 
-- `stream` is the sequence index inside a request (the choice index for `n` > 1; 0 otherwise).
-  It is **not** the server's request id: the interface sketch above said `seed xor request_id`,
+- `stream` is 0. Choice `c` of a request with `n` > 1 uses seed + `c` (ST3,
+  [RFC-0005](../../rfcs/0005-choices-as-sequences.md)), so a single request can repeat it. It is **not** the server's request id: the interface sketch above said `seed xor request_id`,
   but that would make the same seed give different text in two requests, against FR-D04. The
   request id stays out.
 - `position` is the sequence position of the token being sampled (prompt length + step).

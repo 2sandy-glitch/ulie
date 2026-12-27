@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <numeric>
 #include <span>
 #include <string>
 #include <string_view>
@@ -278,6 +279,38 @@ TEST_P(GpuTwin, MixedPrefillAndDecodeStepsEqualTheCpu) {
     }
 }
 
+TEST_P(GpuTwin, ACopiedKvBlockGivesTheSameLogits) {
+    // ST3: a sequence forked with its half-filled block copied decodes to the same bits as the
+    // original, and a later write into the copy leaves the original alone.
+    Step prompt = with_table({0, 2}, {4, 9});
+    for (int32_t p = 0; p < 6; ++p) {
+        prompt.ids.push_back((p * 7 + 3) % 64);
+        prompt.positions.push_back(p);
+        prompt.token_seq.push_back(0);
+    }
+    prompt.logit_tokens = {5};
+    std::vector<float> logits(vocab_);
+    ASSERT_TRUE(gpu_->forward_paged(prompt.batch(), logits).ok());
+    ASSERT_TRUE(gpu_->copy_kv_block(9, 20).ok());
+    const auto decode = [&](int32_t last_block, int32_t token) {
+        Step d = with_table({0, 2}, {4, last_block});
+        d.ids = {token};
+        d.positions = {6};
+        d.token_seq = {0};
+        d.logit_tokens = {0};
+        std::vector<float> out(vocab_);
+        EXPECT_TRUE(gpu_->forward_paged(d.batch(), out).ok());
+        return out;
+    };
+    const std::vector<float> original = decode(9, 11);
+    const std::vector<float> other = decode(20, 12);  // writes slot 2 of the copy
+    EXPECT_NE(original, other);
+    EXPECT_EQ(decode(20, 11), original);
+    EXPECT_EQ(decode(9, 11), original);
+    EXPECT_EQ(gpu_->copy_kv_block(0, 32).code(), ulie::ErrorCode::kOutOfRange);
+    EXPECT_EQ(gpu_->copy_kv_block(-1, 0).code(), ulie::ErrorCode::kOutOfRange);
+}
+
 TEST_P(GpuTwin, BadInputsGiveTypedErrors) {
     std::vector<float> logits(vocab_);
     const std::vector<int32_t> indptr{0, 1};
@@ -518,6 +551,37 @@ TEST_P(GpuDecodeGraphs, Int8KvIsCloseToFp32AndReplaysExactly) {
     std::cout << "[int8 kv] largest logit error " << err << ", largest logit " << scale << "\n";
     EXPECT_GT(err, 0.0F);
     EXPECT_LT(err, 0.05F * scale);  // a wiring check (wrong scale or row), not a quality bar
+}
+
+// int8 KV (ST2) with the copy-on-write copy of ST3: keys, values and scales all move, and a later
+// write into the copy leaves the original alone.
+TEST_P(GpuDecodeGraphs, ACopiedInt8KvBlockGivesTheSameLogits) {
+    auto model = make(DecodeGraphs::kOff, false, 8, DType::kI8);
+    ASSERT_TRUE(model);
+    const auto forward = [&](std::vector<int32_t> ids, int32_t first, int32_t last_block) {
+        std::vector<int32_t> positions(ids.size());
+        std::iota(positions.begin(), positions.end(), first);
+        const std::vector<int32_t> seq(ids.size(), 0);
+        const std::vector<int32_t> indptr{0, 2};
+        const std::vector<int32_t> blocks{4, last_block};
+        const std::vector<int32_t> last{static_cast<int32_t>(ids.size() - 1)};
+        std::vector<float> out(vocab_);
+        const ulie::Status status = model->forward_paged({.token_ids = ids,
+                                                          .positions = positions,
+                                                          .token_seq = seq,
+                                                          .indptr = indptr,
+                                                          .indices = blocks,
+                                                          .logit_tokens = last},
+                                                         out);
+        EXPECT_TRUE(status.ok()) << status.to_string();
+        return out;
+    };
+    forward({3, 10, 17, 24, 31, 38}, 0, 9);
+    ASSERT_TRUE(model->copy_kv_block(9, 20).ok());
+    const std::vector<float> original = forward({11}, 6, 9);
+    EXPECT_NE(forward({12}, 6, 20), original);
+    EXPECT_EQ(forward({11}, 6, 20), original);
+    EXPECT_EQ(forward({11}, 6, 9), original);
 }
 
 std::string graphs_name(

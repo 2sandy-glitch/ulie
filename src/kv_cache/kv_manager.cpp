@@ -79,6 +79,9 @@ Status KvManager::fork(RequestId parent, RequestId child) {
         diffs_.push_back({DiffOp::kAppend, child, static_cast<int32_t>(i), copy.blocks()[i]});
     }
     tables_.emplace(child, std::move(copy));
+    if (const auto keyed = registered_.find(parent); keyed != registered_.end()) {
+        registered_[child] = keyed->second;  // the shared full blocks carry their keys already
+    }
     return {};
 }
 

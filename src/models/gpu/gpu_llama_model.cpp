@@ -785,6 +785,18 @@ Status GpuLlamaModel::trace_hidden(const cpu::TraceFn* trace, cpu::TracePoint po
     return {};
 }
 
+Status GpuLlamaModel::copy_kv_block(int32_t src, int32_t dst) {
+    if (src < 0 || dst < 0) {
+        return Status::out_of_range("gpu model: copy_kv_block id outside the pool");
+    }
+    for (const ulie::gpu::PagedKvView& layer : kv_) {
+        ULIE_RETURN_IF_ERROR(
+            ulie::gpu::paged_kv_copy_block(*device_, layer, static_cast<std::size_t>(src),
+                                           static_cast<std::size_t>(dst), *stream_));
+    }
+    return {};
+}
+
 // Queues one staged step: the input copy, the forward pass, and the copies of the logits and the
 // counters to pinned host memory. Depends on nothing but `step`, the model and device memory, so
 // it runs eagerly or under graph capture alike (D29). `trace` (eager only) waits for the stream.
