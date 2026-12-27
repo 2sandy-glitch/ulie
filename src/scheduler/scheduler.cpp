@@ -255,6 +255,10 @@ Result<std::vector<Request>> Scheduler::update(const StepPlan& plan, const StepR
         if (const auto s = sampled.find(it.id); s != sampled.end()) {
             r.output.push_back(s->second);
         }
+        // Sliding window (T37): blocks the request's next token can no longer see go back.
+        if (config_.kv_free_window > 0 && !r.done()) {
+            ULIE_RETURN_IF_ERROR(kv_->free_outside_window(it.id, config_.kv_free_window).status());
+        }
     }
     std::vector<Request> done;
     for (const ScheduledItem& it : plan.items) {

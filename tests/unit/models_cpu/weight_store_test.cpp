@@ -4,11 +4,16 @@
 
 #include "models/cpu/weight_store.h"
 
+#include <array>
+#include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <numeric>
 #include <random>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,6 +37,7 @@ using ulie::loader::testing::Bytes;
 using ulie::loader::testing::TempDir;
 using ulie::models::ModelConfig;
 using ulie::models::cpu::convert_tensor_to_f32;
+using ulie::models::cpu::convert_tensor_to_half;
 using ulie::models::cpu::WeightStore;
 using ulie::models::cpu::testing::append;
 using ulie::models::cpu::testing::values;
@@ -74,6 +80,70 @@ TEST(ConvertTensor, RejectsWrongSizeAndIntegerDtypes) {
     const TensorInfo i32{.name = "ids", .dtype = DType::kI32, .shape = {2}};
     std::vector<float> two(2);
     EXPECT_EQ(convert_tensor_to_f32(i32, data, two).code(), ulie::ErrorCode::kUnsupported);
+}
+
+// Straight to 16 bits (ST9): the result equals widening to FP32 and rounding, for every 16-bit
+// pattern that is a number, from an odd address and for more elements than one internal chunk.
+TEST(ConvertTensorToHalf, EqualsWideningThenRounding) {
+    std::vector<uint16_t> patterns(65536);
+    std::iota(patterns.begin(), patterns.end(), uint16_t{0});
+    for (const DType from : {DType::kF32, DType::kBF16, DType::kF16}) {
+        for (const DType to : {DType::kBF16, DType::kF16}) {
+            SCOPED_TRACE(std::string(ulie::dtype_name(from)) + " to " +
+                         std::string(ulie::dtype_name(to)));
+            Bytes data(1);
+            std::vector<uint16_t> want;
+            for (const uint16_t p : patterns) {
+                // F32 sources: the pattern as the top bits, with low bits set so rounding matters.
+                const float v = from == DType::kF32
+                                    ? std::bit_cast<float>((uint32_t{p} << 16U) | 0x9234U)
+                                : from == DType::kBF16 ? ulie::bf16_bits_to_f32(p)
+                                                       : ulie::f16_bits_to_f32(p);
+                const uint16_t h =
+                    to == DType::kBF16 ? ulie::f32_to_bf16_bits(v) : ulie::f32_to_f16_bits(v);
+                const bool overflows =
+                    to == DType::kF16 && std::isfinite(v) && (h & 0x7FFFU) == 0x7C00U;
+                if (std::isnan(v) || overflows) {
+                    continue;
+                }
+                want.push_back(h);
+                std::array<std::byte, 4> raw{};
+                if (from == DType::kF32) {
+                    std::memcpy(raw.data(), &v, 4);
+                } else {
+                    std::memcpy(raw.data(), &p, 2);
+                }
+                data.insert(data.end(), raw.begin(),
+                            raw.begin() + static_cast<std::ptrdiff_t>(ulie::dtype_size(from)));
+            }
+            ASSERT_GT(want.size(), 20000U);
+            const TensorInfo info{.name = "t", .dtype = from, .shape = {}};
+            std::vector<uint16_t> got(want.size());
+            const std::span<const std::byte> bytes(data.data() + 1, data.size() - 1);
+            const ulie::Status s = convert_tensor_to_half(info, bytes, to, got);
+            ASSERT_TRUE(s.ok()) << s.to_string();
+            EXPECT_EQ(got, want);
+        }
+    }
+}
+
+TEST(ConvertTensorToHalf, RefusesOverflowWrongSizeAndDtypes) {
+    std::vector<uint16_t> out(2);
+    Bytes data;
+    append(data, {1.0F, 1.0e6F}, DType::kF32);
+    const TensorInfo f32{.name = "big", .dtype = DType::kF32, .shape = {2}};
+    const ulie::Status overflow = convert_tensor_to_half(f32, data, DType::kF16, out);
+    EXPECT_EQ(overflow.code(), ulie::ErrorCode::kOutOfRange);  // would become infinity
+    EXPECT_NE(overflow.message().find("big"), std::string::npos) << overflow.to_string();
+    EXPECT_TRUE(convert_tensor_to_half(f32, data, DType::kBF16, out).ok());
+    std::vector<uint16_t> three(3);
+    EXPECT_EQ(convert_tensor_to_half(f32, data, DType::kBF16, three).code(),
+              ulie::ErrorCode::kInvalidArgument);
+    EXPECT_EQ(convert_tensor_to_half(f32, data, DType::kF32, out).code(),
+              ulie::ErrorCode::kUnsupported);
+    const TensorInfo i32{.name = "ids", .dtype = DType::kI32, .shape = {2}};
+    EXPECT_EQ(convert_tensor_to_half(i32, data, DType::kBF16, out).code(),
+              ulie::ErrorCode::kUnsupported);
 }
 
 TEST(WeightStore, LoadsEveryTensorAsF32AndFillsTheLayerView) {
