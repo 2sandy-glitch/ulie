@@ -170,6 +170,21 @@ per admission mode with the full invariant after every step and every output che
 page table. Qwen3-0.6B through `ulie serve`: same text with the cache on and off; 96 of 175 prompt
 tokens served from the cache. The GPU re-run is part of T34.
 
+## As built (T37, 2026-12-11, branch feat/T37-sliding-window)
+
+Sliding window: `KvManager::free_outside_window(request, window)`, called after a step, gives back
+every block wholly before the next query's first visible key (`num_tokens - window + 1`). The
+slot becomes `kNullBlock`, so later positions keep their blocks, and a `kReplace` diff records it
+(D28). A partly filled last block always stays. Null slots are skipped by fork and release, keep
+the prefix-cache hash chain (it hashes tokens, not blocks), and are allowed only as a prefix of a
+table. Freeing is only done when every layer uses the same window (`kv_free_window`), as all
+layers share one table. The scheduler calls it for every running request after each step.
+
+Tests: 4 manager tests, a window op in the random-ops property test (and so in `kv_ops_fuzz`), and
+an engine test: a windowed tiny model gives every request its alone tokens with chunked prefill,
+prefix caching and preemption, with at most 4 x 3 + 2 blocks in use (the test fails with freeing
+off).
+
 ## Not in v0.1.0
 
 Copy-on-write for n>1 (v0.2; ref counts are there from day one), int8 KV (v0.2), FP8 KV,

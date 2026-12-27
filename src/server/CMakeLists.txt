@@ -10,6 +10,7 @@ ulie_add_module(server SOURCES
   runners/fake_runner.cpp
   generation.cpp
   text/hf_text_codec.cpp
+  text/logprob_track.cpp
   http/httplib_server.cpp
   openai/openai_json.cpp
   openai/request_parser.cpp

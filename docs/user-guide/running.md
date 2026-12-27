@@ -161,6 +161,18 @@ of the start-up sequence (device check, memory plan, warm-up) are not in the T17
 | See final settings without loading | `ulie serve --model DIR --print-config` (works since T04) |
 | Check a new machine | `ulie doctor && ulie selftest` |
 
+## Run it in a container
+
+Three images, built from this repository (none is published yet): `ulie:cpu`, `ulie:cuda`, `ulie:rocm`.
+They run as a non-root user and hold no model weights; the model folder is mounted read-only.
+
+```sh
+make images IMAGES=cpu
+docker run --rm -p 127.0.0.1:8000:8000 -v /path/to/model:/models:ro ulie:cpu
+```
+
+GPU flags, settings, health check, compose file: [docker/README.md](../../docker/README.md).
+
 ## After v0.1.0
 
-Docker images (v0.2), YAML config file (TOML works today), multi-GPU, worker process mode.
+YAML config file (TOML works today), multi-GPU, worker process mode.

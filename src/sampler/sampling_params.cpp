@@ -49,6 +49,9 @@ Status validate(const SamplingParams& p, int64_t vocab_size) {
     if (p.max_tokens < 1) {
         return bad("max_tokens", std::to_string(p.max_tokens), "1 or more");
     }
+    if (p.logprobs.has_value() && (*p.logprobs < 0 || *p.logprobs > kMaxLogprobs)) {
+        return bad("logprobs", std::to_string(*p.logprobs), "0 to " + std::to_string(kMaxLogprobs));
+    }
     for (const int32_t id : p.stop_token_ids) {
         ULIE_RETURN_IF_ERROR(check_token_id("stop_token_ids", id, vocab_size));
     }

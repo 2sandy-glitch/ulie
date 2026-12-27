@@ -131,6 +131,15 @@ ulie_add_gtest(ulie_mutation_self_tests
 target_compile_definitions(ulie_mutation_self_tests PRIVATE
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 
+# Log-probabilities of the engine (ST4) against log_softmax of the golden logits, within the limit
+# derived from the locked FP32 logit rule. Same weights and skip rule as the forward goldens.
+ulie_add_gtest(ulie_logprob_golden_tests
+  SOURCES integration/models/logprob_golden_test.cpp
+  LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_compile_definitions(ulie_logprob_golden_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
 # Batch invariance of the paged CPU forward (T14, D27): the 8 golden prompts of each model run
 # together in mixed prefill/decode batches must give every prompt bit-identical logits to running
 # it alone. Same weights and skip rule as the forward goldens.
@@ -199,7 +208,7 @@ if(ULIE_BACKEND_CUDA)
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
             unit/backend_gpu/gpu_gemm_w16_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
-            unit/backend_gpu/gpu_sampler_test.cpp
+            unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
             unit/backend_gpu/gpu_compat_test.cu
     LINK ulie::backend_cuda ulie::backend_cpu ulie::sampler nlohmann_json::nlohmann_json
@@ -212,7 +221,7 @@ elseif(ULIE_BACKEND_HIP)
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
             unit/backend_gpu/gpu_gemm_w16_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
-            unit/backend_gpu/gpu_sampler_test.cpp
+            unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
             unit/backend_gpu/gpu_compat_test.cu
     LINK ulie::backend_hip ulie::backend_cpu ulie::sampler nlohmann_json::nlohmann_json
@@ -228,8 +237,8 @@ endif()
 if(TARGET ulie_engine_gpu)
   # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
   ulie_add_gtest(ulie_models_gpu_tests
-    SOURCES unit/models_gpu/gpu_llama_model_test.cpp
-    LINK ulie::models_gpu
+    SOURCES unit/models_gpu/gpu_llama_model_test.cpp unit/models_gpu/gpu_windowed_engine_test.cpp
+    LINK ulie::engine_gpu ulie::models_gpu
     LABELS unit)
   target_include_directories(ulie_models_gpu_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
@@ -280,6 +289,7 @@ ulie_add_gtest(ulie_sampler_tests
     unit/sampler/logit_filters_test.cpp
     unit/sampler/sampler_test.cpp
     unit/sampler/stop_checker_test.cpp
+    unit/sampler/token_logprobs_test.cpp
   LINK ulie::sampler ulie::backend_cpu
   LABELS unit)
 

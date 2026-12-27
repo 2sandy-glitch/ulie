@@ -19,6 +19,7 @@
 #include "engine/model_runner.h"
 #include "engine/state_rows.h"
 #include "kv_cache/kv_manager.h"
+#include "models/attention_window.h"
 #include "sampler/sampling_params.h"
 #include "scheduler/request.h"
 #include "scheduler/scheduler.h"
@@ -117,13 +118,18 @@ Result<std::unique_ptr<Engine>> Engine::create(const EngineConfig& config,
     if (!make_runner) {
         return Status::invalid_argument("engine: a runner factory is required");
     }
-    std::unique_ptr<Engine> e(new Engine(config, model_config, std::move(sink), log));
+    // Blocks outside a window every layer shares go back after each step, on the CPU (T37) and the
+    // GPU (T38). Safe on both: execute() returns only when the step's reads and writes are done,
+    // and a later step's attention neither reads nor checks blocks before the window.
+    EngineConfig effective = config;
+    effective.scheduler.kv_free_window = models::kv_free_window(model_config);
+    std::unique_ptr<Engine> e(new Engine(effective, model_config, std::move(sink), log));
     ULIE_ASSIGN_OR_RETURN(
         kv::KvManager kv,
         kv::KvManager::create({.num_blocks = config.num_blocks, .block_size = config.block_size}));
     e->kv_ = std::make_unique<kv::KvManager>(std::move(kv));
     ULIE_ASSIGN_OR_RETURN(scheduler::Scheduler sched,
-                          scheduler::Scheduler::create(config.scheduler, *e->kv_));
+                          scheduler::Scheduler::create(effective.scheduler, *e->kv_));
     e->scheduler_ = std::make_unique<scheduler::Scheduler>(std::move(sched));
     ULIE_ASSIGN_OR_RETURN(e->runner_, make_runner(e->rows_));
     e->stats_.max_waiting = config.max_waiting;
@@ -408,12 +414,13 @@ Result<bool> Engine::step() {
     return ran || !in.submits.empty() || !in.cancels.empty() || in.cancel_all;
 }
 
-Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, const scheduler::StepResult& result,
+Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, scheduler::StepResult& result,
                            std::vector<scheduler::Request>& finished) {
-    for (const auto& [id, token] : result.sampled) {
+    for (std::size_t i = 0; i < result.sampled.size(); ++i) {
+        const auto [id, token] = result.sampled[i];
         const scheduler::Request* live = scheduler_->find(id);
         const auto fin = std::ranges::find_if(
-            finished, [id](const scheduler::Request& r) { return r.id == id; });
+            finished, [want = id](const scheduler::Request& r) { return r.id == want; });
         if (live == nullptr && fin == finished.end()) {
             return Status::internal("engine: sampled request " + std::to_string(id) +
                                     " is neither running nor finished");
@@ -440,6 +447,9 @@ Status Engine::finish_step(const scheduler::StepPlan& /*plan*/, const scheduler:
             finish = FinishReason::kLength;
         }
         EngineOutput out = output(id, {token}, finish, {}, done, state);
+        if (state.params.logprobs.has_value()) {
+            out.logprobs.push_back(std::move(result.logprobs[i]));
+        }
         if (finish != FinishReason::kNone) {
             ULIE_RETURN_IF_ERROR(rows_.release(id));
         }

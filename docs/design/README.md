@@ -190,7 +190,8 @@ changing kernel contracts.
 - **Fixed-address inputs.** Token ids, positions, `idx_mapping`, page-table arrays and sizes live in
   device buffers allocated once at their maximum size. Own kernels read sizes from device memory.
   Vendor GEMM (cuBLAS, hipBLAS) takes its sizes as host arguments, which a graph records at
-  capture; how graphs handle that (one graph per batch-size bucket) is designed in task ST1.
+  capture, so there is one graph per step shape: batch size, logit rows and split-KV range count
+  ([models, ST1](modules/models.md#as-built-st1-branch-featst1-decode-graphs)).
 - **One `forward(StepInputs&)`** is used for warm-up, for graph capture and for normal runs.
 - **Pinned staging ring.** Host-written inputs go into one of K >= 2 pinned slots. A slot is reused
   only after the event of the step that read it has fired. This avoids the race where the host

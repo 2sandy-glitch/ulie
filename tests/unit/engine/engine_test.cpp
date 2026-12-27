@@ -13,6 +13,7 @@
 
 #include "engine/engine.h"
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -22,6 +23,7 @@
 #include <mutex>
 #include <new>
 #include <random>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -33,6 +35,7 @@
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/sampling_params.h"
 #include "sampler/stop_checker.h"
+#include "sampler/token_logprobs.h"
 #include "tiny_model_util.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
@@ -62,6 +65,7 @@ constexpr const char* kConfig = R"({
 
 struct Collected {
     std::vector<int32_t> tokens;
+    std::vector<ulie::sampler::TokenLogprobs> logprobs;  // ST4: one per token, or none
     FinishReason finish = FinishReason::kNone;
     int finals = 0;
     int64_t completion = 0;
@@ -85,6 +89,7 @@ public:
             }
         }
         c.tokens.insert(c.tokens.end(), out.tokens.begin(), out.tokens.end());
+        c.logprobs.insert(c.logprobs.end(), out.logprobs.begin(), out.logprobs.end());
         c.completion = out.completion_tokens;
         if (out.finish != FinishReason::kNone) {
             c.finish = out.finish;
@@ -302,6 +307,117 @@ TEST_F(TinyEngine, PrefixCacheOnEqualsOffBitwise) {
     EXPECT_GT(stats[2].prefix_hit_tokens, 0U);
     EXPECT_GE(stats[1].prefix_query_tokens, stats[1].prefix_hit_tokens);
     EXPECT_EQ(stats[1].kv_blocks_used, 0);  // cached blocks are evictable, not used
+}
+
+// Sliding window (T37): the same tiny model with a window of 4 on both layers. Running requests
+// give back the blocks their next token cannot see, so they hold at most 3 blocks of 4 (keys
+// p-3..p span two blocks, plus the block being filled), yet every request still gets exactly the
+// tokens it gets alone, with chunked prefill, prefix caching and preemption.
+class TinyWindowedEngine : public TinyEngine {
+protected:
+    void SetUp() override {
+        std::string config(kConfig);
+        config.insert(
+            config.rfind('}'),
+            R"(, "use_sliding_window": true, "sliding_window": 4, "max_window_layers": 0)");
+        write_text(dir_ / "config.json", config);
+        auto parsed = ulie::models::parse_model_config(config);
+        ASSERT_TRUE(parsed.ok()) << parsed.status().to_string();
+        ulie::models::cpu::testing::write_model(*parsed, dir_ / "model.safetensors", true);
+        kernels_ = ulie::cpu::cpu_kernels();
+        kernels_.gemm = ulie::cpu::gemm_blocked;
+        auto model = LlamaCpuModel::load(dir_.path(), nullptr, kernels_);
+        ASSERT_TRUE(model.ok()) << model.status().to_string();
+        model_ = std::make_unique<LlamaCpuModel>(std::move(model).value());
+        ASSERT_EQ(model_->kv_free_window(), 4U);
+    }
+
+    // Steps until idle like run_to_idle, returning the most KV blocks in use after a step.
+    static int64_t run_tracking_blocks(Engine& e) {
+        int64_t peak = 0;
+        for (int i = 0; i < 10000; ++i) {
+            auto ran = e.step();
+            EXPECT_TRUE(ran.ok()) << ran.status().to_string();
+            const ulie::Status inv = e.check_invariants();
+            EXPECT_TRUE(inv.ok()) << inv.to_string();
+            peak = std::max(peak, static_cast<int64_t>(e.stats().kv_blocks_used));
+            if (!ran.ok() || !*ran) {
+                break;
+            }
+        }
+        return peak;
+    }
+};
+
+TEST_F(TinyWindowedEngine, FreesOldBlocksAndStillEqualsAlone) {
+    EngineConfig roomy = small_config();
+    EngineConfig cached = roomy;
+    cached.scheduler.enable_prefix_caching = true;
+    EngineConfig tight = roomy;
+    tight.scheduler.admission = AdmissionMode::kRecompute;
+    tight.num_blocks = 10;
+    const auto reqs = requests(8, 5);
+    const std::vector<EngineConfig> configs = {roomy, cached, tight};
+    for (std::size_t c = 0; c < configs.size(); ++c) {
+        auto e = make(configs[c]);
+        ASSERT_NE(e, nullptr);
+        for (EngineRequest r : reqs) {
+            r.id += 1000 * c;
+            ASSERT_TRUE(e->submit(r).ok());
+        }
+        const int64_t peak = run_tracking_blocks(*e);
+        // After a step, each of at most 4 running requests holds at most 3 blocks; a prefill
+        // chunk of up to 8 tokens may hold 2 more before its step ends.
+        EXPECT_LE(peak, 4 * 3 + 2) << "config " << c;
+        EXPECT_EQ(e->stats().kv_blocks_used, 0);
+    }
+    const auto got = out_.snapshot();
+    expect_equal_alone(reqs);
+    for (const EngineRequest& r : reqs) {
+        EXPECT_EQ(got.at(r.id + 1000).tokens, got.at(r.id).tokens) << "prefix cache, " << r.id;
+        EXPECT_EQ(got.at(r.id + 2000).tokens, got.at(r.id).tokens) << "tight pool, " << r.id;
+    }
+}
+
+TEST_F(TinyEngine, LogprobsComeFromTheRawLogitsAndChangeNoToken) {
+    // ST4: half the requests ask for log-probabilities. Every request keeps the tokens it gets
+    // alone, and each value equals the log-softmax of the raw logits of the sequence run alone:
+    // temperature, top-k and logit bias change which token is picked, never its log-probability.
+    auto reqs = requests(8, 31);
+    for (std::size_t i = 0; i < reqs.size(); ++i) {
+        reqs[i].params.logit_bias = {{5, 1.5F}};
+        if (i % 4 < 2) {
+            reqs[i].params.logprobs = static_cast<int32_t>(i);
+        }
+    }
+    auto e = make(small_config());
+    ASSERT_NE(e, nullptr);
+    for (const auto& r : reqs) {
+        ASSERT_TRUE(e->submit(r).ok());
+    }
+    run_to_idle(*e);
+    expect_equal_alone(reqs);
+    const auto got = out_.snapshot();
+    for (const EngineRequest& r : reqs) {
+        SCOPED_TRACE(r.id);
+        const Collected& c = got.at(r.id);
+        if (!r.params.logprobs.has_value()) {
+            EXPECT_TRUE(c.logprobs.empty());
+            continue;
+        }
+        ASSERT_EQ(c.logprobs.size(), c.tokens.size());
+        ulie::sampler::StopChecker stop(r.params, {});
+        auto alone = ulie::engine::sample_generate(
+            *model_, r.prompt, r.params, *r.params.seed, stop,
+            [&](const ulie::engine::SampleStep& s) {
+                const auto want =
+                    ulie::sampler::token_logprobs(s.logits, s.token, *r.params.logprobs);
+                EXPECT_EQ(c.logprobs[s.step].logprob, want.logprob) << s.step;
+                EXPECT_EQ(c.logprobs[s.step].top, want.top) << s.step;
+                return ulie::Status{};
+            });
+        ASSERT_TRUE(alone.ok());
+    }
 }
 
 TEST_F(TinyEngine, ReportsThePromptTokensServedFromThePrefixCache) {

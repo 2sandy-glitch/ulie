@@ -15,6 +15,7 @@
 #include "kv_cache/blocks/block_table_diff.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/philox.h"
+#include "sampler/token_logprobs.h"
 #include "scheduler/request.h"
 #include "ulie/status.h"
 
@@ -99,6 +100,10 @@ Result<scheduler::StepResult> StepBatch::sample(const scheduler::StepPlan& plan,
         const std::span<const float> row = logits.subspan(r * vocab, vocab);
         ULIE_ASSIGN_OR_RETURN(const int32_t token, sampler.sample(row, state.params, key));
         result.sampled.emplace_back(item.id, token);
+        if (state.params.logprobs.has_value()) {
+            result.logprobs.resize(logit_slots_.size());
+            result.logprobs[r] = sampler::token_logprobs(row, token, *state.params.logprobs);
+        }
     }
     return result;
 }
