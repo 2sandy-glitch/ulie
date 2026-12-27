@@ -251,10 +251,8 @@ How a GPU stores the weights (#59). Merged into `dev/dec-2026` on 2026-12-22 (PR
 | Kernels | same | Projections and the LM head use the 16-bit GEMM chain from the [ops registry](ops-registry.md#as-built-st8-branch-featst8-bf16-weights) (vendor `GemmEx`, else generic); the token lookup uses `embedding_w16`. The `GemmEx` scratch for the widest GEMM input is taken at `create()`, so a step still allocates nothing. "model on gpu" logs `weights_dtype` |
 | Setting | `gpu-weight-dtype` (`ULIE_GPU_WEIGHT_DTYPE`) | Default `auto`. `ulie serve` and `ulie bench` resolve it per device ([configuration](../../user-guide/configuration.md)) |
 
-The host still loads the checkpoint and widens it to FP32 (`WeightStore`, T11) before the 16-bit
-upload, so loading a 16-bit GPU model still needs an FP32 copy of the weights in host memory
-(`ulie serve` frees it after the upload, `ulie bench` keeps it). Loading 16-bit weights without
-that copy is ST9 (#169); see [loader](loader.md#note-16-bit-gpu-weights-st8-and-the-fp32-host-copy-st9).
+Since [ST9](#as-built-st9-2026-12-24) the 16-bit weights come straight from the checkpoint; ST8 itself
+still widened everything to FP32 on the host first.
 
 Agreement with Hugging Face (RTX A4000, `GpuW16Golden`, information only: `tolerances.json` has
 no 16-bit rule yet, D27). Qwen3-0.6B in BF16 and in FP16 gives the HF greedy ids on 8/8 prompts,
@@ -337,6 +335,27 @@ two forward and eight tokenizer golden cases fail with "missing golden manifest"
 
 The GPU part came with [T38](kernels.md#as-built-t38-2026-12-24); the Mistral-7B run on the A4000 is
 T39 (D47).
+
+## As built (ST9, 2026-12-24)
+
+16-bit GPU weights without an FP32 host copy (#169).
+
+| Part | What |
+|---|---|
+| `GpuLlamaModel::load(dir, device, limits, logger, kernels)` | With `bf16` or `f16`: opens the checkpoint, validates it, and converts each large tensor from its file dtype to the upload buffer 4 Mi elements at a time; pages already read are released. With `f32`: the FP32 host model as before, freed after the upload |
+| `create(host, ...)` | Unchanged for callers; both go through one upload routine that reads tensors by Hugging Face name |
+| `convert_tensor_to_half` (`cpu/weight_store.h`) | Equal to widening to FP32 and rounding to nearest even; the same dtype is a plain copy |
+| `make_layer_shape`, `make_inv_freq` | Taken out of `LlamaCpuModel::from_parts`, shared by both models |
+| `ulie serve` | On a GPU reads only `config.json` before the weights go to the device |
+| `ulie bench` | The FP32 host copy is made for the FP32 golden gate and freed after it; the benchmark model loads from the files |
+| Log | "model on gpu" has `weights_from`: `checkpoint` or `f32 host copy` |
+
+To get the old path: `gpu-weight-dtype f32`.
+
+Checked on the RTX A4000: `GpuLlamaModel.LoadEqualsCreateBitForBit` (4 families, FP32, BF16 and FP16,
+files that mix three dtypes) gives identical logits; `ctest -LE golden` 906 of 906 (20 skipped);
+`ulie_gpu_golden_tests`, which now load this way, 94 of 94 (4 skipped). Peak host memory with
+Qwen2.5-3B: 12,356-17,767 -> 595 MiB ([results](../../../results/models/2026-12-24-pc-1-direct-16bit-load/README.md)).
 
 ## Decisions
 

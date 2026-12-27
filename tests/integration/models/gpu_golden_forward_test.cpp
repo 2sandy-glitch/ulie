@@ -44,7 +44,7 @@
 #include "engine/gpu/gpu_model_runner.h"
 #include "golden_files.h"
 #include "gpu_device.h"
-#include "models/cpu/llama_cpu_model.h"
+#include "models/cpu/llama_cpu_model.h"  // PagedBatch
 #include "models/gpu/gpu_llama_model.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
@@ -57,7 +57,6 @@ namespace {
 
 namespace fs = std::filesystem;
 using nlohmann::json;
-using ulie::models::cpu::LlamaCpuModel;
 using ulie::models::gpu::GpuKernelOptions;
 using ulie::models::gpu::GpuLlamaModel;
 using ulie::models::gpu::GpuModelLimits;
@@ -213,9 +212,8 @@ protected:
         if (model_dir == scratch) {
             overridden_ = scratch;
         }
-        auto host = LlamaCpuModel::load(model_dir, nullptr);
-        ASSERT_TRUE(host.ok()) << host.status().to_string();
-        auto model = GpuLlamaModel::create(*host, *device_, kLimits, &log_, kernels);
+        // 16-bit weights go from the file straight to the GPU (ST9), as `ulie serve` loads them.
+        auto model = GpuLlamaModel::load(model_dir, *device_, kLimits, &log_, kernels);
         ASSERT_TRUE(model.ok()) << model.status().to_string();
         model_ = std::move(model).value();
         std::cout << "[gpu golden] " << name_ << " on " << device_->id() << ", gemm "

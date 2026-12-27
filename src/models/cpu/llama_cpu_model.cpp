@@ -51,8 +51,7 @@ std::size_t LlamaCpuModel::kv_free_window() const noexcept {
     return static_cast<std::size_t>(models::kv_free_window(config_));
 }
 
-Result<LlamaCpuModel> LlamaCpuModel::from_parts(ModelConfig config, WeightStore weights,
-                                                const ulie::cpu::CpuKernels& kernels) {
+LayerShape make_layer_shape(const ModelConfig& config) {
     LayerShape shape;
     shape.hidden = static_cast<std::size_t>(config.hidden_size);
     shape.heads = static_cast<std::size_t>(config.num_attention_heads);
@@ -63,8 +62,12 @@ Result<LlamaCpuModel> LlamaCpuModel::from_parts(ModelConfig config, WeightStore 
     shape.rms_eps = static_cast<float>(config.rms_norm_eps);
     // scaling = head_dim ** -0.5 (python double), applied to float32 scores: float32.
     shape.attn_scale = static_cast<float>(std::pow(static_cast<double>(config.head_dim), -0.5));
+    return shape;
+}
 
-    std::vector<float> inv_freq(shape.head_dim / 2);
+Result<std::vector<float>> make_inv_freq(const ModelConfig& config) {
+    const auto head_dim = static_cast<std::size_t>(config.head_dim);
+    std::vector<float> inv_freq(head_dim / 2);
     ulie::cpu::Llama3RopeScaling llama3;
     const ulie::cpu::Llama3RopeScaling* scaling = nullptr;
     if (config.rope_scaling.type == RopeScalingType::kLlama3) {
@@ -76,7 +79,14 @@ Result<LlamaCpuModel> LlamaCpuModel::from_parts(ModelConfig config, WeightStore 
         scaling = &llama3;
     }
     ULIE_RETURN_IF_ERROR(
-        ulie::cpu::rope_inv_freq(shape.head_dim, config.rope_theta, scaling, inv_freq.data()));
+        ulie::cpu::rope_inv_freq(head_dim, config.rope_theta, scaling, inv_freq.data()));
+    return inv_freq;
+}
+
+Result<LlamaCpuModel> LlamaCpuModel::from_parts(ModelConfig config, WeightStore weights,
+                                                const ulie::cpu::CpuKernels& kernels) {
+    const LayerShape shape = make_layer_shape(config);
+    ULIE_ASSIGN_OR_RETURN(std::vector<float> inv_freq, make_inv_freq(config));
     if (weights.weights().layers.size() != static_cast<std::size_t>(config.num_hidden_layers)) {
         return Status::invalid_argument(
             "model: weights have " + std::to_string(weights.weights().layers.size()) +
