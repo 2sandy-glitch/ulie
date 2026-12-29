@@ -398,6 +398,50 @@ golden prompts, 109 of 128 steps; the first differences are at gaps of 0.024 and
 best tokens. One rough speed run, BF16 -> INT8: decode 56 -> 60 tok/s, prefill 1,808 -> 1,383, eight
 users 261 -> 176. Mistral-7B itself still has to run on the RTX A4000 (#187).
 
+## As built (T49, branch feat/T49-memory-fit)
+
+Says before loading whether a model fits on the GPU, and how much context is left (D32, NFR-R01). This
+is the part of T49 that does not need the INT4 kernels.
+
+| Part | What |
+|---|---|
+| `plan_memory` (`memory_plan.h`) | The bytes of every buffer `GpuLlamaModel` takes, from `config.json`, the dtypes and the step limits: weights, KV blocks, workspace. Host code; no GPU needed |
+| `check_memory_fit` (`memory_fit.h`) | Runs before anything large is allocated or read. Logs "memory plan" (below) and refuses a model that cannot fit |
+| `options_that_fit` | The settings the refusal names: a smaller KV cache, `gpu-kv-dtype int8`, smaller weights, and smaller steps only when nothing else helps. They leave 256 MiB for the driver |
+| `explain_out_of_memory` | Adds the same numbers and settings to an allocation that fails later |
+| `GpuMemoryCheck` (`gpu/gpu_memory_check.h`) | Connects the three to `GpuLlamaModel::load` and `create` |
+| `int4_weight_bytes` (`memory_plan_int4.h`) | The size of an INT4 weight after RFC-0008 (in review). Not used until T47 sets `MemorySettings::int4` |
+
+"memory plan" holds the bytes for weights, KV cache and workspace, the free bytes, the KV bytes per
+token, the KV block size, the blocks and tokens in the cache, and the largest `kv-cache-mib` that fits.
+
+**When a model is refused.** A model that would fit must not be refused, and the free memory that a
+driver reports is not exact:
+
+| The plan is | Answer |
+|---|---|
+| at most the free memory | Load |
+| more than the whole card | Refuse |
+| in between | Ask the driver for that many bytes once and give them back. It says no: refuse. It says yes: load, with a warning |
+
+The last row is for drivers like the one under WSL2. There, an idle RTX 3050 with 6143 MiB reports
+5153 MiB free, but 5888 MiB run at full speed (about 110 GB/s). And an allocation did not fail up to the
+8960 MiB tried: what does not fit goes to system memory, at about 20 GB/s. Before this check, a KV cache of
+8192 MiB "loaded" on that card. So under WSL2 a model in the last row starts, may be slow, and says so in
+the log.
+
+**Checked so far** on the RTX 3050 (WSL2, 2026-12-29), against the v0.2 program with Qwen3-0.6B, nine
+runs over FP32, BF16, FP16 and INT8 weights, FP32 and int8 KV, and `kv-cache-mib` 512 to 4096:
+
+| Compared | Difference |
+|---|---|
+| Weights and KV cache, plan and program log | 0 bytes |
+| nvidia-smi and the plan in whole 2 MiB pages | 91 to 99 MiB: the CUDA context, kernel code and cuBLAS |
+| nvidia-smi and the plain sum of the buffers | 144 to 290 MiB (2.6 to 13.7 %), mostly page rounding |
+
+Not run yet on a GPU: the check inside `GpuLlamaModel`, `GpuMemoryPlan.*` (plan against allocated bytes,
+workspace included), and the refusal of Qwen2.5-3B in BF16 on the 6 GB card.
+
 ## Decisions
 
 D14, D32, [ADR-0009](../../adr/0009-model-architecture-registry-and-scope.md).

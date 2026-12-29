@@ -55,8 +55,14 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   before temperature and the other sampling settings. New setting `logprobs` (default `on`,
   `ULIE_LOGPROBS`, `--logprobs`); `off` refuses such requests.
 
+- Memory plan, task T49 (D32): before `ulie serve` loads a model on a GPU it logs what the weights, the
+  KV cache and the workspace need, how much is free and the largest KV cache that fits. A model that
+  cannot fit is refused at once with settings that fit; before, WSL2 ran it from system memory.
+
 ### Changed
 
+- Exit code 5 for a model or KV cache that does not fit in memory at start, on the CPU and the GPU; it was
+  4 or 1 (T49).
 - `ulie serve` limits the context to what the KV cache holds and answers longer requests with 400;
   before, they were accepted and failed with 500 (T40).
 - `ulie serve` starts one HTTP thread per running and waiting request, so clients over the limits get

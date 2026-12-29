@@ -15,6 +15,8 @@ and it does not train or fine-tune models.
 
 ULIE runs any model that fits in the memory you have (D32). Before loading, it prints the memory
 it needs for weights, KV cache and workspace. If the model does not fit, it stops and suggests fixes.
+On a GPU this is the log line "memory plan" of `ulie serve` ([running](running.md#2-start-up-sequence-ulie-serve));
+its `max_kv_cache_mib` and `max_kv_tokens` say how large the KV cache can be. On the CPU there is no plan yet.
 v0.1 and v0.2 load FP32/FP16/BF16 weights, so large models need large memory. INT4 weight-only
 models (GPTQ, AWQ, GGUF Q4_K) arrive in v0.3. Larger MoE models can keep some experts on the CPU
 (v0.5).

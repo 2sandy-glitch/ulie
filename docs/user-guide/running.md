@@ -64,9 +64,9 @@ stop-string rules: [sampler module](../design/modules/sampler.md#as-built-t16-20
 While streaming, up to (longest stop string - 1) bytes are held back so a stop string split over
 tokens is never printed. Logs (model loaded with its weight bytes and load time, kernels chosen) go to stderr.
 Exit codes: 0 done, 2 bad flag (including a sampling value out of range), 3 unsupported dtype, 4 model, weights or tokenizer cannot be
-loaded, 1 other errors.
+loaded, 5 not enough memory for the weights, 1 other errors.
 
-Memory: weights are widened to FP32 at load (Qwen3-0.6B: 2.4 GB), plus 112 KiB of KV cache per
+Memory: weights are widened to FP32 at load (Qwen3-0.6B: 2.4 GB), plus 224 KiB of KV cache per
 token for Qwen3-0.6B. Speed depends on the BLAS library: build with OpenBLAS
 ([building](../developer-guide/building.md)); without it the built-in GEMM is much slower.
 
@@ -108,7 +108,7 @@ no model. **It is for tests only** (the SDK ctest uses it); its replies are fixe
 |---|---|---|
 | 1. Read settings | Flags, then env vars, then the config file, then defaults. Unknown keys are errors | Exit 2 before loading anything |
 | 2. Detect devices | Same checks as `ulie doctor` | Exit 3 with "found / needed / fix" message |
-| 3. Plan memory | Prints weights + KV + workspace estimate | Exit 5 if it cannot fit, with suggested fixes |
+| 3. Plan memory | On a GPU (T49): logs the bytes for weights, KV cache and workspace, the free memory, and the largest KV cache that fits ("memory plan") | Exit 5 if it cannot fit, with settings that fit |
 | 4. Load model | Reads safetensors (memory-mapped), checks every tensor name, shape and dtype | Exit 4 naming the bad file or tensor |
 | 5. Pick kernels | Fastest kernel each device supports; fallbacks are logged | Never fails for lack of a fast kernel |
 | 6. Warm up | Runs a few steps to check the path | Exit 1 |
@@ -126,8 +126,9 @@ On SIGTERM or SIGINT (Ctrl+C), ULIE:
 The default drain timeout is 30 s (`drain-timeout-s`). As built in T17: `/ready` turns 503
 `draining`, new generation requests get 503 `draining` with `Retry-After`, running and queued
 requests continue until the timeout, then the rest are cancelled (a stream gets a final error
-event with code `draining`; a plain request gets 503), and the HTTP server stops. Steps 2, 3 and 6
-of the start-up sequence (device check, memory plan, warm-up) are not in the T17 server yet.
+event with code `draining`; a plain request gets 503), and the HTTP server stops. Steps 2 and 6 of
+the start-up sequence (device check, warm-up) are not in the T17 server yet, and step 3 is not done
+on the CPU.
 
 ## 4. Exit codes (planned, stable once released)
 
@@ -138,7 +139,7 @@ of the start-up sequence (device check, memory plan, warm-up) are not in the T17
 | 2 | Bad usage or bad setting |
 | 3 | Unsupported platform, device or dtype; also a sub-command not implemented yet in this build (T04 placeholders print `not implemented yet (task Txx)`) |
 | 4 | Model load failure (`ulie generate` since T11, `ulie serve` since T17) |
-| 5 | Out of memory at start |
+| 5 | Out of memory at start: the model or its KV cache does not fit (since T49) |
 | 6 | Unrecoverable device error at run time (logged with the device id) |
 | 7 | `selftest` or `bench` ran, but one or more checks failed |
 

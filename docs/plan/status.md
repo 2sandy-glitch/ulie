@@ -83,7 +83,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T46 | INT4 loader: GPTQ and AWQ | v0.3 | B | 11 | not started | |
 | T47 | INT4 dequant GEMV | v0.3 | B | 12 | not started | |
 | T48 | Marlin-style INT4 GEMM | v0.3 | B | 14 | not started | |
-| T49 | INT4 end to end on the A4000 and the 3050 | v0.3 | B | 14 | not started | |
+| T49 | INT4 end to end on the A4000 and the 3050 | v0.3 | B | 14 | in progress | `feat/T49-memory-fit` (on T46), not merged: memory plan before loading, refusal with settings that fit, exit code 5, INT4 size formula (off). Open: run it on a GPU, INT4 runs (after T47, T48), the plan in the results JSON (needs an RFC) |
 | T50 | Quality report vs FP16 | v0.3 | B | 15 | not started | |
 | T51 | FP8 KV cache (experimental) | v0.3 | A | 15 | not started | |
 | T52 | RFC: FlashInfer fast path | v0.4 | A | 13 | not started | |
