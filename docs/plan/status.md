@@ -1,6 +1,6 @@
 # Status
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-22 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-29 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 Where each module stands. Updated at the end of every development day (2026-11-30 to 2026-12-17), then daily during buffer and testing. Tasks: [tasks.md](tasks.md). Dates and tracks: [timeline.md](timeline.md). Scope and gates: [scope.md](scope.md).
 
@@ -50,7 +50,7 @@ Gates: [scope.md §4](scope.md#4-versions). Santhosh tags each version in order 
 | Version | Theme | Tracks | Gate task | Target | Status | Tagged on | Notes |
 |---|---|---|---|---|---|---|---|
 | v0.1.0 | First release | A | T34 | 2026-12-11..12 | released | 2026-12-15 | [results/v0.1.0](../../results/v0.1.0/README.md); tag `v0.1.0` on `main`, GitHub Release; repo public the same day |
-| v0.2.0 | Serving basics | A, B, C | T69 | when T69 passes (D46) | in progress | | ST8 and ST7 merged into dev/dec-2026 on 2026-12-22. Next, in order (D49): T37, ST6, T38, ST9, T39, ST1, ST3, ST2, ST4, T40, ST5, then T69 |
+| v0.2.0 | Serving basics | A, B, C | T69 | when T69 passes (D46) | in progress | | All v0.2 features are merged into dev/dec-2026 except T39. Left: T39 and the T69 runs on the A4000 (#187), the RTX 3050 run, CI |
 | v0.3.0 | Big models on small cards | B, A | T70 | when T70 passes (D46) | in progress | | T41 merged; T42-T44 on branches; FP8 KV experimental on Ampere |
 | v0.4.0 | Speed | A | T71 | 2026-12-16 | not started | | |
 | v0.5.0 | More models and GPUs | B, D | T72 | 2026-12-16 | not started | | Multi-GPU on Kaggle 2x T4 |
@@ -64,17 +64,17 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 |---|---|---|---|---|---|---|
 | ST8 | 16-bit weights on the GPU | v0.2 | A | - | merged, CI not yet run | #59; merged into dev/dec-2026 on 2026-12-22 (PR #167). Qwen2.5-3B on the A4000: decode 19.5 -> 28.7 tok/s, prefill 2.8x, weights 12.34 -> 6.17 GB; Qwen3-0.6B BF16/FP16 ids equal HF on 8/8 prompts ([results](../../results/models/2026-12-22-pc-1-bf16-weights/README.md)). The 16-bit tolerance rule is still Santhosh's to set (D27); the FP32 host copy went away with ST9 |
 | ST7 | Split-KV decode attention | v0.2 | A | - | merged, CI not yet run | #65, D48; merged into dev/dec-2026 on 2026-12-22 (PR #168). Qwen3-0.6B one-user decode at ~3,410 tokens 14.6-16.5 -> 33.0-34.5 tok/s (2.2x); goldens equal HF with split forced on and off ([results](../../results/models/2026-12-22-pc-1-split-kv/README.md)). Qwen2.5-3B and 8-user runs wait for a free GPU |
-| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | built, PR open | `feat/T37-sliding-window`: window mask in dense and paged CPU attention, blocks outside the window freed, Qwen2/Qwen3 window config; tiny-qwen2.5-swa golden (window 3 on layer 1) equals HF, ids exact on 8 prompts; golden files locked 2026-12-24. GPU: T38 |
-| ST6 | Mistral through the Llama-layout builder | v0.2 | B | 9 | built, PR open | `feat/ST6-mistral` (on T37): `MistralForCausalLM` supported; `sliding_window` by transformers' Mistral rule into the T37 window; contradicting keys and `attention_bias: true` refused. tiny-mistral and tiny-mistral-swa (window 3) equal HF on CPU (ids exact on 8 prompts, paged bitwise). The golden files are a separate PR for approval (D27) |
-| T38 | Sliding window in GPU kernels | v0.2 | B | 12 | built, PR open | `feat/T38-sliding-window-gpu` (on ST6): window in the decode, split-KV and prefill kernels, windowed models load on the GPU, out-of-window KV blocks freed there too. Twin grids and the three windowed or Mistral goldens pass on the A4000; HIP compiles |
-| ST9 | Load 16-bit GPU weights without an FP32 host copy | v0.2 | B | - | built, PR open | #169; `feat/ST9-direct-16bit-load` (on T38). Peak host memory with Qwen2.5-3B: 12,356-17,767 -> 595 MiB ([results](../../results/models/2026-12-24-pc-1-direct-16bit-load/README.md)); logits bit-identical to the old path. RFC-0006 (`WeightSource::release`) is in review |
-| T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | not started | |
-| ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | built, PR open | #60, part of #130; Qwen3-0.6B BF16 decode 88 -> 103 tok/s, eight users 468 -> 564; no clear gain with FP32 ([results](../../results/models/2026-12-25-pc-1-decode-graphs/README.md)). HIP compiles, not run on a card |
-| ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | built, PR open | `feat/ST3-n-choices`, stacked on ST4. Choices are separate sequences after one prefill; seeds are seed + index ([RFC-0005](../rfcs/0005-choices-as-sequences.md), in review) |
-| ST2 | int8 KV cache | v0.2 | A | 14 | built, PR open | #70; `feat/ST2-int8-kv`, stacked on ST1. int8 values and FP16 keys, off by default. Qwen3-0.6B: same token as FP32 KV at 1,024 of 1,024 steps, KV memory 2.64x smaller, decode 7% slower ([results](../../results/models/2026-12-25-pc-1-int8-kv/README.md)). The quality bar is Santhosh's to set |
-| ST4 | logprobs | v0.2 | A | 14 | built, PR open | `feat/ST4-logprobs`. Chat and completions, plain and SSE, CPU and GPU runner; the limit against HF is derived from the locked FP32 logit rule ([sampler](../design/modules/sampler.md)). `sampler.cu` gets it with #43 |
-| T40 | Admission control | v0.2 | A | 15 | built, PR open | `feat/T40-admission-control`, stacked on ST3. KV and queue budget, rejections by reason in `/metrics`. Predicted-TTFT admission and a time-based `Retry-After` stay with #155 and #156 |
-| ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | built, PR open | #9; `feat/ST5-docker-images`. CPU and CUDA images serve Qwen3-0.6B and pass the SDK test, the CUDA one on the A4000. The ROCm image builds and passes it with the fake engine on the CPU; no AMD card to run it. The CI job has not run yet |
+| T37 | Sliding-window attention on CPU | v0.2 | B | 8 | merged, CI not yet run | PR #170. `feat/T37-sliding-window`: window mask in dense and paged CPU attention, blocks outside the window freed, Qwen2/Qwen3 window config; tiny-qwen2.5-swa golden (window 3 on layer 1) equals HF, ids exact on 8 prompts; golden files locked 2026-12-24. GPU: T38 |
+| ST6 | Mistral through the Llama-layout builder | v0.2 | B | 9 | merged, CI not yet run | PR #173, goldens #174. `feat/ST6-mistral`: `MistralForCausalLM` supported; `sliding_window` by transformers' Mistral rule into the T37 window; contradicting keys and `attention_bias: true` refused. tiny-mistral and tiny-mistral-swa (window 3) equal HF on CPU (ids exact on 8 prompts, paged bitwise). |
+| T38 | Sliding window in GPU kernels | v0.2 | B | 12 | merged, CI not yet run | PR #181. `feat/T38-sliding-window-gpu`: window in the decode, split-KV and prefill kernels, windowed models load on the GPU, out-of-window KV blocks freed there too. Twin grids and the three windowed or Mistral goldens pass on the A4000; HIP compiles |
+| ST9 | Load 16-bit GPU weights without an FP32 host copy | v0.2 | B | - | merged, CI not yet run | PR #183. #169; `feat/ST9-direct-16bit-load`. Peak host memory with Qwen2.5-3B: 12,356-17,767 -> 595 MiB ([results](../../results/models/2026-12-24-pc-1-direct-16bit-load/README.md)); logits bit-identical to the old path. RFC-0006 (`WeightSource::release`) is in review |
+| T39 | Mistral-7B on the A4000 | v0.2 | B | 13 | in progress | #50; INT8 weights built on `feat/T39-int8-weights`, 16 bits do not fit next to the desktop. Mistral-7B itself waits for the A4000 (#187) |
+| ST1 | CUDA and HIP graphs for decode | v0.2 | A | 14 | merged, CI not yet run | PR #182. #60, part of #130; Qwen3-0.6B BF16 decode 88 -> 103 tok/s, eight users 468 -> 564; no clear gain with FP32 ([results](../../results/models/2026-12-25-pc-1-decode-graphs/README.md)). HIP compiles, not run on a card |
+| ST3 | `n` > 1 with copy-on-write | v0.2 | A | 14 | merged, CI not yet run | PR #179. `feat/ST3-n-choices`. Choices are separate sequences after one prefill; seeds are seed + index ([RFC-0005](../rfcs/0005-choices-as-sequences.md), D50) |
+| ST2 | int8 KV cache | v0.2 | A | 14 | merged, CI not yet run | PR #184. #70; `feat/ST2-int8-kv`. int8 values and FP16 keys, off by default. Qwen3-0.6B: same token as FP32 KV at 1,024 of 1,024 steps, KV memory 2.64x smaller, decode 7% slower ([results](../../results/models/2026-12-25-pc-1-int8-kv/README.md)). Off by default (D50) |
+| ST4 | logprobs | v0.2 | A | 14 | merged, CI not yet run | PR #176. `feat/ST4-logprobs`. Chat and completions, plain and SSE, CPU and GPU runner; the limit against HF is derived from the locked FP32 logit rule ([sampler](../design/modules/sampler.md)). `sampler.cu` gets it with #43 |
+| T40 | Admission control | v0.2 | A | 15 | merged, CI not yet run | PR #180. `feat/T40-admission-control`. KV and queue budget, rejections by reason in `/metrics`. Predicted-TTFT admission and a time-based `Retry-After` stay with #155 and #156 |
+| ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | merged, CI not yet run | PR #186. #9; `feat/ST5-docker-images`. CPU and CUDA images serve Qwen3-0.6B and pass the SDK test, the CUDA one on the A4000. The ROCm image builds and passes it with the fake engine on the CPU; no AMD card to run it. The CI job has not run yet |
 | T41 | GGUF reader | v0.3 | B | 4 | done | Merged 2026-12-15; safe-Rust parser behind `ULIE_GGUF_RUST` (D41, off by default; follow-ups #151) |
 | T42 | GGUF dequant F32, F16, BF16, Q8_0 | v0.3 | B | 5 | in progress | Built on `feat/T42-gguf-dequant`, not merged |
 | T43 | GGUF K-quants Q4_K, Q5_K, Q6_K | v0.3 | B | 6 | in progress | Built on `feat/T43-gguf-kquants`, not merged |
@@ -103,7 +103,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T66 | Tool calls, Qwen/Hermes style | v0.6 | C | 12 | not started | |
 | T67 | Anthropic Messages API | v0.6 | C | 13 | not started | |
 | T68 | Responses API subset | v0.6 | C | 14 | not started | |
-| T69 | v0.2.0 gate | v0.2 | A | 15-16 | not started | |
+| T69 | v0.2.0 gate | v0.2 | A | 15-16 | in progress | Trial of all PRs together passed on the A4000 on 2026-12-26 (ctest 1016/1016, 20 skipped; GPU goldens 140 passed, 8 skipped). The final code still has to run there (#187) |
 | T70 | v0.3.0 gate | v0.3 | B | 15 | not started | |
 | T71 | v0.4.0 gate | v0.4 | A | 17 | not started | |
 | T72 | v0.5.0 gate | v0.5 | D | 17 | not started | |
@@ -132,3 +132,5 @@ One line per day: what passed, what did not, what is next.
 | 2026-12-20 | Serving study filed as #155-#158 (admission, step-time model, `cached_tokens` bug, API conformance); MoE plan #160; D42-D44 recorded on `docs/D42-hosted-beta` (draft PR #159, kept aside) | | |
 | 2026-12-21 | CPU-engine study filed as #161, #162 and comments (T44 reference procedure on #42); this status update | CP5 missed; cut decision pending | #59 BF16 weights, T44 reference |
 | 2026-12-22 | D46-D48 merged; ST8 16-bit weights (PR #167) and ST7 split-KV (PR #168) merged into dev/dec-2026; D49 order of work and new task ST9 (#169); a device-selection fix measured on the ST1 branch, not merged | ST1 not pushed; Qwen2.5-3B and 8-user split-KV runs wait for a free GPU | T37, then ST6 (D49 order) |
+| 2026-12-27 | Merged into dev/dec-2026: #170-#176, #181-#184, #186; decisions D50 | | #179, #180, #178 |
+| 2026-12-29 | #179 (`n` > 1) and #180 (admission control) merged after all CPU tests (879 and 48 goldens, 0 failed, 23 skipped) and a clean CUDA build; #178 fixed on a branch; the runs that need the A4000 collected in #187 | No GPU run: the GPU server is busy | T39 cleanup, HIP build, release notes |
