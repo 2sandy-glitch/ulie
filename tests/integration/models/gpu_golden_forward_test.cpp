@@ -865,11 +865,11 @@ INSTANTIATE_TEST_SUITE_P(Int8Kv, GpuInt8KvGolden,
                                     std::string(ulie::dtype_name(std::get<1>(param.param)));
                          });
 
-// #59 (ST8): BF16 and FP16 weights. tolerances.json has no 16-bit rule yet (D27: Santhosh sets
-// it after these numbers), so this test asserts only that the run works and every logit is
-// finite, and prints what a rule would judge: per prompt, how many greedy steps equal the golden
-// ids before the first divergence, the golden top-1/top-2 gap at that step, and the top-k logit
-// error over the matching steps as a multiple of the GPU FP32 limit.
+// #59 (ST8): BF16 and FP16 weights, and INT8 (#50, T39). tolerances.json has no rule for them yet
+// (D27: Santhosh sets it after these numbers), so this test asserts only that the run works and
+// every logit is finite, and prints what a rule would judge: per prompt, how many greedy steps
+// equal the golden ids before the first divergence, the golden top-1/top-2 gap at that step, and
+// the top-k logit error over the matching steps as a multiple of the GPU FP32 limit.
 using W16Param = std::tuple<std::string, ulie::DType>;
 
 class GpuW16Golden : public GoldenRun, public ::testing::WithParamInterface<W16Param> {
@@ -953,7 +953,7 @@ INSTANTIATE_TEST_SUITE_P(
     Weights, GpuW16Golden,
     ::testing::Combine(::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
                                          "tiny-llama3.2", "extra"),
-                       ::testing::Values(ulie::DType::kBF16, ulie::DType::kF16)),
+                       ::testing::Values(ulie::DType::kBF16, ulie::DType::kF16, ulie::DType::kI8)),
     [](const ::testing::TestParamInfo<W16Param>& param) {
         return param_name(std::get<0>(param.param)) + "_" +
                std::string(ulie::dtype_name(std::get<1>(param.param)));

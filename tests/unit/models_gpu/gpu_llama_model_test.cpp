@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <numeric>
 #include <span>
@@ -32,12 +33,14 @@
 #include "gpu_device.h"
 #include "loader_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
+#include "models/quantize_q8.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
 #include "tiny_model_util.h"
 #include "ulie/dtype.h"
 #include "ulie/log.h"
 #include "ulie/model_config.h"
+#include "ulie/model_weights.h"
 #include "ulie/status.h"
 
 namespace {
@@ -632,7 +635,8 @@ TEST(GpuLlamaModel, LoadEqualsCreateBitForBit) {
                                                 !config->tie_word_embeddings);
         auto host = LlamaCpuModel::load(dir.path(), nullptr);
         ASSERT_TRUE(host.ok()) << host.status().to_string();
-        for (const ulie::DType dtype : {ulie::DType::kF32, ulie::DType::kBF16, ulie::DType::kF16}) {
+        for (const ulie::DType dtype :
+             {ulie::DType::kF32, ulie::DType::kBF16, ulie::DType::kF16, ulie::DType::kI8}) {
             SCOPED_TRACE(config->architecture + " " + std::string(ulie::dtype_name(dtype)));
             const ulie::models::gpu::GpuKernelOptions kernels{.weight_dtype = dtype};
             auto want_model = GpuLlamaModel::create(*host, device, kLimits, nullptr, kernels);
@@ -654,6 +658,97 @@ TEST(GpuLlamaModel, LoadEqualsCreateBitForBit) {
             ASSERT_TRUE((*want_model)->forward_paged(s.batch(), want).ok());
             ASSERT_TRUE((*got_model)->forward_paged(s.batch(), got).ok());
             EXPECT_EQ(got, want);
+        }
+    }
+}
+
+// Writes `host`'s weights as FP32, with every projection quantised to INT8 groups and widened
+// again.
+void write_dequantised(const LlamaCpuModel& host, const std::filesystem::path& file) {
+    std::string header = "{";
+    ulie::loader::testing::Bytes data;
+    for (const auto& t : ulie::models::expected_weights(host.config())) {
+        const float* p = host.weights().find(t.name);
+        if (p == nullptr) {
+            continue;  // the LM head of tied embeddings
+        }
+        const bool matrix = t.shape.size() > 1;
+        const auto rows = static_cast<std::size_t>(t.shape[0]);
+        const std::size_t cols = matrix ? static_cast<std::size_t>(t.shape[1]) : 1;
+        std::vector<float> v(p, p + (rows * cols));
+        if (t.name.ends_with("_proj.weight")) {
+            const std::size_t stride = ulie::models::q8_stride(cols);
+            std::vector<int8_t> q(rows * stride);
+            std::vector<uint16_t> scale(rows * stride / ulie::models::kQ8GroupSize);
+            ASSERT_TRUE(ulie::models::quantize_q8(v, rows, cols, q, scale).ok());
+            for (std::size_t i = 0; i < v.size(); ++i) {
+                const std::size_t at = ((i / cols) * stride) + (i % cols);
+                v[i] = static_cast<float>(q[at]) *
+                       ulie::f16_bits_to_f32(scale[at / ulie::models::kQ8GroupSize]);
+            }
+        }
+        const std::size_t begin = data.size();
+        ulie::models::cpu::testing::append(data, v, ulie::DType::kF32);
+        header += std::string(header.size() > 1 ? "," : "") + "\"" + t.name +
+                  R"(":{"dtype":"F32","shape":[)" + std::to_string(rows) +
+                  (matrix ? "," + std::to_string(cols) : std::string()) + R"(],"data_offsets":[)" +
+                  std::to_string(begin) + "," + std::to_string(data.size()) + "]}";
+    }
+    header += "}";
+    header.append((8 - (header.size() % 8)) % 8, ' ');
+    ulie::loader::testing::write_file(file, ulie::loader::testing::st_file(header, data));
+}
+
+// INT8 weights (T39): the GPU model must equal the CPU model run on the dequantised projections,
+// for a step that widens the weights (40 tokens) and for steps that read them packed (1 token).
+TEST(GpuLlamaModel, Int8WeightsEqualTheCpuOnDequantisedWeights) {
+    auto probe = ulie::gpu::device_probe().probe();
+    if (!probe.ok() || probe->devices.empty()) {
+        GTEST_SKIP() << "no GPU";
+    }
+    for (const char* json : {kQwen3, kQwen2, kLlama, kMistral}) {
+        const TempDir dir;
+        const TempDir widened;
+        write_text(dir / "config.json", json);
+        write_text(widened / "config.json", json);
+        auto config = ulie::models::parse_model_config(json);
+        ASSERT_TRUE(config.ok()) << config.status().to_string();
+        SCOPED_TRACE(config->architecture);
+        ulie::models::cpu::testing::write_model(*config, dir / "model.safetensors",
+                                                !config->tie_word_embeddings);
+        auto original = LlamaCpuModel::load(dir.path(), nullptr);
+        ASSERT_TRUE(original.ok()) << original.status().to_string();
+        ASSERT_NO_FATAL_FAILURE(write_dequantised(*original, widened / "model.safetensors"));
+        auto cpu = LlamaCpuModel::load(widened.path(), nullptr);
+        ASSERT_TRUE(cpu.ok()) << cpu.status().to_string();
+        auto cache = cpu->new_paged_cache(kLimits.num_blocks, kLimits.block_size);
+        ASSERT_TRUE(cache.ok());
+        ulie::models::gpu::GpuKernelOptions kernels;
+        kernels.weight_dtype = ulie::DType::kI8;
+        // The LM head stays in 16 bits. The vendor GEMM also rounds its activations to 16 bits,
+        // which the CPU reference does not do; ULIE's own GEMM keeps them in FP32, so it can be
+        // compared.
+        kernels.forced_impls = kGenericGemm;
+        auto gpu =
+            GpuLlamaModel::load(dir.path(), *probe->devices.front(), kLimits, nullptr, kernels);
+        ASSERT_TRUE(gpu.ok()) << gpu.status().to_string();
+
+        const std::vector<int32_t> blocks{3, 0, 7, 1, 6, 2, 5, 4, 9, 8, 11, 10};
+        int32_t pos = 0;
+        for (const int32_t n : {40, 1, 1}) {
+            Step s = with_table({0, 12}, blocks);
+            for (int32_t i = 0; i < n; ++i, ++pos) {
+                s.ids.push_back((pos * 7 + 3) % 64);
+                s.positions.push_back(pos);
+                s.token_seq.push_back(0);
+            }
+            s.logit_tokens = {n - 1};
+            std::vector<float> want(64);
+            std::vector<float> got(64);
+            ASSERT_TRUE(cpu->forward_paged(s.batch(), *cache, want).ok());
+            const ulie::Status run = (*gpu)->forward_paged(s.batch(), got);
+            ASSERT_TRUE(run.ok()) << run.to_string();
+            EXPECT_TRUE(close(got, want)) << n << " tokens";
         }
     }
 }

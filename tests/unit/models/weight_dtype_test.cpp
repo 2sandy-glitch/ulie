@@ -24,11 +24,13 @@ TEST(WeightDtype, ParsesEveryNameAndRefusesOthers) {
     EXPECT_EQ(*parse_weight_dtype("BFloat16"), WeightDtypeRequest::kBF16);
     EXPECT_EQ(*parse_weight_dtype("f16"), WeightDtypeRequest::kF16);
     EXPECT_EQ(*parse_weight_dtype("fp16"), WeightDtypeRequest::kF16);
-    for (const char* bad : {"", "int8", "bf 16", "q4_k"}) {
+    EXPECT_EQ(*parse_weight_dtype("INT8"), WeightDtypeRequest::kInt8);
+    EXPECT_EQ(*parse_weight_dtype("i8"), WeightDtypeRequest::kInt8);
+    for (const char* bad : {"", "int4", "bf 16", "q4_k"}) {
         const auto r = parse_weight_dtype(bad);
         ASSERT_FALSE(r.ok()) << bad;
         EXPECT_EQ(r.status().code(), ulie::ErrorCode::kInvalidArgument);
-        EXPECT_NE(std::string(r.status().message()).find("auto, f32, bf16, f16"),
+        EXPECT_NE(std::string(r.status().message()).find("auto, f32, bf16, f16, int8"),
                   std::string::npos);
     }
 }
@@ -48,6 +50,8 @@ TEST(WeightDtype, ForcedTypesAreHonouredWithAReason) {
                       DType::kBF16);
             EXPECT_EQ(resolve_weight_dtype(WeightDtypeRequest::kF16, bf16, fp16).dtype,
                       DType::kF16);
+            EXPECT_EQ(resolve_weight_dtype(WeightDtypeRequest::kInt8, bf16, fp16).dtype,
+                      DType::kI8);
         }
     }
     EXPECT_NE(resolve_weight_dtype(WeightDtypeRequest::kBF16, false, true).reason.find("generic"),

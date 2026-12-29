@@ -24,6 +24,7 @@
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/cpu/weight_store.h"
+#include "models/quantize_q8.h"
 #include "models/weight_dtype.h"
 #include "ops/device.h"
 #include "ops/gemm_args.h"
@@ -54,6 +55,12 @@ constexpr std::size_t kUploadChunk = std::size_t{1} << 22;  // elements converte
 constexpr std::size_t kCaptureAtUse = 3;  // the first two steps of a shape run eagerly
 constexpr std::size_t kMaxGraphs = 16;
 constexpr std::size_t kMaxShapes = 64;  // step shapes whose uses are counted
+
+static_assert(kQ8GroupSize == ulie::gpu::kQ8Group);
+// INT8 weights: steps of up to this many tokens multiply straight from the packed weights, which
+// are read once per 8 tokens; larger ones widen kQ8ScratchFloats of rows at a time to FP32 once.
+constexpr std::size_t kQ8DirectTokens = 32;
+constexpr std::size_t kQ8ScratchFloats = std::size_t{1} << 23;
 
 }  // namespace
 
@@ -198,9 +205,10 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
                                         std::to_string(ulie::gpu::kMaxPagedHeadDim));
     }
     if (kernels.weight_dtype != DType::kF32 && kernels.weight_dtype != DType::kBF16 &&
-        kernels.weight_dtype != DType::kF16) {
-        return Status::invalid_argument("gpu model: weight dtype must be f32, bf16 or f16, not " +
-                                        std::string(dtype_name(kernels.weight_dtype)));
+        kernels.weight_dtype != DType::kF16 && kernels.weight_dtype != DType::kI8) {
+        return Status::invalid_argument(
+            "gpu model: weight dtype must be f32, bf16, f16 or i8, not " +
+            std::string(dtype_name(kernels.weight_dtype)));
     }
     if (kernels.kv_dtype != DType::kF32 && kernels.kv_dtype != DType::kI8) {
         return Status::invalid_argument("gpu model: KV dtype must be f32 or i8, not " +
@@ -210,6 +218,11 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
     std::unique_ptr<GpuLlamaModel> m(new GpuLlamaModel(std::move(config), shape, device, limits));
     m->weight_dtype_ = kernels.weight_dtype;
     m->kv_dtype_ = kernels.kv_dtype;
+    if (kernels.weight_dtype != DType::kI8) {
+        m->half_dtype_ = kernels.weight_dtype;
+    } else if (!device.caps().bf16 && device.caps().fp16) {
+        m->half_dtype_ = DType::kF16;  // embedding and LM head, as "auto" picks
+    }
     ULIE_ASSIGN_OR_RETURN(m->stream_, device.create_stream());
     ULIE_RETURN_IF_ERROR(m->upload_weights(read, inv_freq));
     ULIE_RETURN_IF_ERROR(m->allocate_step_buffers());
@@ -254,21 +267,25 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
     }
     if (m->weight_dtype_ != DType::kF32) {
         // 16-bit weights: the projections and the LM head use the 16-bit GEMM chain (vendor
-        // GemmEx, then generic) and the token embedding the 16-bit table lookup.
-        ULIE_ASSIGN_OR_RETURN(
-            const ops::Selection chosen16,
-            registry.select(ops::OpKind::kGemm, m->weight_dtype_, device, select));
+        // GemmEx, then generic) and the token embedding the 16-bit table lookup. With INT8 weights
+        // that holds for the LM head and the embedding; the projections use the INT8 GEMM.
+        if (m->weight_dtype_ == DType::kI8) {
+            ULIE_RETURN_IF_ERROR(
+                registry.select(ops::OpKind::kGemm, DType::kI8, device, select).status());
+        }
+        ULIE_ASSIGN_OR_RETURN(const ops::Selection chosen16,
+                              registry.select(ops::OpKind::kGemm, m->half_dtype_, device, select));
         ULIE_RETURN_IF_ERROR(
-            registry.select(ops::OpKind::kEmbedding, m->weight_dtype_, device, select).status());
+            registry.select(ops::OpKind::kEmbedding, m->half_dtype_, device, select).status());
         if (chosen16.impl != "generic") {
             const ulie::gpu::GemmW16Args probe{.m = 1,
                                                .n = 1,
                                                .k = 1,
                                                .a = m->hidden_,
                                                .lda = 1,
-                                               .w = m->embed16_,
+                                               .w = m->embed_.half,
                                                .ldw = 1,
-                                               .w_dtype = m->weight_dtype_,
+                                               .w_dtype = m->half_dtype_,
                                                .c = m->proj_,
                                                .ldc = 1,
                                                .a16 = m->a16_};
@@ -386,7 +403,7 @@ Result<const uint16_t*> GpuLlamaModel::upload16(const HostTensor& t, std::size_t
     std::vector<uint16_t> bits(std::min(floats, kUploadChunk));
     for (std::size_t at = 0; at < floats; at += kUploadChunk) {
         const std::size_t len = std::min(kUploadChunk, floats - at);
-        ULIE_RETURN_IF_ERROR(cpu::convert_tensor_to_half(t.info, t.part(at, len), weight_dtype_,
+        ULIE_RETURN_IF_ERROR(cpu::convert_tensor_to_half(t.info, t.part(at, len), half_dtype_,
                                                          std::span(bits).first(len)));
         ULIE_RETURN_IF_ERROR(device_->copy_to_device(buffers_.back(), at * sizeof(uint16_t),
                                                      bits.data(), len * sizeof(uint16_t), nullptr));
@@ -394,6 +411,42 @@ Result<const uint16_t*> GpuLlamaModel::upload16(const HostTensor& t, std::size_t
     }
     weight_bytes_ += floats * sizeof(uint16_t);
     return p;
+}
+
+// Quantises a [rows, cols] tensor to INT8 groups, some rows at a time, and copies it to new device
+// buffers.
+Result<GpuLlamaModel::Weight> GpuLlamaModel::upload_q8(const HostTensor& t, std::size_t rows,
+                                                       std::size_t cols) {
+    const std::size_t stride = q8_stride(cols);
+    const std::size_t groups = stride / kQ8GroupSize;
+    ULIE_ASSIGN_OR_RETURN(ops::Buffer q, device_->alloc(rows * stride));
+    ULIE_ASSIGN_OR_RETURN(ops::Buffer scale, device_->alloc(rows * groups * sizeof(uint16_t)));
+    const std::size_t step = std::clamp<std::size_t>(kUploadChunk / cols, 1, rows);
+    std::vector<float> wide(step * cols);
+    std::vector<int8_t> q_host(step * stride);
+    std::vector<uint16_t> scale_host(step * groups);
+    for (std::size_t at = 0; at < rows; at += step) {
+        const std::size_t n = std::min(step, rows - at);
+        const auto x = std::span(wide).first(n * cols);
+        const auto qs = std::span(q_host).first(n * stride);
+        const auto ss = std::span(scale_host).first(n * groups);
+        ULIE_RETURN_IF_ERROR(cpu::convert_tensor_to_f32(t.info, t.part(at * cols, n * cols), x));
+        if (const Status s = quantize_q8(x, n, cols, qs, ss); !s.ok()) {
+            return Status(s.code(), t.info.name + ": " + std::string(s.message()));
+        }
+        ULIE_RETURN_IF_ERROR(
+            device_->copy_to_device(q, at * stride, qs.data(), qs.size_bytes(), nullptr));
+        ULIE_RETURN_IF_ERROR(device_->copy_to_device(scale, at * groups * sizeof(uint16_t),
+                                                     ss.data(), ss.size_bytes(), nullptr));
+        t.release();
+    }
+    Weight w;
+    w.q8 = static_cast<const int8_t*>(q.data());
+    w.q8_scale = static_cast<const uint16_t*>(scale.data());
+    weight_bytes_ += (rows * stride) + (rows * groups * sizeof(uint16_t));
+    buffers_.push_back(std::move(q));
+    buffers_.push_back(std::move(scale));
+    return w;
 }
 
 Status GpuLlamaModel::upload_weights(const TensorReader& read, std::span<const float> inv_freq) {
@@ -406,23 +459,27 @@ Status GpuLlamaModel::upload_weights(const TensorReader& read, std::span<const f
         ULIE_ASSIGN_OR_RETURN(const HostTensor t, read(name, n));
         return upload(t, n);
     };
-    // A projection, embedding or LM head: FP32 or the 16-bit weight type.
-    const auto large = [&](const std::string& name, std::size_t n, const float*& f32,
-                           const uint16_t*& half) -> Status {
-        ULIE_ASSIGN_OR_RETURN(const HostTensor t, read(name, n));
-        if (weight_dtype_ == DType::kF32) {
-            ULIE_ASSIGN_OR_RETURN(f32, upload(t, n));
-        } else {
-            ULIE_ASSIGN_OR_RETURN(half, upload16(t, n));
+    // A projection, embedding or LM head [rows, cols] in storage type `dtype`.
+    const auto large = [&](const std::string& name, std::size_t rows, std::size_t cols,
+                           DType dtype) -> Result<Weight> {
+        ULIE_ASSIGN_OR_RETURN(const HostTensor t, read(name, rows * cols));
+        if (dtype == DType::kI8) {
+            return upload_q8(t, rows, cols);
         }
-        return {};
+        Weight w;
+        if (dtype == DType::kF32) {
+            ULIE_ASSIGN_OR_RETURN(w.f32, upload(t, rows * cols));
+        } else {
+            ULIE_ASSIGN_OR_RETURN(w.half, upload16(t, rows * cols));
+        }
+        return w;
     };
-    ULIE_RETURN_IF_ERROR(large("model.embed_tokens.weight", vocab * s.hidden, embed_, embed16_));
+    const DType table = weight_dtype_ == DType::kI8 ? half_dtype_ : weight_dtype_;
+    ULIE_ASSIGN_OR_RETURN(embed_, large("model.embed_tokens.weight", vocab, s.hidden, table));
     if (config_.tie_word_embeddings) {
         lm_head_ = embed_;  // tied embeddings: one copy
-        lm_head16_ = embed16_;
     } else {
-        ULIE_RETURN_IF_ERROR(large("lm_head.weight", vocab * s.hidden, lm_head_, lm_head16_));
+        ULIE_ASSIGN_OR_RETURN(lm_head_, large("lm_head.weight", vocab, s.hidden, table));
     }
     ULIE_ASSIGN_OR_RETURN(final_norm_, small("model.norm.weight", s.hidden));
     HostTensor freq;
@@ -433,12 +490,12 @@ Status GpuLlamaModel::upload_weights(const TensorReader& read, std::span<const f
         const std::string attn = layer + "self_attn.";
         const std::string mlp = layer + "mlp.";
         cpu::LayerWeights d;
-        Layer16 h;
+        Projections p;
         ULIE_ASSIGN_OR_RETURN(d.input_norm, small(layer + "input_layernorm.weight", s.hidden));
-        ULIE_RETURN_IF_ERROR(large(attn + "q_proj.weight", q_dim * s.hidden, d.q_proj, h.q_proj));
-        ULIE_RETURN_IF_ERROR(large(attn + "k_proj.weight", kv_dim * s.hidden, d.k_proj, h.k_proj));
-        ULIE_RETURN_IF_ERROR(large(attn + "v_proj.weight", kv_dim * s.hidden, d.v_proj, h.v_proj));
-        ULIE_RETURN_IF_ERROR(large(attn + "o_proj.weight", s.hidden * q_dim, d.o_proj, h.o_proj));
+        ULIE_ASSIGN_OR_RETURN(p.q, large(attn + "q_proj.weight", q_dim, s.hidden, weight_dtype_));
+        ULIE_ASSIGN_OR_RETURN(p.k, large(attn + "k_proj.weight", kv_dim, s.hidden, weight_dtype_));
+        ULIE_ASSIGN_OR_RETURN(p.v, large(attn + "v_proj.weight", kv_dim, s.hidden, weight_dtype_));
+        ULIE_ASSIGN_OR_RETURN(p.o, large(attn + "o_proj.weight", s.hidden, q_dim, weight_dtype_));
         if (config_.attention_bias) {
             ULIE_ASSIGN_OR_RETURN(d.q_bias, small(attn + "q_proj.bias", q_dim));
             ULIE_ASSIGN_OR_RETURN(d.k_bias, small(attn + "k_proj.bias", kv_dim));
@@ -453,16 +510,14 @@ Status GpuLlamaModel::upload_weights(const TensorReader& read, std::span<const f
         }
         ULIE_ASSIGN_OR_RETURN(d.post_norm,
                               small(layer + "post_attention_layernorm.weight", s.hidden));
-        ULIE_RETURN_IF_ERROR(
-            large(mlp + "gate_proj.weight", s.intermediate * s.hidden, d.gate_proj, h.gate_proj));
-        ULIE_RETURN_IF_ERROR(
-            large(mlp + "up_proj.weight", s.intermediate * s.hidden, d.up_proj, h.up_proj));
-        ULIE_RETURN_IF_ERROR(
-            large(mlp + "down_proj.weight", s.hidden * s.intermediate, d.down_proj, h.down_proj));
+        ULIE_ASSIGN_OR_RETURN(
+            p.gate, large(mlp + "gate_proj.weight", s.intermediate, s.hidden, weight_dtype_));
+        ULIE_ASSIGN_OR_RETURN(
+            p.up, large(mlp + "up_proj.weight", s.intermediate, s.hidden, weight_dtype_));
+        ULIE_ASSIGN_OR_RETURN(
+            p.down, large(mlp + "down_proj.weight", s.hidden, s.intermediate, weight_dtype_));
         layers_.push_back(d);
-        if (weight_dtype_ != DType::kF32) {
-            layers16_.push_back(h);
-        }
+        projections_.push_back(p);
     }
     return {};
 }
@@ -520,11 +575,17 @@ Status GpuLlamaModel::allocate_step_buffers() {
     ULIE_ASSIGN_OR_RETURN(picked_, alloc_floats(lim.max_seqs * s.hidden));
     if (weight_dtype_ != DType::kF32) {
         // GemmEx scratch: the widest GEMM input of a step (or of the LM-head rows), in 16 bits.
-        const std::size_t widest = std::max({s.hidden, s.heads * s.head_dim, s.intermediate});
+        const std::size_t widest = weight_dtype_ == DType::kI8
+                                       ? 0
+                                       : std::max({s.hidden, s.heads * s.head_dim, s.intermediate});
         const std::size_t elems = std::max(t * widest, lim.max_seqs * s.hidden);
         ULIE_ASSIGN_OR_RETURN(ops::Buffer b, device_->alloc(elems * sizeof(uint16_t)));
         a16_ = static_cast<uint16_t*>(b.data());
         buffers_.push_back(std::move(b));
+    }
+    if (weight_dtype_ == DType::kI8 && t > kQ8DirectTokens) {
+        const std::size_t one_row = std::max({s.hidden, s.heads * s.head_dim, s.intermediate});
+        ULIE_ASSIGN_OR_RETURN(q8_rows_, alloc_floats(std::max(kQ8ScratchFloats, one_row)));
     }
     logits_buffer_ = buffers_.size();
     ULIE_ASSIGN_OR_RETURN(logits_, alloc_floats(lim.max_seqs * vocab));
@@ -647,29 +708,39 @@ Status GpuLlamaModel::stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_
 
 // y[rows, out] = x[rows, in] * weight[out, in]^T (+ bias), as cpu::linear: the bias is first
 // copied into every row of y, then the GEMM adds with beta = 1.
-Status GpuLlamaModel::linear(const float* x, std::size_t rows, std::size_t in, const float* weight,
-                             const uint16_t* weight16, const float* bias, std::size_t out,
-                             float* y) {
+Status GpuLlamaModel::linear(const float* x, std::size_t rows, std::size_t in, const Weight& weight,
+                             const float* bias, std::size_t out, float* y) {
     if (bias != nullptr) {
         ULIE_RETURN_IF_ERROR(
             ulie::gpu::embedding(*device_, bias, 1, out, zero_ids_, rows, y, nullptr, *stream_));
     }
-    if (weight16 != nullptr) {
+    const float beta = bias != nullptr ? 1.0F : 0.0F;
+    if (weight.q8 != nullptr) {
+        return linear_q8(x, rows, in, weight, out, beta, y);
+    }
+    if (weight.half != nullptr) {
         const ulie::gpu::GemmW16Args g{.m = rows,
                                        .n = out,
                                        .k = in,
                                        .a = x,
                                        .lda = in,
-                                       .w = weight16,
+                                       .w = weight.half,
                                        .ldw = in,
-                                       .w_dtype = weight_dtype_,
-                                       .beta = bias != nullptr ? 1.0F : 0.0F,
+                                       .w_dtype = half_dtype_,
+                                       .beta = beta,
                                        .c = y,
                                        .ldc = out,
                                        .a16 = a16_};
         return vendor_gemm16_ ? ulie::gpu::gemm_w16_vendor(*device_, g, *stream_)
                               : ulie::gpu::gemm_w16_generic(*device_, g, *stream_);
     }
+    return gemm_f32(x, rows, in, weight.f32, out, beta, y, out);
+}
+
+// y[rows, out] (row stride ldy) = x * weight^T + beta * y in FP32, vendor or generic.
+Status GpuLlamaModel::gemm_f32(const float* x, std::size_t rows, std::size_t in,
+                               const float* weight, std::size_t out, float beta, float* y,
+                               std::size_t ldy) {
     const ops::GemmArgs g{.trans_b = true,
                           .m = rows,
                           .n = out,
@@ -678,11 +749,41 @@ Status GpuLlamaModel::linear(const float* x, std::size_t rows, std::size_t in, c
                           .lda = in,
                           .b = weight,
                           .ldb = in,
-                          .beta = bias != nullptr ? 1.0F : 0.0F,
+                          .beta = beta,
                           .c = y,
-                          .ldc = out};
+                          .ldc = ldy};
     return vendor_gemm_ ? ulie::gpu::gemm_vendor(*device_, g, *stream_)
                         : ulie::gpu::gemm_generic(*device_, g, *stream_);
+}
+
+// INT8 weights: few tokens multiply straight from the packed rows; more tokens widen the weight
+// rows to FP32 in pieces, each used by one GEMM that fills its columns of y.
+Status GpuLlamaModel::linear_q8(const float* x, std::size_t rows, std::size_t in,
+                                const Weight& weight, std::size_t out, float beta, float* y) {
+    if (rows <= kQ8DirectTokens) {
+        return ulie::gpu::gemm_q8(*device_,
+                                  {.m = rows,
+                                   .n = out,
+                                   .k = in,
+                                   .a = x,
+                                   .lda = in,
+                                   .w = weight.q8,
+                                   .scale = weight.q8_scale,
+                                   .beta = beta,
+                                   .c = y,
+                                   .ldc = out},
+                                  *stream_);
+    }
+    const std::size_t stride = q8_stride(in);
+    const std::size_t step = std::max<std::size_t>(kQ8ScratchFloats / in, 1);
+    for (std::size_t at = 0; at < out; at += step) {
+        const std::size_t n = std::min(step, out - at);
+        ULIE_RETURN_IF_ERROR(ulie::gpu::dequant_q8(*device_, weight.q8 + (at * stride),
+                                                   weight.q8_scale + (at * (stride / kQ8GroupSize)),
+                                                   n, in, q8_rows_, *stream_));
+        ULIE_RETURN_IF_ERROR(gemm_f32(x, rows, in, q8_rows_, n, beta, y + at, out));
+    }
+    return {};
 }
 
 // The decode attention kernel serves a step when every tile is one token (and it is not switched
@@ -695,7 +796,7 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, const StepShape& step) {
     const std::size_t n = step.tokens;
     const cpu::LayerShape& s = shape_;
     const cpu::LayerWeights& w = layers_[layer];
-    const Layer16 w16 = layers16_.empty() ? Layer16{} : layers16_[layer];
+    const Projections& p = projections_[layer];
     ops::Device& d = *device_;
     ops::Stream& st = *stream_;
     const std::size_t q_dim = s.heads * s.head_dim;
@@ -706,9 +807,9 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, const StepShape& step) {
     // Attention inputs: RMSNorm, q/k/v (+ bias), per-head QK RMSNorm (Qwen3), RoPE.
     ULIE_RETURN_IF_ERROR(
         ulie::gpu::rms_norm(d, hidden_, w.input_norm, normed_, n, s.hidden, s.rms_eps, st));
-    ULIE_RETURN_IF_ERROR(linear(normed_, n, s.hidden, w.q_proj, w16.q_proj, w.q_bias, q_dim, q_));
-    ULIE_RETURN_IF_ERROR(linear(normed_, n, s.hidden, w.k_proj, w16.k_proj, w.k_bias, kv_dim, k_));
-    ULIE_RETURN_IF_ERROR(linear(normed_, n, s.hidden, w.v_proj, w16.v_proj, w.v_bias, kv_dim, v_));
+    ULIE_RETURN_IF_ERROR(linear(normed_, n, s.hidden, p.q, w.q_bias, q_dim, q_));
+    ULIE_RETURN_IF_ERROR(linear(normed_, n, s.hidden, p.k, w.k_bias, kv_dim, k_));
+    ULIE_RETURN_IF_ERROR(linear(normed_, n, s.hidden, p.v, w.v_bias, kv_dim, v_));
     if (w.q_norm != nullptr) {
         ULIE_RETURN_IF_ERROR(
             ulie::gpu::rms_norm(d, q_, w.q_norm, q_, n * s.heads, s.head_dim, s.rms_eps, st));
@@ -756,17 +857,14 @@ Status GpuLlamaModel::layer_forward(std::size_t layer, const StepShape& step) {
     }
 
     // o_proj (+ bias), residual; MLP: RMSNorm, down(silu(gate(x)) * up(x)), residual.
-    ULIE_RETURN_IF_ERROR(linear(attn_, n, q_dim, w.o_proj, w16.o_proj, w.o_bias, s.hidden, proj_));
+    ULIE_RETURN_IF_ERROR(linear(attn_, n, q_dim, p.o, w.o_bias, s.hidden, proj_));
     ULIE_RETURN_IF_ERROR(ulie::gpu::add(d, hidden_, proj_, hidden_, n * s.hidden, st));
     ULIE_RETURN_IF_ERROR(
         ulie::gpu::rms_norm(d, hidden_, w.post_norm, normed_, n, s.hidden, s.rms_eps, st));
-    ULIE_RETURN_IF_ERROR(
-        linear(normed_, n, s.hidden, w.gate_proj, w16.gate_proj, nullptr, s.intermediate, gate_));
-    ULIE_RETURN_IF_ERROR(
-        linear(normed_, n, s.hidden, w.up_proj, w16.up_proj, nullptr, s.intermediate, up_));
+    ULIE_RETURN_IF_ERROR(linear(normed_, n, s.hidden, p.gate, nullptr, s.intermediate, gate_));
+    ULIE_RETURN_IF_ERROR(linear(normed_, n, s.hidden, p.up, nullptr, s.intermediate, up_));
     ULIE_RETURN_IF_ERROR(ulie::gpu::silu_mul(d, gate_, up_, gate_, n * s.intermediate, st));
-    ULIE_RETURN_IF_ERROR(
-        linear(gate_, n, s.intermediate, w.down_proj, w16.down_proj, nullptr, s.hidden, proj_));
+    ULIE_RETURN_IF_ERROR(linear(gate_, n, s.intermediate, p.down, nullptr, s.hidden, proj_));
     return ulie::gpu::add(d, hidden_, proj_, hidden_, n * s.hidden, st);
 }
 
@@ -810,12 +908,12 @@ Status GpuLlamaModel::queue_step(const StepShape& step, const cpu::TraceFn* trac
     ULIE_RETURN_IF_ERROR(d.copy_to_device(inputs_, 0, staging_.data(), layout_.total, &st));
 
     auto* counters = device_input<unsigned>(layout_.counters);
-    if (embed16_ != nullptr) {
+    if (embed_.half != nullptr) {
         ULIE_RETURN_IF_ERROR(ulie::gpu::embedding_w16(
-            d, embed16_, weight_dtype_, vocab, shape_.hidden,
+            d, embed_.half, half_dtype_, vocab, shape_.hidden,
             device_input<const int32_t>(layout_.ids), n, hidden_, counters, st));
     } else {
-        ULIE_RETURN_IF_ERROR(ulie::gpu::embedding(d, embed_, vocab, shape_.hidden,
+        ULIE_RETURN_IF_ERROR(ulie::gpu::embedding(d, embed_.f32, vocab, shape_.hidden,
                                                   device_input<const int32_t>(layout_.ids), n,
                                                   hidden_, counters, st));
     }
@@ -835,7 +933,7 @@ Status GpuLlamaModel::queue_step(const StepShape& step, const cpu::TraceFn* trac
                                                   device_input<const int32_t>(layout_.logit_tokens),
                                                   rows, picked_, nullptr, st));
         ULIE_RETURN_IF_ERROR(
-            linear(picked_, rows, shape_.hidden, lm_head_, lm_head16_, nullptr, vocab, logits_));
+            linear(picked_, rows, shape_.hidden, lm_head_, nullptr, vocab, logits_));
         ULIE_RETURN_IF_ERROR(d.copy_to_host(host_logits_.data(), buffers_[logits_buffer_], 0,
                                             rows * vocab * sizeof(float), &st));
     }
