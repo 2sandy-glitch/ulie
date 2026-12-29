@@ -347,6 +347,12 @@ ulie_add_gtest(ulie_testkit_tests
 target_compile_definitions(ulie_testkit_tests PRIVATE
   ULIE_RESULTS_SCHEMA="${PROJECT_SOURCE_DIR}/src/testkit/results.schema.json")
 
+# The quality report tool (T50, tools/quality/): KL divergence against hand-worked values.
+ulie_add_gtest(ulie_quality_tests
+  SOURCES unit/quality/divergence_test.cpp
+  LINK ulie::quality
+  LABELS unit)
+
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
   LINK nlohmann_json::nlohmann_json CLI11::CLI11 httplib::httplib

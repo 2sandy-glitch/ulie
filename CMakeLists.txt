@@ -78,6 +78,7 @@ if(ULIE_GPU_BACKEND)
 endif()
 add_subdirectory(src/testkit)
 add_subdirectory(apps/ulie)
+add_subdirectory(tools/quality)
 
 if(ULIE_BUILD_TESTS)
   enable_testing()
