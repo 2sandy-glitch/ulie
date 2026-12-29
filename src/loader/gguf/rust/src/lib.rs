@@ -84,7 +84,37 @@ pub enum Value {
     Ints(Vec<i64>),
     Floats(Vec<f64>),
     Bools(Vec<bool>),
-    Strs(Vec<Vec<u8>>),
+    Strs(StrList),
+}
+
+/// The strings of one array in one buffer. A vocabulary has hundreds of thousands of strings of a
+/// few bytes, and an allocation for each would cost more than reading them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrList {
+    bytes: Vec<u8>,
+    /// Where each string ends in `bytes`; it starts where the previous one ends.
+    ends: Vec<usize>,
+}
+
+impl StrList {
+    fn with_capacity(n: usize) -> Self {
+        StrList { bytes: Vec::new(), ends: Vec::with_capacity(n) }
+    }
+
+    fn push(&mut self, s: &[u8]) {
+        self.bytes.extend_from_slice(s);
+        self.ends.push(self.bytes.len());
+    }
+
+    /// The strings in file order.
+    pub fn iter(&self) -> impl Iterator<Item = &[u8]> {
+        let mut start = 0;
+        self.ends.iter().map(move |&end| {
+            let s = self.bytes.get(start..end).unwrap_or_default();
+            start = end;
+            s
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -240,8 +270,8 @@ impl<'a> Cursor<'a> {
         Ok(f64::from_le_bytes(self.take::<8>(what)?))
     }
 
-    /// A u64 length and that many bytes; over the cap is OutOfRange before any byte is copied.
-    fn string(&mut self, what: &str, max_bytes: u64) -> Res<Vec<u8>> {
+    /// A u64 length and that many bytes; over the cap is OutOfRange before any byte is read.
+    fn string(&mut self, what: &str, max_bytes: u64) -> Res<&'a [u8]> {
         let len = self.u64(what)?;
         if len > max_bytes {
             return Err(ParseError::out_of_range(format!(
@@ -253,7 +283,7 @@ impl<'a> Cursor<'a> {
         }
         let n = usize::try_from(len).map_err(|_| self.truncated(what))?;
         let end = self.pos.checked_add(n).ok_or_else(|| self.truncated(what))?;
-        let bytes = self.file.get(self.pos..end).ok_or_else(|| self.truncated(what))?.to_vec();
+        let bytes = self.file.get(self.pos..end).ok_or_else(|| self.truncated(what))?;
         self.pos = end;
         Ok(bytes)
     }
@@ -302,7 +332,7 @@ fn read_scalar(c: &mut Cursor<'_>, t: u32) -> Res<Value> {
             }
             Value::Bool(v == 1)
         }
-        T_STRING => Value::Str(c.string("string", caps::MAX_STRING_BYTES)?),
+        T_STRING => Value::Str(c.string("string", caps::MAX_STRING_BYTES)?.to_vec()),
         _ => return Err(ParseError::unsupported(format!("unknown metadata value type {t}"))),
     })
 }
@@ -329,12 +359,18 @@ fn read_array(c: &mut Cursor<'_>) -> Res<Value> {
         return Err(c.truncated("array items"));
     }
     let n = usize::try_from(count).map_err(|_| c.truncated("array items"))?;
+    if item_type == T_STRING {
+        let mut strings = StrList::with_capacity(n);
+        for _ in 0..n {
+            strings.push(c.string("string", caps::MAX_STRING_BYTES)?);
+        }
+        return Ok(Value::Strs(strings));
+    }
     let mut out = match item_type {
         T_U8 | T_U16 | T_U32 | T_U64 => Value::Uints(Vec::with_capacity(n)),
         T_I8 | T_I16 | T_I32 | T_I64 => Value::Ints(Vec::with_capacity(n)),
         T_F32 | T_F64 => Value::Floats(Vec::with_capacity(n)),
-        T_BOOL => Value::Bools(Vec::with_capacity(n)),
-        _ => Value::Strs(Vec::with_capacity(n)),
+        _ => Value::Bools(Vec::with_capacity(n)),
     };
     for _ in 0..n {
         match (&mut out, read_scalar(c, item_type)?) {
@@ -342,7 +378,6 @@ fn read_array(c: &mut Cursor<'_>) -> Res<Value> {
             (Value::Ints(v), Value::Int(x)) => v.push(x),
             (Value::Floats(v), Value::Float(x)) => v.push(x),
             (Value::Bools(v), Value::Bool(x)) => v.push(x),
-            (Value::Strs(v), Value::Str(x)) => v.push(x),
             _ => {
                 return Err(ParseError::unsupported(format!("unknown array item type {item_type}")))
             }
@@ -356,22 +391,22 @@ fn valid_key(key: &[u8]) -> bool {
     !key.is_empty() && key.iter().all(|&b| (0x20..=0x7E).contains(&b))
 }
 
-fn read_metadata(c: &mut Cursor<'_>, count: u64, h: &mut Header) -> Res<()> {
-    let mut seen: HashSet<Vec<u8>> = HashSet::new();
+fn read_metadata<'a>(c: &mut Cursor<'a>, count: u64, h: &mut Header) -> Res<()> {
+    let mut seen: HashSet<&'a [u8]> = HashSet::new();
     let mut i: u64 = 0;
     while i < count {
         let key = c.string("metadata key", caps::MAX_KEY_BYTES)?;
-        if !valid_key(&key) {
+        if !valid_key(key) {
             return Err(ParseError::parse(format!(
                 "metadata key {i} is empty or not printable ASCII"
             )));
         }
-        if !seen.insert(key.clone()) {
-            return Err(ParseError::parse(format!("duplicate metadata key '{}'", lossy(&key))));
+        if !seen.insert(key) {
+            return Err(ParseError::parse(format!("duplicate metadata key '{}'", lossy(key))));
         }
         let t = c.u32("metadata value type")?;
         let value = if t == T_ARRAY { read_array(c) } else { read_scalar(c, t) }
-            .map_err(|e| e.prefixed(&format!("metadata '{}': ", lossy(&key))))?;
+            .map_err(|e| e.prefixed(&format!("metadata '{}': ", lossy(key))))?;
         if key == b"general.alignment" {
             if t != T_U32 {
                 return Err(ParseError::parse("general.alignment must be a u32"));
@@ -387,24 +422,24 @@ fn read_metadata(c: &mut Cursor<'_>, count: u64, h: &mut Header) -> Res<()> {
             }
             h.alignment = a;
         }
-        h.metadata.push(Kv { key, value });
+        h.metadata.push(Kv { key: key.to_vec(), value });
         i = i.saturating_add(1);
     }
     Ok(())
 }
 
-fn read_tensor_index(c: &mut Cursor<'_>, count: u64, h: &mut Header) -> Res<()> {
-    let mut seen: HashSet<Vec<u8>> = HashSet::new();
+fn read_tensor_index<'a>(c: &mut Cursor<'a>, count: u64, h: &mut Header) -> Res<()> {
+    let mut seen: HashSet<&'a [u8]> = HashSet::new();
     let mut i: u64 = 0;
     while i < count {
         let name = c.string("tensor name", caps::MAX_NAME_BYTES)?;
         if name.is_empty() {
             return Err(ParseError::parse(format!("tensor {i} has an empty name")));
         }
-        if !seen.insert(name.clone()) {
-            return Err(ParseError::parse(format!("duplicate tensor '{}'", lossy(&name))));
+        if !seen.insert(name) {
+            return Err(ParseError::parse(format!("duplicate tensor '{}'", lossy(name))));
         }
-        let prefix = format!("tensor '{}': ", lossy(&name));
+        let prefix = format!("tensor '{}': ", lossy(name));
         let n_dims = c.u32("tensor rank")?;
         if n_dims == 0 || n_dims > caps::MAX_DIMS {
             return Err(
@@ -450,7 +485,13 @@ fn read_tensor_index(c: &mut Cursor<'_>, count: u64, h: &mut Header) -> Res<()> 
             // Checked above: every dim fits in i64.
             shape.push(i64::try_from(d).unwrap_or(i64::MAX));
         }
-        h.tensors.push(TensorInfo { name, ggml_type: type_id, shape, offset, nbytes });
+        h.tensors.push(TensorInfo {
+            name: name.to_vec(),
+            ggml_type: type_id,
+            shape,
+            offset,
+            nbytes,
+        });
         i = i.saturating_add(1);
     }
     Ok(())
@@ -736,6 +777,22 @@ mod tests {
         let mut b = valid();
         b.kv_u32("bad\u{1}key", 1);
         assert_eq!(parse(&b.build()).unwrap_err().kind, ErrorKind::Parse);
+    }
+
+    #[test]
+    fn string_array_reads_back() {
+        let items: [&[u8]; 5] = [b"", b"ab", b"", b"\xFFc", b""];
+        let mut b = Builder::new();
+        b.key("tokenizer.ggml.tokens", T_ARRAY);
+        b.kvs.extend(T_STRING.to_le_bytes());
+        b.kvs.extend((items.len() as u64).to_le_bytes());
+        for s in items {
+            b.kvs.extend((s.len() as u64).to_le_bytes());
+            b.kvs.extend(s);
+        }
+        let h = parse(&b.build()).unwrap();
+        let Value::Strs(list) = &h.metadata[0].value else { panic!("not a string array") };
+        assert!(list.iter().eq(items));
     }
 
     #[test]
