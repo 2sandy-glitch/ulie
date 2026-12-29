@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string>
 #include <utility>
@@ -14,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include "gguf/gguf_parser.h"
+#include "gguf_parser_compare.h"
 #include "gguf_test_util.h"
 #include "loader_test_util.h"
 #include "ulie/gguf.h"
@@ -296,36 +298,12 @@ INSTANTIATE_TEST_SUITE_P(
                       ParserCase{"rust", &ulie::loader::detail::parse_gguf_rust}),
     [](const ::testing::TestParamInfo<ParserCase>& p) { return std::string(p.param.name); });
 
-// Both parsers on the same input: the same accept/reject, error code and message, and on success
-// the same header, field by field.
+// Both parsers on the same input: the same error code and message, or the same header.
 void expect_same(std::span<const std::byte> file, const std::string& what) {
-    const auto a = ulie::loader::detail::parse_gguf_cpp(file);
-    const auto b = ulie::loader::detail::parse_gguf_rust(file);
-    ASSERT_EQ(a.ok(), b.ok()) << what << ": cpp " << a.status().to_string() << " / rust "
-                              << b.status().to_string();
-    if (!a.ok()) {
-        EXPECT_EQ(a.status().code(), b.status().code()) << what;
-        EXPECT_EQ(a.status().message(), b.status().message()) << what;
-        return;
-    }
-    EXPECT_EQ(a->version, b->version) << what;
-    EXPECT_EQ(a->alignment, b->alignment) << what;
-    EXPECT_EQ(a->data_offset, b->data_offset) << what;
-    ASSERT_EQ(a->metadata.size(), b->metadata.size()) << what;
-    for (size_t i = 0; i < a->metadata.size(); ++i) {
-        EXPECT_EQ(a->metadata[i].key, b->metadata[i].key) << what;
-        EXPECT_EQ(a->metadata[i].value, b->metadata[i].value) << what << ": " << a->metadata[i].key;
-    }
-    ASSERT_EQ(a->tensors.size(), b->tensors.size()) << what;
-    for (size_t i = 0; i < a->tensors.size(); ++i) {
-        const auto& x = a->tensors[i];
-        const auto& y = b->tensors[i];
-        EXPECT_EQ(x.name, y.name) << what;
-        EXPECT_EQ(x.type, y.type) << what;
-        EXPECT_EQ(x.shape, y.shape) << what;
-        EXPECT_EQ(x.offset, y.offset) << what;
-        EXPECT_EQ(x.nbytes, y.nbytes) << what;
-    }
+    EXPECT_EQ(ulie::loader::testing::parser_difference(ulie::loader::detail::parse_gguf_cpp(file),
+                                                       ulie::loader::detail::parse_gguf_rust(file)),
+              "")
+        << what;
 }
 
 TEST(GgufParserAgreement, SameTablesErrorsAndMessages) {
@@ -369,6 +347,9 @@ TEST(GgufParserAgreement, SameTablesErrorsAndMessages) {
         b.tensor({.name = "last", .ne = {8}, .type = kF32, .offset = off, .nbytes = 32});
         cases.emplace_back("offset " + std::to_string(off), b);
     }
+    b = valid();
+    b.kv_f32("test.nan", std::numeric_limits<float>::quiet_NaN());
+    cases.emplace_back("a NaN value", b);
     for (const auto& [what, builder] : cases) {
         expect_same(builder.build(), what);
     }
@@ -376,6 +357,49 @@ TEST(GgufParserAgreement, SameTablesErrorsAndMessages) {
     for (size_t n = 0; n < bytes.size(); n += 7) {
         expect_same(std::span(bytes).first(n), "prefix " + std::to_string(n));
     }
+}
+
+// A comparison that misses a field would make every agreement check, and the differential fuzz
+// target, pass without checking it.
+TEST(GgufParserAgreement, TheComparisonSeesEveryField) {
+    using Header = ulie::loader::detail::GgufHeader;
+    using ulie::Status;
+    const auto difference = ulie::loader::testing::parser_difference;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    Header h;
+    h.metadata = {{"number", 0.0}, {"list", std::vector<double>{1.0, nan}}, {"nan", nan}};
+    h.tensors = {{.name = "w", .shape = {2, 3}, .offset = 64, .nbytes = 24}};
+    EXPECT_EQ(difference(h, h), "");
+
+    const std::vector<std::pair<std::string, void (*)(Header&)>> changes = {
+        {"version", [](Header& x) { ++x.version; }},
+        {"alignment", [](Header& x) { x.alignment *= 2; }},
+        {"data offset", [](Header& x) { ++x.data_offset; }},
+        {"one key less", [](Header& x) { x.metadata.pop_back(); }},
+        {"key", [](Header& x) { x.metadata[0].key = "other"; }},
+        {"type of a value", [](Header& x) { x.metadata[0].value = uint64_t{0}; }},
+        {"sign of zero", [](Header& x) { x.metadata[0].value = -0.0; }},
+        {"list item", [](Header& x) { x.metadata[1].value = std::vector<double>{1.0, 2.0}; }},
+        {"list length", [](Header& x) { x.metadata[1].value = std::vector<double>{1.0}; }},
+        {"one tensor less", [](Header& x) { x.tensors.pop_back(); }},
+        {"name", [](Header& x) { x.tensors[0].name = "v"; }},
+        {"type", [](Header& x) { x.tensors[0].type = ulie::loader::GgmlType::kI32; }},
+        {"shape", [](Header& x) { x.tensors[0].shape = {3, 2}; }},
+        {"offset", [](Header& x) { x.tensors[0].offset = 32; }},
+        {"nbytes", [](Header& x) { x.tensors[0].nbytes = 12; }},
+    };
+    for (const auto& [what, change] : changes) {
+        Header changed = h;
+        change(changed);
+        EXPECT_NE(difference(h, changed), "") << what;
+    }
+
+    const Status error = Status::parse_error("text");
+    EXPECT_EQ(difference(error, error), "");
+    EXPECT_NE(difference(error, h), "");
+    EXPECT_NE(difference(h, error), "");
+    EXPECT_NE(difference(error, Status::out_of_range("text")), "");
+    EXPECT_NE(difference(error, Status::parse_error("other")), "");
 }
 
 TEST(GgufParserAgreement, RustCapsMatchCpp) {
