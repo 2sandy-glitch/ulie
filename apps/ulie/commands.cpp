@@ -7,6 +7,8 @@
 #include <array>
 #include <span>
 
+#include "ulie/status.h"
+
 namespace ulie::app {
 
 namespace {
@@ -35,6 +37,10 @@ constexpr std::array<Command, 5> kCommands{{
 }};
 
 }  // namespace
+
+int start_exit_code(const Status& /*status*/, int otherwise) noexcept {
+    return otherwise;
+}
 
 std::span<const Command> commands() noexcept {
     return kCommands;

@@ -356,6 +356,7 @@ target_include_directories(ulie_observability_tests PRIVATE
 # ulie doctor through run_cli (T19): the --json output parses and holds the documented sections.
 ulie_add_gtest(ulie_app_tests
   SOURCES unit/app/doctor_test.cpp unit/app/selftest_test.cpp unit/app/bench_test.cpp
+          unit/app/exit_code_test.cpp
   LINK ulie_cli ulie::testkit nlohmann_json::nlohmann_json
   LABELS unit)
 target_compile_definitions(ulie_app_tests PRIVATE
