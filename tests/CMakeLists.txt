@@ -76,6 +76,7 @@ ulie_add_gtest(ulie_models_tests
     unit/models/int4_config_test.cpp
     unit/models/int4_weights_test.cpp
     unit/models/memory_plan_test.cpp
+    unit/models/memory_plan_int4_test.cpp
   LINK ulie::models nlohmann_json::nlohmann_json
   LABELS unit)
 # Config samples live in tests/data/configs; the safetensors builders come from the loader tests.
