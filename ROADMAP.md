@@ -1,22 +1,18 @@
 # Roadmap
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-29 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 The full plan is in [docs/plan/](docs/plan/README.md). This page is the short version.
 
-## December 2026: v0.1.0 to v0.6.0
+## v0.1.0 to v0.6.0
 
-| Phase | Dates |
-|---|---|
-| Development, in four parallel tracks | 2026-11-30 to 2026-12-17 (18 days) |
-| Buffer: fixes and docs only | 2026-12-18 to 2026-12-19 |
-| Testing on the owner's hardware and OS matrix | 2026-12-20 to 2026-12-24 |
-| Go/no-go | 2026-12-24 |
+The first plan had fixed dates in December 2026. Since 2026-12-22 a version is ready when its checks
+pass, not on a date ([D46](docs/decisions.md)). Versions are tagged in order.
 
 | Release | Theme | Tag |
 |---|---|---|
-| v0.1.0 | Llama-layout models on CPU, NVIDIA (CUDA) and AMD (HIP); paged KV; continuous batching; prefix cache; OpenAI API; test kit | When its gate passes, target 2026-12-11..12 |
-| v0.2.0 | Serving basics: decode graphs, int8 KV, `n` > 1, logprobs, admission control, Mistral, Docker | In order, as each gate passes, all by 2026-12-17 |
+| v0.1.0 | Llama-layout models on CPU, NVIDIA (CUDA) and AMD (HIP); paged KV; continuous batching; prefix cache; OpenAI API; test kit | Released 2026-12-15 |
+| v0.2.0 | Serving basics: decode graphs, int8 KV, `n` > 1, logprobs, admission control, Mistral, Docker | When its gate passes ([#187](https://github.com/2sandy-glitch/ulie/issues/187)) |
 | v0.3.0 | Big models on small cards: INT4, GGUF, FP8 KV (experimental) | |
 | v0.4.0 | Speed: FlashInfer, own FlashAttention-style prefill, overlap, radix index | |
 | v0.5.0 | MoE, layer split, TP=2 | |

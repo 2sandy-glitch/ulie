@@ -33,11 +33,13 @@ Python at run time.
 |---|---|---|
 | Phase 0: research, decisions, PRD | From 2026-11-23 | Done; closed 2026-11-30 ([D25](docs/decisions.md)) |
 | Project base: docs, governance, process, source tree plan | 2026-11-30 | Done |
-| Development of v0.1.0 to v0.6.0, four parallel tracks | 2026-11-30 (Mon) to 2026-12-17 (Thu), 18 days | In progress; v0.1.0 gate passed 2026-12-13 ([results](results/v0.1.0/README.md)) |
-| Buffer | 2026-12-18 to 2026-12-19 | Planned |
-| Testing on the owner's hardware and OS matrix | 2026-12-20 to 2026-12-24 | Planned |
-| Version tags v0.1.0 to v0.6.0, in order as gates pass | 2026-12-11 to 2026-12-17 | v0.1.0 ready to tag; others planned |
-| Go/no-go | 2026-12-24 | Planned |
+| v0.1.0 | 2026-12-15 | Released ([notes](docs/releases/v0.1.0.md), [results](results/v0.1.0/README.md)) |
+| v0.2.0 | When its gate passes | Features built; gate runs open ([#187](https://github.com/2sandy-glitch/ulie/issues/187), [draft notes](docs/releases/v0.2.0.md)) |
+| v0.3.0 | When its gate passes | Started: GGUF and INT4 weights |
+| v0.4.0 to v0.6.0 | In order, as their gates pass | Planned |
+
+The first plan had fixed dates in December. Since 2026-12-22 a version is ready when its checks pass,
+not on a date ([D46](docs/decisions.md)).
 
 Daily progress: [docs/plan/status.md](docs/plan/status.md). Dated plan: [docs/plan/timeline.md](docs/plan/timeline.md).
 
