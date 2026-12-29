@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// int4_config.cpp: read_int4_config, a strict reader of GPTQ and AWQ quantization settings.
+// int4_config_reader.cpp: read_int4_config, a strict reader of GPTQ and AWQ quantization settings.
 
-#include "int4_config.h"
+#include "int4_config_reader.h"
 
 #include <cstdint>
 #include <optional>
@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "config_fields.h"
+#include "int4_config.h"
 #include "ulie/status.h"
 
 namespace ulie::models {

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "int4_config.h"
+#include "ulie/dtype.h"
 #include "ulie/loader.h"
 #include "ulie/status.h"
 
@@ -30,8 +31,9 @@ struct Int4Weights {
 
     // Two codes per byte, the even column in the low four bits; row_stride() bytes per row.
     std::vector<uint8_t> codes;
-    std::vector<float> scales;   // [rows, groups()], widened exactly
-    std::vector<uint8_t> zeros;  // [rows, groups()], 0 .. 15
+    std::vector<float> scales;       // [rows, groups()], widened exactly
+    DType scale_type = DType::kF32;  // the scales' type in the file, which holds them exactly
+    std::vector<uint8_t> zeros;      // [rows, groups()], 0 .. 15
 
     // Activation order (GPTQ desc_act): order[k] is the column at place k, and places
     // [g * group_size, (g + 1) * group_size) form group g. Empty: columns are in natural order,

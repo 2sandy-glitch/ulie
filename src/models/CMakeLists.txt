@@ -12,7 +12,7 @@ ulie_add_module(models SOURCES
   weight_validator.cpp
   weight_dtype.cpp
   quantize_q8.cpp
-  int4_config.cpp
+  int4_config_reader.cpp
   int4_weights.cpp
   int4_checkpoint.cpp
   DEPENDS ulie::core ulie::loader)

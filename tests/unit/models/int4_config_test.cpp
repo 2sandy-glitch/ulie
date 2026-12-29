@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include "models/int4_config_reader.h"
 #include "ulie/status.h"
 
 namespace {

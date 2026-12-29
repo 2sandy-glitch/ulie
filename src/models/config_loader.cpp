@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "common/mapped_file.h"
+#include "int4_checkpoint.h"
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
@@ -44,9 +45,10 @@ Status with_path(const fs::path& path, const Status& status) {
     return {status.code(), path.string() + ": " + std::string(status.message())};
 }
 
-}  // namespace
-
-Result<ModelConfig> load_model_config(const fs::path& dir) {
+// Reads both files. `parse` turns the text of config.json into a T, and `model`
+// finds the ModelConfig in it.
+template <class T, class Parse, class Model>
+Result<T> load_config(const fs::path& dir, const Parse& parse, const Model& model) {
     const fs::path config_path = dir / "config.json";
     std::error_code ec;
     if (!fs::is_regular_file(config_path, ec)) {
@@ -54,7 +56,7 @@ Result<ModelConfig> load_model_config(const fs::path& dir) {
                                  ": not found; a model folder needs config.json");
     }
     ULIE_ASSIGN_OR_RETURN(const std::string config_text, read_small_file(config_path));
-    Result<ModelConfig> config = parse_model_config(config_text);
+    Result<T> config = parse(config_text);
     if (!config.ok()) {
         return with_path(config_path, config.status());
     }
@@ -66,9 +68,21 @@ Result<ModelConfig> load_model_config(const fs::path& dir) {
         if (!generation.ok()) {
             return with_path(generation_path, generation.status());
         }
-        config->generation = std::move(generation).value();
+        model(*config).generation = std::move(generation).value();
     }
     return config;
+}
+
+}  // namespace
+
+Result<ModelConfig> load_model_config(const fs::path& dir) {
+    return load_config<ModelConfig>(dir, parse_model_config,
+                                    [](ModelConfig& c) -> ModelConfig& { return c; });
+}
+
+Result<CheckpointConfig> load_checkpoint_config(const fs::path& dir) {
+    return load_config<CheckpointConfig>(
+        dir, parse_checkpoint_config, [](CheckpointConfig& c) -> ModelConfig& { return c.model; });
 }
 
 }  // namespace ulie::models

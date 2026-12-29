@@ -156,6 +156,7 @@ Status unpack_zeros(const Int4Config& config, const Found& qzeros, Int4Weights& 
 }
 
 Status unpack_scales(const Found& scales, Int4Weights& w) {
+    w.scale_type = scales.info->dtype;
     const std::size_t groups = w.groups();
     for (std::size_t g = 0; g < groups; ++g) {
         for (std::size_t r = 0; r < w.rows; ++r) {
