@@ -495,6 +495,14 @@ ulie_generate_repeat_test(generate_temperature_zero_is_greedy SAME
   "${ulie_gen_common}"
   "${ulie_gen_common}|--temperature|0|--seed|7|--top-k|3|--top-p|0.5")
 
+# The quality report tool (T50) from the text to the JSON: refusals, a model against itself, INT8.
+add_test(NAME smoke.quality_run
+  COMMAND ${CMAKE_COMMAND} -DQUALITY=$<TARGET_FILE:ulie-quality> -DHUB_FOLDER=${ulie_tiny_folder}
+          -DREVISION=${ulie_tiny_rev} "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/quality_run"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/smoke/quality_run.cmake")
+set_tests_properties(smoke.quality_run PROPERTIES LABELS "smoke;integration"
+  SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 # Official openai Python SDK test (T17, FR-A02) against `ulie serve --fake-engine` on a free port.
 # Label sdk. Skipped (not passed) when uv or Python 3.12 is missing; see tools/sdk-test/README.md.
 add_test(NAME sdk.openai_fake

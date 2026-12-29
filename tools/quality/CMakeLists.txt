@@ -13,3 +13,8 @@ if(TARGET ulie_models_gpu)
 endif()
 ulie_set_warnings(ulie_quality)
 ulie_enable_sanitizers(ulie_quality)
+
+add_executable(ulie-quality main.cpp)
+target_link_libraries(ulie-quality PRIVATE ulie::quality ulie::tokenizer CLI11::CLI11)
+ulie_set_warnings(ulie-quality)
+ulie_enable_sanitizers(ulie-quality)
