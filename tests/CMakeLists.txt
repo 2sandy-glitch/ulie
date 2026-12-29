@@ -214,6 +214,7 @@ if(ULIE_BACKEND_CUDA)
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
             unit/backend_gpu/gpu_gemm_w16_test.cpp unit/backend_gpu/gpu_q8_test.cpp
+            unit/backend_gpu/gpu_q4_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
             unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
@@ -227,6 +228,7 @@ elseif(ULIE_BACKEND_HIP)
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
             unit/backend_gpu/gpu_gemm_w16_test.cpp unit/backend_gpu/gpu_q8_test.cpp
+            unit/backend_gpu/gpu_q4_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
             unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
