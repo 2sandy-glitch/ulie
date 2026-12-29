@@ -5,11 +5,11 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -33,8 +33,9 @@ struct GgufFile::State {
     std::filesystem::path path;
     detail::MappedFile file;
     detail::GgufHeader header;
-    std::unordered_map<std::string_view, size_t> keys{};     // into header.metadata
-    std::unordered_map<std::string_view, size_t> tensors{};  // into header.tensors
+    // Sorted, not hashed: names chosen to share one hash value would make the lookups crawl.
+    std::map<std::string_view, size_t> keys{};     // into header.metadata
+    std::map<std::string_view, size_t> tensors{};  // into header.tensors
 };
 
 GgufFile::GgufFile(std::unique_ptr<State> state) : state_(std::move(state)) {

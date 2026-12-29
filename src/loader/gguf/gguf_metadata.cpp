@@ -8,9 +8,9 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <type_traits>
-#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -211,7 +211,7 @@ bool valid_key(const std::string& key) {
 }  // namespace
 
 Status read_gguf_metadata(Cursor& c, uint64_t count, GgufHeader& h) {
-    std::unordered_set<std::string> seen;
+    std::set<std::string> seen;  // not a hash table: see read_tensor_index
     h.metadata.reserve(static_cast<size_t>(std::min<uint64_t>(count, c.left() / 13)));
     for (uint64_t i = 0; i < count; ++i) {
         ULIE_ASSIGN_OR_RETURN(std::string key, c.read_string("metadata key", kGgufMaxKeyBytes));

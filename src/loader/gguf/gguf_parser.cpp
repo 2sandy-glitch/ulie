@@ -15,8 +15,8 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <set>
 #include <string>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -39,7 +39,9 @@ std::optional<uint64_t> align_up(uint64_t v, uint64_t alignment) {
 }
 
 Status read_tensor_index(Cursor& c, uint64_t count, GgufHeader& h) {
-    std::unordered_set<std::string> seen;
+    // Sorted, not hashed: the names come from the file, and names chosen to share one std::hash
+    // value would make every insert walk all earlier ones (hours for 2^20 tensors).
+    std::set<std::string> seen;
     h.tensors.reserve(static_cast<size_t>(std::min<uint64_t>(count, c.left() / 32)));
     for (uint64_t i = 0; i < count; ++i) {
         GgufTensorInfo t;
@@ -106,7 +108,8 @@ Status check_data_section(uint64_t file_size, GgufHeader& h) {
         }
         by_offset.push_back(&t);
     }
-    std::ranges::sort(by_offset, {}, &GgufTensorInfo::offset);
+    // Stable, so of two tensors at one offset the message always names the later one in the file.
+    std::ranges::stable_sort(by_offset, {}, &GgufTensorInfo::offset);
     const uint64_t data_size = file_size - h.data_offset;
     uint64_t expect = 0;  // where the next tensor must start: the previous end, aligned
     for (GgufTensorInfo* t : by_offset) {
