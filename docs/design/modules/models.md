@@ -187,7 +187,7 @@ Numerics that follow Hugging Face transformers 5.24 (eager attention, float32):
 
 Memory (laptop, measured): Qwen3-0.6B holds 2,384,199,680 bytes (2.38 GB) of FP32 weights;
 loading takes 2.3 s from a warm page cache. The KV cache of one sequence is
-`layers x 2 x tokens x kv_heads x head_dim x 4` bytes (Qwen3-0.6B: 112 KiB per token).
+`layers x 2 x tokens x kv_heads x head_dim x 4` bytes (Qwen3-0.6B in FP32: 224 KiB per token).
 
 Golden results (laptop i5-9500, GCC 15 Release, 2026-12-01; tolerance proposal `rtol 1e-5,
 atol 1e-6` against the tensor's own max|golden|). Greedy ids are exact for all 4 models x 8 prompts.
