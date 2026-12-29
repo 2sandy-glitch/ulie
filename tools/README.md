@@ -16,6 +16,7 @@ Developer tools. Never needed at run time; the `ulie` binary has no Python depen
 | Folder | What it is | Task |
 |---|---|---|
 | [golden/](golden/README.md) | Hugging Face golden-file script (`make goldens`), manifest hash check (`make goldens-check`), pinned requirements, model list and prompt corpus | T06 |
+| [int4/](int4/README.md) | Independent FP32 reference for GPTQ and AWQ INT4 weights | T46 |
 | [sdk-test/](sdk-test/README.md) | Official `openai` Python SDK test against `ulie serve` (`make sdk-venv`, `ctest -L sdk`), pinned requirements | T17 |
 | [serve-bench/](serve-bench/README.md) | Same-client speed comparison of `ulie serve` and other OpenAI-compatible servers (1 user and N users) | after T34 |
 
