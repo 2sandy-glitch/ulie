@@ -14,11 +14,15 @@ ulie_add_module(models SOURCES
   quantize_q8.cpp
   int4_config.cpp
   int4_weights.cpp
+  memory_plan.cpp
+  memory_plan_int4.cpp
   DEPENDS ulie::core ulie::loader)
 # nlohmann/json reads config.json; the strict parse (size, depth, duplicate keys) and the file
-# reader are the loader's private helpers, reached through a private include path.
+# reader are the loader's private helpers, reached through a private include path, as is
+# checked_math.h of src/core.
 target_link_libraries(ulie_models PRIVATE nlohmann_json::nlohmann_json)
-target_include_directories(ulie_models PRIVATE "${PROJECT_SOURCE_DIR}/src/loader")
+target_include_directories(ulie_models PRIVATE "${PROJECT_SOURCE_DIR}/src/loader"
+                                               "${PROJECT_SOURCE_DIR}/src/core")
 
 # ulie::models_cpu: the FP32 CPU forward pass of the Llama-layout family (T11): weights widened to
 # FP32 once, a contiguous per-sequence KV cache, decoder layers on the CPU dispatch table.
