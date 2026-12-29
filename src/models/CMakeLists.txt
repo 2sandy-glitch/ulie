@@ -14,6 +14,7 @@ ulie_add_module(models SOURCES
   quantize_q8.cpp
   int4_config.cpp
   int4_weights.cpp
+  pack_q4.cpp
   DEPENDS ulie::core ulie::loader)
 # nlohmann/json reads config.json; the strict parse (size, depth, duplicate keys) and the file
 # reader are the loader's private helpers, reached through a private include path.
