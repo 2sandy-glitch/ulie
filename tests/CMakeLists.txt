@@ -575,7 +575,7 @@ endif()
 
 # The task scores of T50 (tools/quality/tasks/): problems and readers, the sandbox for generated code,
 # the tool. Without Docker and the pinned image the sandbox test is reported as skipped, not passed.
-foreach(name IN ITEMS task_problems)
+foreach(name IN ITEMS task_problems task_sandbox)
   if(ULIE_PYTHON3)
     add_test(NAME tools.${name}
       COMMAND "${ULIE_PYTHON3}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/${name}_test.py")
@@ -586,3 +586,4 @@ foreach(name IN ITEMS task_problems)
   set_tests_properties(tools.${name} PROPERTIES LABELS unit TIMEOUT 600
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 endforeach()
+set_tests_properties(tools.task_sandbox PROPERTIES LABELS "integration;slow")
