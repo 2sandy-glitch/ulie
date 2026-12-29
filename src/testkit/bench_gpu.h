@@ -3,16 +3,20 @@
 // timings and the engine runner on a GPU model. Built only in GPU builds.
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "engine/engine.h"
+#include "gpu_ops.h"
 #include "models/gpu/gpu_llama_model.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
+#include "testkit/roofline.h"
 #include "ulie/log.h"
 #include "ulie/status.h"
 
@@ -30,10 +34,36 @@ Result<double> gpu_gemm_tflops(ops::Device& device, std::string* which);
 // "silu_mul" (2 reads, 1 write per element), "rms_norm" (rows of 4096: 1 read, 1 write).
 Result<double> gpu_kernel_bandwidth(ops::Device& device, std::string_view op);
 
+// Times the INT4 kernels (RFC-0008) on one weight matrix: the MLP input projection of a 4B model,
+// 2,560 to 9,728, in groups of 128 with zero points.
+class Q4GemmBench {
+public:
+    static constexpr std::size_t kInputs = 2560;
+    static constexpr std::size_t kOutputs = 9728;
+    static constexpr std::size_t kGroup = 128;
+
+    // Takes the device memory for products of up to `max_rows` rows of activations.
+    static Result<Q4GemmBench> create(ops::Device& device, std::size_t max_rows);
+
+    // Seconds for one product of `rows` rows, with ops::kQ4Direct or ops::kQ4Widen (the mean of a
+    // few, after a warm-up).
+    Result<double> seconds(std::string_view kernel, std::size_t rows);
+
+private:
+    explicit Q4GemmBench(ops::Device& device) : device_(&device) {}
+
+    ops::Device* device_;
+    std::unique_ptr<ops::Stream> stream_;
+    std::vector<ops::Buffer> buffers_;
+    gpu::GemmQ4Args args_;
+    gpu::Q4WidenWork work_;
+};
+
 // A GPU model sized for `config` and the engine factory that runs it. The factory holds a raw
 // pointer: keep this struct alive while the engine runs.
 struct GpuBenchModel {
     std::unique_ptr<models::gpu::GpuLlamaModel> model;
+    WeightBytes weight_bytes;
     engine::Engine::RunnerFactory factory;
 };
 

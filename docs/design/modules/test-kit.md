@@ -127,6 +127,12 @@ prefill roofline is still measured with an FP32 GEMM, so a BF16 prefill shows ov
 a 16-bit limit. First FP32 vs BF16 run:
 [results](../../../results/models/2026-12-22-pc-1-bf16-weights/README.md).
 
+## As built (T47, branch feat/T47-int4-direct)
+
+T47 added the scenario `kernel.gemm_q4` and the JSON field `weight_bytes_per_param`. The decode roofline now
+counts the 16-bit embedding and LM head apart from the projections, which also corrects the percentage of
+INT8 runs. Fields: [test kit guide](../../developer-guide/test-kit.md).
+
 ## Decisions
 
 D27, D33, ADR-0024, [ADR-0021](../../adr/0021-testing-and-benchmarking-approach.md) (amended).

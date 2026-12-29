@@ -101,6 +101,9 @@ using GemmQ4Args = ops::GemmQ4Args;
 // sizes and weights that ops::q4_problem refuses.
 Status gemm_q4_direct(ops::Device& device, const GemmQ4Args& g, ops::Stream& stream);
 
+// The FP32 values that a model widens at a time (32 MB of scratch memory).
+inline constexpr size_t kWidenFloats = size_t{1} << 23;
+
 // Scratch memory and the FP32 GEMM for gemm_q4_widen.
 struct Q4WidenWork {
     float* rows = nullptr;  // device memory for `floats` values, at least one row of W

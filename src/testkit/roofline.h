@@ -28,12 +28,21 @@ ModelShape model_shape(const models::ModelConfig& config);
 // projections (biases and norms are under 0.1% and left out).
 double layer_linear_params(const ModelShape& s);
 
+// Bytes per weight on the device.
+struct WeightBytes {
+    double projections = 4.0;  // the linear layers
+    double tables = 4.0;       // LM head, embedding and norms: 16 bits in INT8 and INT4 models
+};
+
+// Bytes per projection weight in INT4 (RFC-0008): the code, and per group a 16-bit scale and,
+// unless the weights are symmetric, a zero-point byte.
+double int4_weight_bytes(double group, bool symmetric);
+
 // Bytes one batch-1 decode step reads and writes at `context` cached tokens: every linear weight
 // of every layer and the LM head (vocab x hidden) once, the norm weights, one embedding row, the
-// cached K and V of every layer, and the new token's K and V. `weight_bytes` per weight (4 for
-// FP32), `kv_bytes` per cached number (4 for FP32). The memory-bound limit is measured
-// bandwidth / this.
-double decode_bytes_per_token(const ModelShape& s, double context, double weight_bytes,
+// cached K and V of every layer, and the new token's K and V. `kv_bytes` per cached number (4 for
+// FP32). The memory-bound limit is measured bandwidth / this.
+double decode_bytes_per_token(const ModelShape& s, double context, const WeightBytes& weights,
                               double kv_bytes = 4.0);
 
 // FLOPs of one prefill of `tokens` tokens: 2 per multiply-add of every linear layer for every

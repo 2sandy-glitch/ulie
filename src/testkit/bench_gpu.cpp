@@ -10,7 +10,10 @@
 
 #include "engine/gpu/gpu_model_runner.h"
 #include "gpu_ops.h"
+#include "models/int4_checkpoint.h"
 #include "ops/gemm_args.h"
+#include "ops/q4_pick.h"
+#include "ulie/dtype.h"
 
 namespace ulie::testkit {
 
@@ -48,6 +51,22 @@ Result<std::vector<ops::Buffer>> filled(ops::Device& device, std::size_t buffers
 
 float* f(const ops::Buffer& b) {
     return static_cast<float*>(b.data());
+}
+
+// Bytes per weight as a GPU model of this storage type holds them.
+WeightBytes stored_bytes(DType dtype, const models::CheckpointConfig& checkpoint) {
+    if (dtype == DType::kI8) {  // groups of 32 with an FP16 scale
+        return {.projections = 34.0 / 32.0, .tables = 2.0};
+    }
+    if (dtype == DType::kI4 && checkpoint.int4) {
+        const int64_t group = checkpoint.int4->group_size;  // 0: a whole row, of about this length
+        return {.projections = int4_weight_bytes(
+                    static_cast<double>(group > 0 ? group : checkpoint.model.hidden_size),
+                    checkpoint.int4->symmetric),
+                .tables = 2.0};
+    }
+    const auto each = static_cast<double>(dtype_size(dtype));
+    return {.projections = each, .tables = each};
 }
 
 }  // namespace
@@ -119,6 +138,62 @@ Result<double> gpu_kernel_bandwidth(ops::Device& device, std::string_view op) {
     return bytes / *seconds / 1e9;
 }
 
+Result<Q4GemmBench> Q4GemmBench::create(ops::Device& device, std::size_t max_rows) {
+    constexpr std::size_t kGroups = kInputs / kGroup;
+    Q4GemmBench b(device);
+    ULIE_ASSIGN_OR_RETURN(b.stream_, device.create_stream());
+    // Every byte of a code pair and every zero point occurs; the time does not depend on them.
+    std::vector<uint8_t> codes(kOutputs * kInputs / 2);
+    for (std::size_t i = 0; i < codes.size(); ++i) {
+        codes[i] = static_cast<uint8_t>((i * 37) % 256);
+    }
+    std::vector<uint8_t> zeros(kOutputs * kGroups);
+    for (std::size_t i = 0; i < zeros.size(); ++i) {
+        zeros[i] = static_cast<uint8_t>(i % 16);
+    }
+    const std::vector<uint16_t> scales(kOutputs * kGroups, f32_to_f16_bits(0.01F));
+    const std::vector<float> a(max_rows * kInputs, 0.5F);
+    const auto put = [&](const void* host, std::size_t bytes) -> Result<const void*> {
+        ULIE_ASSIGN_OR_RETURN(ops::Buffer buffer, device.alloc(bytes));
+        if (host != nullptr) {
+            ULIE_RETURN_IF_ERROR(device.copy_to_device(buffer, 0, host, bytes, nullptr));
+        }
+        b.buffers_.push_back(std::move(buffer));
+        return static_cast<const void*>(b.buffers_.back().data());
+    };
+    ULIE_ASSIGN_OR_RETURN(const void* d_codes, put(codes.data(), codes.size()));
+    ULIE_ASSIGN_OR_RETURN(const void* d_scales, put(scales.data(), scales.size() * 2));
+    ULIE_ASSIGN_OR_RETURN(const void* d_zeros, put(zeros.data(), zeros.size()));
+    ULIE_ASSIGN_OR_RETURN(const void* d_a, put(a.data(), a.size() * sizeof(float)));
+    b.args_.w = {.codes = static_cast<const uint8_t*>(d_codes),
+                 .scales = static_cast<const uint16_t*>(d_scales),
+                 .zeros = static_cast<const uint8_t*>(d_zeros),
+                 .scale_type = DType::kF16,
+                 .n = kOutputs,
+                 .k = kInputs,
+                 .stride = kInputs,
+                 .group = kGroup};
+    b.args_.a = static_cast<const float*>(d_a);
+    b.args_.lda = kInputs;
+    b.args_.ldc = kOutputs;
+    ULIE_RETURN_IF_ERROR(put(nullptr, max_rows * kOutputs * sizeof(float)).status());
+    b.args_.c = f(b.buffers_.back());
+    ULIE_RETURN_IF_ERROR(put(nullptr, gpu::kWidenFloats * sizeof(float)).status());
+    b.work_ = {.rows = f(b.buffers_.back()), .floats = gpu::kWidenFloats, .vendor = true};
+    // The vendor GEMM when it loaded (kUnsupported otherwise), as the model picks it (T21).
+    b.args_.m = 1;
+    b.work_.vendor = gpu::gemm_q4_widen(device, b.args_, b.work_, *b.stream_).ok();
+    return b;
+}
+
+Result<double> Q4GemmBench::seconds(std::string_view kernel, std::size_t rows) {
+    args_.m = rows;
+    return time_runs(*stream_, 5, [&] {
+        return kernel == ops::kQ4Direct ? gpu::gemm_q4_direct(*device_, args_, *stream_)
+                                        : gpu::gemm_q4_widen(*device_, args_, work_, *stream_);
+    });
+}
+
 Result<GpuBenchModel> make_gpu_bench_model(const std::filesystem::path& model_dir,
                                            ops::Device& device, const engine::EngineConfig& config,
                                            std::size_t max_model_len,
@@ -148,7 +223,8 @@ Result<GpuBenchModel> make_gpu_bench_model(const std::filesystem::path& model_di
                                                                        .weight_dtype = wdtype,
                                                                        .decode_graphs = graphs,
                                                                        .kv_dtype = kv}));
-    GpuBenchModel out{.model = std::move(model), .factory = {}};
+    GpuBenchModel out{
+        .model = std::move(model), .weight_bytes = stored_bytes(wdtype, checkpoint), .factory = {}};
     models::gpu::GpuLlamaModel* m = out.model.get();
     const int32_t num_blocks = config.num_blocks;
     const int32_t block_size = config.block_size;

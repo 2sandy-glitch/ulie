@@ -66,8 +66,6 @@ static_assert(kQ8GroupSize == ulie::gpu::kQ8Group);
 // INT8 weights: steps of up to this many tokens multiply straight from the packed weights, which
 // are read once per 8 tokens; larger ones widen the weights to FP32 first.
 constexpr std::size_t kQ8DirectTokens = 32;
-// INT8 and INT4 weights are widened this many values at a time.
-constexpr std::size_t kWideFloats = std::size_t{1} << 23;
 
 }  // namespace
 
@@ -671,7 +669,7 @@ Status GpuLlamaModel::allocate_step_buffers() {
     if ((weight_dtype_ == DType::kI8 && t > kQ8DirectTokens) ||
         (weight_dtype_ == DType::kI4 && q4_.kernel(t) == ops::kQ4Widen)) {
         const std::size_t one_row = std::max({s.hidden, s.heads * s.head_dim, s.intermediate});
-        wide_floats_ = std::max(kWideFloats, one_row);
+        wide_floats_ = std::max(ulie::gpu::kWidenFloats, one_row);
         ULIE_ASSIGN_OR_RETURN(wide_, alloc_floats(wide_floats_));
     }
     logits_buffer_ = buffers_.size();
@@ -865,7 +863,7 @@ Status GpuLlamaModel::linear_q8(const float* x, std::size_t rows, std::size_t in
                                   *stream_);
     }
     const std::size_t stride = q8_stride(in);
-    const std::size_t step = std::max<std::size_t>(kWideFloats / in, 1);
+    const std::size_t step = std::max<std::size_t>(ulie::gpu::kWidenFloats / in, 1);
     for (std::size_t at = 0; at < out; at += step) {
         const std::size_t n = std::min(step, out - at);
         ULIE_RETURN_IF_ERROR(ulie::gpu::dequant_q8(*device_, weight.q8 + (at * stride),
