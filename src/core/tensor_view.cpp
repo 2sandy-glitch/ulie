@@ -82,8 +82,9 @@ Result<TensorView> TensorView::make_strided(void* data, DType dtype, std::span<c
                                         " dims but " + std::to_string(strides.size()) + " strides");
     }
     if (!is_valid_dtype(dtype)) {
-        return Status::invalid_argument("unknown dtype value " +
-                                        std::to_string(static_cast<int>(dtype)));
+        return Status::invalid_argument("a tensor cannot have the dtype " +
+                                        std::string(dtype_name(dtype)) + " (value " +
+                                        std::to_string(static_cast<int>(dtype)) + ")");
     }
     if (device < kHostDevice) {
         return Status::invalid_argument("device id " + std::to_string(device) +

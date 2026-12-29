@@ -34,7 +34,7 @@ constexpr size_t dtype_bits(DType dtype) noexcept {
         case DType::kI8:
             return 8;
         case DType::kI4:
-            return 0;  // not written yet
+            return 4;
     }
     return 0;
 }
