@@ -1,0 +1,4 @@
+# Exact pins for make_llama_cpp_ref.py (T44). Generated from requirements-llama-ref.in with
+# `uv pip compile` (command in README.md). Python 3.12.
+numpy==2.5.5
+pyarrow==27.0.0
