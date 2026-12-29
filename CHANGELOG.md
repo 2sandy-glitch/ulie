@@ -61,6 +61,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   before, they were accepted and failed with 500 (T40).
 - `ulie serve` starts one HTTP thread per running and waiting request, so clients over the limits get
   their 503 instead of waiting for a thread (T40).
+- INT8 weights on the GPU, task T39 (#50): `gpu-weight-dtype int8` quantises the layer projections while
+  a BF16, FP16 or FP32 checkpoint loads. About half the memory of BF16; lossy, never picked by `auto`.
 - 16-bit weights on the GPU, task ST8 (#59): new setting `gpu-weight-dtype` (`auto`, `f32`, `bf16`,
   `f16`; default `auto`, `ULIE_GPU_WEIGHT_DTYPE`, `--gpu-weight-dtype`) for `ulie serve` and
   `ulie bench`. `auto` stores the projection, embedding and LM-head weights in BF16 when the GPU

@@ -283,7 +283,10 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
         }
         gpu_model = std::move(m).value();
         weights_dtype = std::string(dtype_name(gpu_model.model->weight_dtype()));
-        weight_bytes_per_param = static_cast<double>(dtype_size(gpu_model.model->weight_dtype()));
+        weight_bytes_per_param =
+            gpu_model.model->weight_dtype() == DType::kI8
+                ? 34.0 / 32.0  // INT8 groups with an FP16 scale; the small 16-bit tables ignored
+                : static_cast<double>(dtype_size(gpu_model.model->weight_dtype()));
         if (gpu_model.model->kv_dtype() == DType::kI8) {
             // FP16 keys, one-byte values and 4 bytes per value row for its scale.
             kv_bytes_per_number = 1.5 + (2.0 / static_cast<double>(config.head_dim));

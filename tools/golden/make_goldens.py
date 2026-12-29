@@ -37,6 +37,8 @@ import json
 import os
 import platform
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import huggingface_hub
@@ -45,6 +47,7 @@ import safetensors
 import tokenizers
 import torch
 import transformers
+from safetensors import safe_open
 from safetensors.numpy import save_file
 from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
@@ -78,8 +81,7 @@ class LayerRecorder:
     def __init__(self, model: torch.nn.Module) -> None:
         inner = model.model
         self.layers = list(inner.layers)
-        self.enabled = False
-        self.out: dict[str, torch.Tensor] = {}
+        self.local = threading.local()  # one recording per prompt thread (--low-memory)
         self.handles = [inner.embed_tokens.register_forward_hook(self._hook("hidden.embed"))]
         width = max(2, len(str(len(self.layers) - 1)))
         for i, layer in enumerate(self.layers):
@@ -89,16 +91,114 @@ class LayerRecorder:
 
     def _hook(self, name: str):
         def fn(_module, _inputs, output):
-            if not self.enabled:
+            out = getattr(self.local, "out", None)
+            if out is None:
                 return
             t = output[0] if isinstance(output, (tuple, list)) else output
-            self.out[name] = t.detach()[0].clone()  # batch 1 -> [T, H]
+            out[name] = t.detach()[0].clone()  # batch 1 -> [T, H]
 
         return fn
 
     def remove(self) -> None:
         for h in self.handles:
             h.remove()
+
+
+class WideLinear(torch.nn.Module):
+    """A linear layer whose weight stays in the checkpoint's 16-bit type and is widened to FP32 for
+    each call. BF16 and FP16 widen exactly, so the result is the one of an FP32 weight."""
+
+    def __init__(self, linear: torch.nn.Linear) -> None:
+        super().__init__()
+        self.weight = linear.weight
+        self.bias = linear.bias
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        bias = None if self.bias is None else self.bias.float()
+        return torch.nn.functional.linear(x, self.weight.float(), bias)
+
+
+def load_mapped(spec: dict, config, attn: str) -> torch.nn.Module:
+    """The model with its linear weights memory-mapped from the checkpoint, so the system can drop
+    their pages: a model larger than RAM still runs. Everything else is FP32 in memory."""
+    with torch.device("meta"):
+        model = AutoModelForCausalLM.from_config(
+            config, dtype=torch.float32, attn_implementation=attn
+        )
+    folder = Path(
+        huggingface_hub.snapshot_download(
+            spec["repo"], revision=spec["revision"], allow_patterns=["*.safetensors", "*.json"]
+        )
+    )
+    state = {}
+    index = folder / "model.safetensors.index.json"
+    names = ["model.safetensors"]
+    if index.exists():
+        names = sorted(set(json.loads(index.read_text(encoding="utf-8"))["weight_map"].values()))
+    for name in names:
+        with safe_open(folder / name, framework="pt") as f:
+            state.update({k: f.get_tensor(k) for k in f.keys()})
+    linear = {n + ".weight" for n, m in model.named_modules() if isinstance(m, torch.nn.Linear)}
+    state = {k: v if k in linear else v.float() for k, v in state.items()}
+    missing, unexpected = model.load_state_dict(state, strict=False, assign=True)
+    if unexpected or set(missing) - {"lm_head.weight"}:
+        raise SystemExit(f"[{spec['slug']}] missing {missing}, unexpected {unexpected}")
+    model.tie_weights()
+    # Its inverse frequencies are not in the checkpoint; compute them as from_pretrained does.
+    model.model.rotary_emb = type(model.model.rotary_emb)(config=config)
+    for parent in list(model.modules()):
+        for name, child in list(parent.named_children()):
+            if isinstance(child, torch.nn.Linear):
+                setattr(parent, name, WideLinear(child))
+    left = [n for n, t in [*model.named_parameters(), *model.named_buffers()] if t.is_meta]
+    if left:
+        raise SystemExit(f"[{spec['slug']}] not loaded: {left}")
+    return model
+
+
+class Lockstep:
+    """Lets the prompts, one thread each, run layer by layer together: layer 0 for every prompt in
+    order, then layer 1, and so on. Each layer's weights are then read once per step for all
+    prompts, and only one thread computes at a time."""
+
+    def __init__(self, layers, prompts: int) -> None:
+        self.turn = 0
+        self.prompts = prompts
+        self.cond = threading.Condition()
+        self.local = threading.local()
+        self.failed = False
+        for layer in layers:
+            layer.forward = self._in_turn(layer.forward)
+
+    def _in_turn(self, forward):
+        def fn(*args, **kwargs):
+            mine = self.local.calls * self.prompts + self.local.prompt
+            with self.cond:
+                self.cond.wait_for(lambda: self.turn == mine or self.failed)
+                if self.failed:
+                    raise RuntimeError("another prompt failed")
+            out = forward(*args, **kwargs)
+            self.local.calls += 1
+            with self.cond:
+                self.turn += 1
+                self.cond.notify_all()
+            return out
+
+        return fn
+
+    def run(self, fn, items: list) -> list:
+        def one(i: int):
+            self.local.prompt, self.local.calls = i, 0
+            try:
+                return fn(items[i])
+            except BaseException:
+                with self.cond:
+                    self.failed = True
+                    self.cond.notify_all()
+                raise
+
+        with ThreadPoolExecutor(self.prompts) as pool:
+            return list(pool.map(one, range(len(items))))
 
 
 def render_prompt(tok, prompt: dict, template_kwargs: dict) -> tuple[str, list[int], dict]:
@@ -125,10 +225,9 @@ def run_prompt(model, recorder: LayerRecorder, ids: list[int], spec: dict, d: di
     k = d["top_k"]
     input_ids = torch.tensor([ids], dtype=torch.long)
 
-    recorder.out.clear()
-    recorder.enabled = True
+    recorder.local.out = recorded = {}
     out = model(input_ids=input_ids, use_cache=True, logits_to_keep=1)
-    recorder.enabled = False
+    recorder.local.out = None
     cache = out.cache
 
     step_logits = [out.logits[0, -1].float().clone()]
@@ -168,7 +267,7 @@ def run_prompt(model, recorder: LayerRecorder, ids: list[int], spec: dict, d: di
         "top2_gap": gap.numpy().astype(np.float32),
         "hidden.positions": np.asarray(positions, dtype=np.int32),
     }
-    for name, h in recorder.out.items():
+    for name, h in recorded.items():
         tensors[name] = h.index_select(0, pos).float().numpy()
     near_ties = [i for i, g in enumerate(gap.tolist()) if g < d["near_tie_gap"]]
     return tensors, logits, generated, near_ties, [round(g, 6) for g in gap.tolist()]
@@ -185,7 +284,9 @@ def model_config_summary(cfg) -> dict:
     return {k: d[k] for k in keys if k in d}
 
 
-def make_model(spec: dict, defaults: dict, corpus: dict, out_root: Path) -> dict:
+def make_model(
+    spec: dict, defaults: dict, corpus: dict, out_root: Path, low_memory: bool = False
+) -> dict:
     d = {**defaults, **{k: v for k, v in spec.items() if k in defaults}}
     set_determinism(d["torch_threads"])
     print(f"[{spec['slug']}] loading {spec['repo']}@{spec['revision'][:12]}", flush=True)
@@ -198,13 +299,16 @@ def make_model(spec: dict, defaults: dict, corpus: dict, out_root: Path) -> dict
     for key, value in overrides.items():
         if getattr(config, key, None) != value:
             raise SystemExit(f"[{spec['slug']}] config override {key}={value!r} did not take")
-    model = AutoModelForCausalLM.from_pretrained(
-        spec["repo"],
-        revision=spec["revision"],
-        config=config,
-        dtype=torch.float32,
-        attn_implementation=d["attn_implementation"],
-    )
+    if low_memory:
+        model = load_mapped(spec, config, d["attn_implementation"])
+    else:
+        model = AutoModelForCausalLM.from_pretrained(
+            spec["repo"],
+            revision=spec["revision"],
+            config=config,
+            dtype=torch.float32,
+            attn_implementation=d["attn_implementation"],
+        )
     model.eval()
     recorder = LayerRecorder(model)
 
@@ -212,9 +316,14 @@ def make_model(spec: dict, defaults: dict, corpus: dict, out_root: Path) -> dict
     out_dir.mkdir(parents=True, exist_ok=True)
     prompts_rec = []
     files_rec = {}
-    for prompt in corpus["prompts"]:
-        text, ids, rec = render_prompt(tok, prompt, corpus["template_kwargs"])
-        tensors, logits, generated, near_ties, gaps = run_prompt(model, recorder, ids, spec, d)
+    rendered = [render_prompt(tok, p, corpus["template_kwargs"]) for p in corpus["prompts"]]
+    if low_memory:
+        lockstep = Lockstep(model.model.layers, len(rendered))
+        results = iter(lockstep.run(lambda r: run_prompt(model, recorder, r[1], spec, d), rendered))
+    else:
+        results = (run_prompt(model, recorder, r[1], spec, d) for r in rendered)
+    for prompt, (_, ids, rec) in zip(corpus["prompts"], rendered):
+        tensors, logits, generated, near_ties, gaps = next(results)
         if prompt["id"] in spec.get("full_logits_prompts", []):
             tensors["logits_full"] = logits[: d["full_logit_steps"]].numpy().astype(np.float32)
         fname = f"{prompt['id']}.safetensors"
@@ -269,6 +378,7 @@ def make_model(spec: dict, defaults: dict, corpus: dict, out_root: Path) -> dict
             "activation_positions": spec["activation_positions"],
             "activations_from": "prefill pass; forward hooks on embed_tokens, each decoder layer, final norm",
             "near_tie_gap": d["near_tie_gap"],
+            **({"low_memory": "weights widened to float32 per call"} if low_memory else {}),
         },
         "tools": {
             "python": platform.python_version(),
@@ -296,6 +406,12 @@ def main() -> int:
     ap.add_argument("--models", nargs="*", help="only these slugs (default: all)")
     ap.add_argument("--models-file", type=Path, default=HERE / "models.json")
     ap.add_argument("--corpus", type=Path, default=HERE / "corpus.json")
+    ap.add_argument(
+        "--low-memory",
+        action="store_true",
+        help="for one-time references of models larger than RAM: map the 16-bit weights, widen "
+        "them to FP32 per call, and run the prompts layer by layer together",
+    )
     args = ap.parse_args()
 
     cfg = json.loads(args.models_file.read_text(encoding="utf-8"))
@@ -310,7 +426,7 @@ def main() -> int:
 
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     for spec in specs:
-        make_model(spec, cfg["defaults"], corpus, args.out)
+        make_model(spec, cfg["defaults"], corpus, args.out, args.low_memory)
     print(f"Golden files written under {args.out}. Next: check_goldens.py, then Santhosh reviews.")
     return 0
 

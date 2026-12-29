@@ -29,8 +29,11 @@ Result<WeightDtypeRequest> parse_weight_dtype(std::string_view text) {
     if (t == "f16" || t == "float16" || t == "fp16") {
         return WeightDtypeRequest::kF16;
     }
+    if (t == "int8" || t == "i8") {
+        return WeightDtypeRequest::kInt8;
+    }
     return Status::invalid_argument("weight dtype '" + std::string(text) +
-                                    "' is not one of auto, f32, bf16, f16");
+                                    "' is not one of auto, f32, bf16, f16, int8");
 }
 
 std::string_view weight_dtype_request_name(WeightDtypeRequest request) noexcept {
@@ -43,6 +46,8 @@ std::string_view weight_dtype_request_name(WeightDtypeRequest request) noexcept 
             return "bf16";
         case WeightDtypeRequest::kF16:
             return "f16";
+        case WeightDtypeRequest::kInt8:
+            return "int8";
     }
     return "auto";
 }
@@ -62,6 +67,8 @@ WeightDtypeChoice resolve_weight_dtype(WeightDtypeRequest request, bool device_b
                     .reason = device_fp16 ? "forced by config"
                                           : "forced by config; device lacks fp16 maths, so the "
                                             "generic kernel runs it"};
+        case WeightDtypeRequest::kInt8:
+            return {.dtype = DType::kI8, .reason = "forced by config"};
         case WeightDtypeRequest::kAuto:
             break;
     }

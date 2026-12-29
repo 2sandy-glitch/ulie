@@ -103,3 +103,14 @@ Files under `tests/golden/` are owner-locked. An agent may run `make goldens` an
 uncommitted; only Santhosh commits it, after review, with `ULIE_GOLDEN_OK=1 git commit ...`
 (the pre-commit hook refuses it otherwise). The flow is in
 [docs/developer-guide/testing.md](../../docs/developer-guide/testing.md).
+
+## References for models larger than RAM
+
+`make_goldens.py --low-memory` is for one-time references (T39: Mistral-7B, 29 GB in FP32), not for the
+locked goldens. The maths is the same FP32 maths:
+
+- Linear weights stay in the checkpoint's 16-bit type, memory-mapped, and are widened to FP32 per call.
+- The prompts run together, layer by layer, so each step reads the file once and not once per prompt.
+
+On one machine its files are byte-identical to those of the normal mode (8 prompts each of tiny Qwen2.5,
+Qwen3 and Llama 3.2).

@@ -71,6 +71,7 @@ Rejected, postponed and withdrawn RFCs stay in the folder. The reasoning is wort
 | [0004](0004-gguf-reader-in-safe-rust.md) | GGUF reader in safe Rust | Accepted | Santhosh, 2026-12-15 (D41) |
 | [0005](0005-choices-as-sequences.md) | `n` > 1 as separate sequences over shared prompt blocks | Review | - |
 | [0006](0006-release-read-tensors.md) | Let a weight source drop tensors that were read | Review | - |
+| [0007](0007-int8-weights-at-load-time.md) | INT8 weights made at load time | Review | - |
 
 ## Related
 - [../decisions.md](../decisions.md): the short decision log (D1-D37)
