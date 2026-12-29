@@ -347,11 +347,13 @@ ulie_add_gtest(ulie_testkit_tests
 target_compile_definitions(ulie_testkit_tests PRIVATE
   ULIE_RESULTS_SCHEMA="${PROJECT_SOURCE_DIR}/src/testkit/results.schema.json")
 
-# The quality report tool (T50, tools/quality/): KL divergence against hand-worked values.
+# The quality report tool (T50, tools/quality/): KL divergence against hand-worked values, reference
+# files and their refusals.
 ulie_add_gtest(ulie_quality_tests
-  SOURCES unit/quality/divergence_test.cpp
+  SOURCES unit/quality/divergence_test.cpp unit/quality/reference_file_test.cpp
   LINK ulie::quality
   LABELS unit)
+target_include_directories(ulie_quality_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
 
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
