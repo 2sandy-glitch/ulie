@@ -1,0 +1,25 @@
+# cargo-fuzz target of the GGUF header parser (RFC-0004, issue #151). A development tool: its own
+# workspace, so neither the parser crate nor the ULIE build ever sees it or its dependencies.
+# How to run it: docs/developer-guide/building.md, section 9b.
+[package]
+name = "ulie_gguf_fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+ulie_gguf = { path = ".." }
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
