@@ -183,6 +183,7 @@ ulie_add_gtest(ulie_ops_tests
     unit/ops/impl_select_test.cpp
     unit/ops/gpu_arch_caps_test.cpp
     unit/ops/ops_registry_test.cpp
+    unit/ops/q4_pick_test.cpp
     unit/ops/device_registry_test.cpp
   LINK ulie::ops nlohmann_json::nlohmann_json
   LABELS unit)

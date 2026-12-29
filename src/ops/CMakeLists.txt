@@ -9,6 +9,7 @@ ulie_add_module(ops SOURCES
   gpu_arch_caps.cpp
   device_registry.cpp
   ops_registry.cpp
+  q4_pick.cpp
   DEPENDS ulie::core)
 # Other modules include these headers as "ops/<name>.h".
 target_include_directories(ulie_ops PUBLIC "${PROJECT_SOURCE_DIR}/src")
