@@ -65,6 +65,8 @@ cache. That is the arithmetic ULIE uses today, so this run separates "ULIE compu
 from "8-bit activations round differently".
 
 `compare REF OTHER` prints the same teacher-forced numbers for any second file in that format.
+Its `ppl_*` values are for comparing two files only: the format cuts log-probs off at 16 below the
+best one, so they are slightly lower than the perplexity `llama-perplexity` prints.
 
 `settings` is read from llama.cpp's own log and replies, so it also shows the defaults that change
 numbers (flash attention, KV type, CPU features). A setting that llama.cpp does not state stops the
