@@ -62,6 +62,34 @@ Status embedding_w16(ops::Device& device, const uint16_t* table, DType w_dtype, 
                      size_t dim, const int32_t* ids, size_t n_ids, float* out, unsigned* bad_ids,
                      ops::Stream& stream);
 
+// ---- INT8 weights (#50, T39, RFC-0007; kernels/weights_q8.cu) ----------
+
+// Values per scale: models/quantize_q8.h makes the weights.
+inline constexpr size_t kQ8Group = 32;
+
+// C [m, n] = A [m, k] * W^T + beta * C, A and C in FP32. W is packed INT8: n rows of k values
+// rounded up to whole groups of kQ8Group, value = w * scale of its group (FP16 bits).
+struct GemmQ8Args {
+    size_t m = 0;
+    size_t n = 0;
+    size_t k = 0;
+    const float* a = nullptr;
+    size_t lda = 0;  // >= k
+    const int8_t* w = nullptr;
+    const uint16_t* scale = nullptr;
+    float beta = 0.0F;  // 0: C is only written
+    float* c = nullptr;
+    size_t ldc = 0;  // >= n
+};
+
+// Reads the packed weights directly, once per 8 rows of A, and sums in FP32: for decode and small
+// batches. kInvalidArgument for null buffers and bad sizes.
+Status gemm_q8(ops::Device& device, const GemmQ8Args& g, ops::Stream& stream);
+
+// out [rows, k] = w * scale in FP32, packed: large batches widen some rows, then use an FP32 GEMM.
+Status dequant_q8(ops::Device& device, const int8_t* w, const uint16_t* scale, size_t rows,
+                  size_t k, float* out, ops::Stream& stream);
+
 // ---- Kernels of T22 (kernels/basic_ops.cu), FP32, each the GPU form of its CPU twin -------------
 
 // out[t, :] = table[ids[t], :]. An id outside [0, vocab) gives a zero row and adds 1 to *bad_ids
