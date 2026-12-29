@@ -38,8 +38,8 @@ constexpr std::array<Command, 5> kCommands{{
 
 }  // namespace
 
-int start_exit_code(const Status& /*status*/, int otherwise) noexcept {
-    return otherwise;
+int start_exit_code(const Status& status, int otherwise) noexcept {
+    return status.code() == ErrorCode::kResourceExhausted ? kExitOutOfMemory : otherwise;
 }
 
 std::span<const Command> commands() noexcept {

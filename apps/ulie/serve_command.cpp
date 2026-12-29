@@ -208,7 +208,8 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
     } else {
         auto model = models::cpu::LlamaCpuModel::load(dir, &log, *backend.kernels);
         if (!model.ok()) {
-            return fail(err, kExitModelLoad, model.status().to_string());
+            return fail(err, start_exit_code(model.status(), kExitModelLoad),
+                        model.status().to_string());
         }
         backend.config = model->config();
         backend.model = std::make_unique<models::cpu::LlamaCpuModel>(std::move(model).value());
@@ -399,7 +400,8 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
                     .decode_graphs = *graphs,
                     .kv_dtype = *kv_dtype});
             if (!gpu_model.ok()) {
-                return fail(err, kExitModelLoad, gpu_model.status().to_string());
+                return fail(err, start_exit_code(gpu_model.status(), kExitModelLoad),
+                            gpu_model.status().to_string());
             }
             backend.gpu_model = std::move(gpu_model).value();
             models::gpu::GpuLlamaModel& model = *backend.gpu_model;
@@ -420,7 +422,8 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
             batch = server::BatchEngine::create(*engine_config, *backend.model, &log);
         }
         if (!batch.ok()) {
-            return fail(err, kExitRuntimeError, batch.status().to_string());
+            return fail(err, start_exit_code(batch.status(), kExitRuntimeError),
+                        batch.status().to_string());
         }
         log.info("serve", "engine loop ready",
                  {{"device", backend.card.device},

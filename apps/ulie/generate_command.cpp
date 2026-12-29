@@ -128,7 +128,8 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
                       .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log});
     auto model = models::cpu::LlamaCpuModel::load(dir, &log, kernels);
     if (!model.ok()) {
-        return fail(err, kExitModelLoad, model.status().to_string());
+        return fail(err, start_exit_code(model.status(), kExitModelLoad),
+                    model.status().to_string());
     }
     auto tok = tokenizer::Tokenizer::open(dir / "tokenizer.json");
     if (!tok.ok()) {
