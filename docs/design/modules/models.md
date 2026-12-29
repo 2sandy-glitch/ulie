@@ -1,6 +1,6 @@
 # Module: models
 
-**Owner:** Santhosh · **Status:** in progress (T08, T11, ST6) · **Last updated:** 2026-12-22 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T08, T11, ST6, T46) · **Last updated:** 2026-12-29 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/models/`. Part of [architecture v2](../README.md).
 
@@ -117,7 +117,7 @@ Anything else: `kUnsupported`, naming the string and listing the supported ones 
 | `rope_scaling` / `rope_parameters` | `rope_type` or old `type`; `default` = none; `llama3` needs factor, low/high freq factors (high > low) and original max positions; `linear`, `dynamic`, `yarn`, `longrope` and unknown types refused. `rope_parameters` (transformers 5) wins and may carry `rope_theta` |
 | `torch_dtype` / `dtype` | float32, float16 or bfloat16; both keys read, must agree |
 | `use_sliding_window`, `sliding_window`, `max_window_layers`, `layer_types` | Qwen2 and Qwen3 (T37): with `use_sliding_window`, layer i uses `sliding_window` when i >= `max_window_layers`, as transformers builds `layer_types`. Absent keys take transformers' defaults (4096, 28); a null `sliding_window` means no window. An explicit `layer_types` must agree layer by layer. Llama refuses a window (transformers' Llama has none). Mistral has its own rule, see [As built (ST6)](#as-built-st6-2026-12-22). CPU and GPU (T38) |
-| `mlp_bias: true`, `partial_rotary_factor != 1`, `quantization_config` | Refused (`kUnsupported`); quantized checkpoints arrive in v0.3 |
+| `mlp_bias: true`, `partial_rotary_factor != 1`, `quantization_config` | Refused (`kUnsupported`). Only the CPU model reads `quantization_config`, see [As built (T46)](#as-built-t46-branch-featt46-int4-loader) |
 | Others (`attention_dropout`, `initializer_range`, `use_cache`, ...) | Ignored; each logged at debug ("config key ignored") |
 
 Error codes: invalid JSON, wrong type or missing field `kParseError`; bad sizes `kOutOfRange`;
@@ -397,6 +397,78 @@ On the RTX 3050 (sm_86, 2026-12-26), Qwen3-0.6B with INT8 weights gives the Hugg
 golden prompts, 109 of 128 steps; the first differences are at gaps of 0.024 and 0.127 between the two
 best tokens. One rough speed run, BF16 -> INT8: decode 56 -> 60 tok/s, prefill 1,808 -> 1,383, eight
 users 261 -> 176. Mistral-7B itself still has to run on the RTX A4000 (#187).
+
+## As built (T46, branch feat/T46-int4-loader)
+
+INT4 weight-only checkpoints in GPTQ and AWQ form. The loader gives neutral data; the CPU model widens
+it to FP32, so a whole INT4 model runs without a GPU. The GPU layout and kernels are T45, T47 and T48.
+
+| File | Job |
+|---|---|
+| `int4_config`, `int4_config_reader` | Read `quantization_config`; refuse what is not built |
+| `int4_weights` | Unpacks one matrix into `Int4Weights`; `dequantize_int4` gives FP32 |
+| `int4_checkpoint` | Reads `config.json` of an INT4 model; checks all tensors and lists every problem |
+
+### INT4 checkpoints
+
+`weight = scale * (code - zero)`. In = input columns, out = output rows, g = groups. Eight 4-bit values
+share one `i32`, low bits first.
+
+| Tensor | GPTQ v1, v2 | AWQ `gemm` |
+|---|---|---|
+| `qweight` | `[in / 8, out]`, a word holds 8 neighbouring inputs | `[in, out / 8]`, a word holds outputs 0, 2, 4, 6, 1, 3, 5, 7 |
+| `qzeros` | `[g, out / 8]`, outputs in order; v1 stores zero - 1, v2 the zero | `[g, out / 8]`, order as `qweight`; the zero itself |
+| `scales` | `[g, out]` float | `[g, out]` float |
+| `g_idx` | `[in]`: the group of each input. May be missing when `desc_act` is false | None |
+| Last group | May be short | Always full |
+
+| `Int4Weights` | Content |
+|---|---|
+| `codes` | `[out, in]`, two per byte, the even column in the low bits |
+| `scales`, `scale_type` | `[out, g]` in FP32, exact; the type in the file, so they can go back without loss |
+| `zeros` | `[out, g]`, 0 to 15 |
+| `order` | Activation order: the columns group by group. Empty when they are in natural order |
+
+`g_idx` decides, not `desc_act`: codes are stored in the model's column order, and `g_idx` is the only
+record of the groups. It must put exactly `group_size` columns in each group.
+
+| Refused | Why |
+|---|---|
+| Other methods, bits other than 4, AWQ `gemv` and others, Marlin | Other layouts |
+| `dynamic`, `lm_head: true`, `rotation`, `activation`, `adapter` | They change the weights or the layout |
+| AWQ without a `version`, or `zero_point: false` | The file does not say how to read it |
+| A GPTQ v1 zero point stored as 15 | AutoGPTQ reads 16, GPTQModel reads 0 |
+| `sym: true` with a zero point other than 8 | The file contradicts itself |
+| A projection with both `weight` and `qweight` | Two sources for one weight |
+
+A 4-bit step times an FP16 or BF16 scale is exact in FP32. AutoAWQ multiplies in FP16, which is the same
+number rounded once.
+
+`parse_model_config` and `load_model_config` still refuse `quantization_config`, so 16-bit and INT8 GPU
+loading refuse these files. `gpu-weight-dtype f32` loads through the CPU model and so accepts them, at
+full FP32 size.
+
+Formats read from (no code copied):
+
+| Source | Licence |
+|---|---|
+| [AutoGPTQ](https://github.com/AutoGPTQ/AutoGPTQ/tree/9f7d37072917ab3a7545835f23e808294a542153) | MIT |
+| [GPTQModel](https://github.com/ModelCloud/GPTQModel/tree/e5755ff12d695dece83f0ab32c9da1e89a1e3087) | Apache-2.0 |
+| [AutoAWQ](https://github.com/casper-hansen/AutoAWQ/tree/88e4c76b20755db275574e6a03c83c84ba3bece5) | MIT |
+| [vLLM](https://github.com/vllm-project/vllm/tree/a072c124bf6ad490609466d358139f2653c2b32b) | Apache-2.0 |
+| [Transformers](https://github.com/huggingface/transformers/tree/312d00aad03056da5ae56c1302b5db594b92e711) | Apache-2.0 |
+
+Results on the CPU, 2026-12-29:
+
+| Model | Every projection unpacks | 21 sampled weights equal the Python reference | 32 greedy tokens equal Transformers |
+|---|---|---|---|
+| Qwen2.5-0.5B-Instruct-GPTQ-Int4 | 168 of 168 | Bit for bit | 3 of 3 prompts (same text) |
+| Qwen2.5-0.5B-Instruct-AWQ | 168 of 168 | Bit for bit | 3 of 3 prompts (same text) |
+| Qwen3-4B-AWQ | 252 of 252 | Bit for bit | Not run: FP32 needs about 16 GB |
+
+The reference is [tools/int4](../../../tools/int4/README.md); Transformers ran in FP32 on its weights. Not
+tested on a real file: a Qwen3 GPTQ INT4 checkpoint (we found no small official one), activation order,
+`gptq_v2` and asymmetric GPTQ. Unit tests cover the last three.
 
 ## Decisions
 

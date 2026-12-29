@@ -1,0 +1,15 @@
+{
+  "repo": "Qwen/Qwen2.5-0.5B-Instruct-AWQ",
+  "revision": "db09cd27ead7fee40cdee309693cf83601b9c899",
+  "files": [
+    {"path": ".gitattributes", "sha256": "0491c053d8488a4c654c6f175429d4328b5e106da68d1cb3e49cee6a2a49eef1", "size": 1518},
+    {"path": "LICENSE", "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e", "size": 11343},
+    {"path": "config.json", "sha256": "bd20ae34a91eb38230b870d39f56677d1cda1e8b6688ad627e6efb6ca9f44090", "size": 837},
+    {"path": "generation_config.json", "sha256": "091fc0fd8cf33ecb3ded1399ffe17cca80fefdb167ac4c241c1ca42c6bc116e5", "size": 242},
+    {"path": "merges.txt", "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3", "size": 1671839},
+    {"path": "model.safetensors", "sha256": "c50d807b7bed7ff314308972e0f4bcf4e5a70bc60ad88fc7df53940831ed0c1b", "size": 730652248},
+    {"path": "tokenizer.json", "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539", "size": 7031645},
+    {"path": "tokenizer_config.json", "sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583", "size": 7305},
+    {"path": "vocab.json", "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910", "size": 2776833}
+  ]
+}

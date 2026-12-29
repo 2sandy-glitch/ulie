@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -48,6 +49,15 @@ inline StTensor f16(std::string name, std::vector<int64_t> shape, const std::vec
         bits.push_back(ulie::f32_to_f16_bits(x));
     }
     return {std::move(name), "F16", std::move(shape), le_bytes(bits)};
+}
+
+inline StTensor f32(std::string name, std::vector<int64_t> shape, const std::vector<float>& v) {
+    std::vector<uint32_t> bits;
+    bits.reserve(v.size());
+    for (const float x : v) {
+        bits.push_back(std::bit_cast<uint32_t>(x));
+    }
+    return {std::move(name), "F32", std::move(shape), le_bytes(bits)};
 }
 
 inline void write_st(const std::filesystem::path& path, const std::vector<StTensor>& tensors) {

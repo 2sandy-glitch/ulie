@@ -91,6 +91,17 @@ ulie_add_gtest(ulie_models_integration_tests
   LINK ulie::models
   LABELS integration)
 
+# Real GPTQ and AWQ INT4 checkpoints (T46), skipped like the models above. The weight comparison
+# also needs ULIE_TEST_INT4_REFERENCE (tools/int4/README.md).
+ulie_add_gtest(ulie_int4_integration_tests
+  SOURCES integration/models/int4_checkpoint_test.cpp
+  LINK ulie::models nlohmann_json::nlohmann_json
+  LABELS integration)
+target_include_directories(ulie_int4_integration_tests PRIVATE "${PROJECT_SOURCE_DIR}/src"
+                                                               "${PROJECT_SOURCE_DIR}/src/loader")
+target_compile_definitions(ulie_int4_integration_tests
+  PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+
 # CPU forward pieces (T11): FP32 weight store, contiguous KV cache, one decoder layer vs a naive
 # double loop, greedy generation on a tiny random model.
 ulie_add_gtest(ulie_models_cpu_tests
@@ -102,7 +113,8 @@ ulie_add_gtest(ulie_models_cpu_tests
     unit/models_cpu/paged_forward_test.cpp
     unit/models_cpu/sample_generate_test.cpp
     unit/models_cpu/out_of_memory_test.cpp
-  LINK ulie::models_cpu ulie::engine
+    unit/models_cpu/int4_model_test.cpp
+  LINK ulie::models_cpu ulie::engine nlohmann_json::nlohmann_json
   LABELS unit)
 target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
 

@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // int4_config.h: Int4Config, the quantization_config of a GPTQ or AWQ INT4 checkpoint.
+// Free of JSON types, so that every user of the models may include it.
 #pragma once
 
 #include <cstdint>
 #include <string_view>
-
-#include <nlohmann/json_fwd.hpp>
-
-#include "ulie/status.h"
 
 namespace ulie::models {
 
@@ -31,11 +28,5 @@ struct Int4Config {
     // GPTQ only: the file says that the columns were not reordered, so g_idx may be missing.
     bool natural_order = false;
 };
-
-// Reads the value of config.json "quantization_config". Every setting that changes how the weights
-// are unpacked is either understood or refused (kUnsupported); a missing or badly typed one is
-// kParseError, a group size out of range is kOutOfRange. Keys that only describe how the file was
-// made are logged at debug level.
-Result<Int4Config> read_int4_config(const nlohmann::json& quantization_config);
 
 }  // namespace ulie::models

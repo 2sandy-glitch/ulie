@@ -15,6 +15,8 @@
 #include <vector>
 
 #include "backends/cpu/cpu_kernels.h"
+#include "models/int4_checkpoint.h"
+#include "models/int4_weights.h"
 #include "ulie/dtype.h"
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
@@ -106,13 +108,27 @@ Status convert_tensor_to_half(const loader::TensorInfo& info, std::span<const st
     return {};
 }
 
-Result<WeightStore> WeightStore::load(const ModelConfig& config,
-                                      const loader::WeightSource& source) {
-    ULIE_RETURN_IF_ERROR(validate_weights(config, source));
+Result<WeightStore> WeightStore::load(const ModelConfig& config, const loader::WeightSource& source,
+                                      const Int4Config* int4) {
+    ULIE_RETURN_IF_ERROR(int4 != nullptr ? validate_int4_weights(config, *int4, source)
+                                         : validate_weights(config, source));
     WeightStore store;
     for (const ExpectedTensor& expected : expected_weights(config)) {
         if (config.tie_word_embeddings && expected.name == "lm_head.weight") {
             continue;  // tied: the embedding table is the LM head
+        }
+        if (const std::string module =
+                int4 != nullptr ? int4_module(expected.name, source) : std::string();
+            !module.empty()) {
+            const auto rows = static_cast<std::size_t>(expected.shape[0]);
+            const auto cols = static_cast<std::size_t>(expected.shape[1]);
+            ULIE_ASSIGN_OR_RETURN(const Int4Weights packed,
+                                  unpack_int4(*int4, source, module, rows, cols));
+            AlignedFloats buffer(rows * cols);
+            ULIE_RETURN_IF_ERROR(dequantize_int4(packed, buffer.span()));
+            store.bytes_ += rows * cols * sizeof(float);
+            store.tensors_.emplace_back(expected.name, std::move(buffer));
+            continue;
         }
         const loader::TensorInfo* info = source.find(expected.name);
         if (info == nullptr) {

@@ -80,7 +80,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T43 | GGUF K-quants Q4_K, Q5_K, Q6_K | v0.3 | B | 6 | in progress | Built on `feat/T43-gguf-kquants`, not merged |
 | T44 | GGUF model load and Q4_K_M vs llama.cpp | v0.3 | B | 7 | blocked | Built on `feat/T44-gguf-model`; needs a locked llama.cpp reference (#42, procedure in the issue) |
 | T45 | RFC: Marlin-style INT4 GEMM | v0.3 | B | 10 | not started | |
-| T46 | INT4 loader: GPTQ and AWQ | v0.3 | B | 11 | not started | |
+| T46 | INT4 loader: GPTQ and AWQ | v0.3 | B | 11 | in progress | Built on `feat/T46-int4-loader`, not merged. Qwen3-4B-AWQ and both Qwen2.5-0.5B files (GPTQ, AWQ) equal the reference dequant bit for bit on 21 sampled weights each; bad packing refused; INT4 models run on the CPU as FP32. Open: a real Qwen3 GPTQ file (no small official one found), so act-order is covered by unit tests only |
 | T47 | INT4 dequant GEMV | v0.3 | B | 12 | not started | |
 | T48 | Marlin-style INT4 GEMM | v0.3 | B | 14 | not started | |
 | T49 | INT4 end to end on the A4000 and the 3050 | v0.3 | B | 14 | not started | |
