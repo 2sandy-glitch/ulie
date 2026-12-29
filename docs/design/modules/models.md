@@ -117,7 +117,7 @@ Anything else: `kUnsupported`, naming the string and listing the supported ones 
 | `rope_scaling` / `rope_parameters` | `rope_type` or old `type`; `default` = none; `llama3` needs factor, low/high freq factors (high > low) and original max positions; `linear`, `dynamic`, `yarn`, `longrope` and unknown types refused. `rope_parameters` (transformers 5) wins and may carry `rope_theta` |
 | `torch_dtype` / `dtype` | float32, float16 or bfloat16; both keys read, must agree |
 | `use_sliding_window`, `sliding_window`, `max_window_layers`, `layer_types` | Qwen2 and Qwen3 (T37): with `use_sliding_window`, layer i uses `sliding_window` when i >= `max_window_layers`, as transformers builds `layer_types`. Absent keys take transformers' defaults (4096, 28); a null `sliding_window` means no window. An explicit `layer_types` must agree layer by layer. Llama refuses a window (transformers' Llama has none). Mistral has its own rule, see [As built (ST6)](#as-built-st6-2026-12-22). CPU and GPU (T38) |
-| `mlp_bias: true`, `partial_rotary_factor != 1`, `quantization_config` | Refused (`kUnsupported`). Only the CPU model reads `quantization_config`, see [As built (T46)](#as-built-t46-branch-featt46-int4-loader) |
+| `mlp_bias: true`, `partial_rotary_factor != 1`, `quantization_config` | Refused (`kUnsupported`) by `parse_model_config`. INT4 checkpoints have their own reader for `quantization_config`, see [As built (T46)](#as-built-t46-branch-featt46-int4-loader) and [As built (T47)](#as-built-t47-branch-featt47-int4-direct) |
 | Others (`attention_dropout`, `initializer_range`, `use_cache`, ...) | Ignored; each logged at debug ("config key ignored") |
 
 Error codes: invalid JSON, wrong type or missing field `kParseError`; bad sizes `kOutOfRange`;
@@ -444,9 +444,8 @@ record of the groups. It must put exactly `group_size` columns in each group.
 A 4-bit step times an FP16 or BF16 scale is exact in FP32. AutoAWQ multiplies in FP16, which is the same
 number rounded once.
 
-`parse_model_config` and `load_model_config` still refuse `quantization_config`, so 16-bit and INT8 GPU
-loading refuse these files. `gpu-weight-dtype f32` loads through the CPU model and so accepts them, at
-full FP32 size.
+`parse_model_config` and `load_model_config` still refuse `quantization_config`. On a GPU these files stay in
+INT4 (T47, below); the settings `f32`, `bf16`, `f16` and `int8` are refused for them.
 
 Formats read from (no code copied):
 
@@ -469,6 +468,19 @@ Results on the CPU, 2026-12-29:
 The reference is [tools/int4](../../../tools/int4/README.md); Transformers ran in FP32 on its weights. Not
 tested on a real file: a Qwen3 GPTQ INT4 checkpoint (we found no small official one), activation order,
 `gptq_v2` and asymmetric GPTQ. Unit tests cover the last three.
+
+## As built (T47, branch feat/T47-int4-direct)
+
+A GPTQ or AWQ checkpoint on the GPU keeps its projections in INT4. A local draft of RFC-0008 (in review); the
+kernels are on the [kernels](kernels.md) page. No GPU has run it yet.
+
+| Part | What |
+|---|---|
+| `pack_q4` | One layout from both formats, without changing a value. Refuses activation order (`desc_act`), other group sizes, and scales that neither FP16 nor BF16 holds |
+| `GpuLlamaModel::load` | Packs and uploads one projection at a time, into one buffer each |
+| Not in INT4 | Embedding and LM head, and a projection the file left as a float: 16 bits. Norms and biases: FP32 |
+| Setting | `auto` or `int4`; other values are refused for these checkpoints, `int4` for all others |
+| Scratch memory | 32 MB for widened rows, only when a step may have more rows than `q4_direct` takes |
 
 ## Decisions
 
