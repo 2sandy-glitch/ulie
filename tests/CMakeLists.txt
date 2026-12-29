@@ -270,6 +270,13 @@ if(TARGET ulie_engine_gpu)
     LABELS golden integration)
   target_compile_definitions(ulie_gpu_golden_tests PRIVATE
     ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+  # Real INT4 checkpoints (T47) against the CPU model, skipped when they are not on this machine.
+  ulie_add_gtest(ulie_gpu_int4_tests
+    SOURCES integration/models/gpu_int4_forward_test.cpp
+    LINK ulie::testkit ulie::models_gpu
+    LABELS integration)
+  target_compile_definitions(ulie_gpu_int4_tests PRIVATE
+    ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 endif()
 
 # Paged KV bookkeeping (T12): block pool, block tables with copy-on-write, versioned block hash
