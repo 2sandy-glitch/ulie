@@ -167,15 +167,20 @@ const T_U64: u32 = 10;
 const T_I64: u32 = 11;
 const T_F64: u32 = 12;
 
-/// A bounds-checked little-endian reader. Every read fails cleanly at the end of the file.
+/// A bounds-checked little-endian reader. Every read fails cleanly at the end of the file, and at
+/// the header cap, so a header without an end is refused there instead of being read into memory.
 struct Cursor<'a> {
+    /// The file, cut at the header cap.
     file: &'a [u8],
+    /// The file goes on after the cap.
+    capped: bool,
     pos: usize,
 }
 
 impl<'a> Cursor<'a> {
     fn new(file: &'a [u8]) -> Self {
-        Cursor { file, pos: 0 }
+        let cap = usize::try_from(caps::MAX_HEADER_BYTES).unwrap_or(usize::MAX);
+        Cursor { file: file.get(..cap).unwrap_or(file), capped: file.len() > cap, pos: 0 }
     }
 
     fn pos(&self) -> u64 {
@@ -186,8 +191,14 @@ impl<'a> Cursor<'a> {
         to_u64(self.file.len().saturating_sub(self.pos))
     }
 
+    /// The error of a read past the last byte the cursor may touch.
     fn truncated(&self, what: &str) -> ParseError {
-        ParseError::parse(format!("truncated at byte {} while reading {what}", self.pos))
+        let place = format!("at byte {} while reading {what}", self.pos);
+        if self.capped {
+            ParseError::out_of_range(format!("header goes over the 100 MB cap {place}"))
+        } else {
+            ParseError::parse(format!("truncated {place}"))
+        }
     }
 
     fn take<const N: usize>(&mut self, what: &str) -> Res<[u8; N]> {
@@ -547,12 +558,6 @@ pub fn parse(file: &[u8]) -> Result<Header, ParseError> {
     };
     read_metadata(&mut c, n_keys, &mut h)?;
     read_tensor_index(&mut c, n_tensors, &mut h)?;
-    if c.pos() > caps::MAX_HEADER_BYTES {
-        return Err(ParseError::out_of_range(format!(
-            "header of {} bytes is over the 100 MB cap",
-            c.pos()
-        )));
-    }
     let file_size = to_u64(file.len());
     h.data_offset = match align_up(c.pos(), h.alignment) {
         Some(d) if d <= file_size => d,
@@ -742,6 +747,19 @@ mod tests {
         let e = parse(&b.build()).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Parse);
         assert!(e.message.starts_with("metadata 'tokenizer.ggml.tokens': truncated at byte"));
+    }
+
+    #[test]
+    fn stops_reading_at_the_header_cap() {
+        // Entries of 16 MiB: the seventh crosses the cap, the bad key of the eighth is not seen.
+        let mut b = Builder::new();
+        let text = "\0".repeat(caps::MAX_STRING_BYTES as usize);
+        for key in ["1", "2", "3", "4", "5", "6", "7", "\u{1}"] {
+            b.kv_str(key, &text);
+        }
+        let e = parse(&b.build()).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::OutOfRange);
+        assert!(e.message.starts_with("metadata '7': header goes over the 100 MB cap at byte"));
     }
 
     #[test]

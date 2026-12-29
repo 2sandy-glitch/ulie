@@ -140,7 +140,7 @@ Result<GgufHeader> parse_gguf_cpp(std::span<const std::byte> file) {
     if constexpr (std::endian::native != std::endian::little) {
         return Status::unsupported("GGUF needs a little-endian host");
     }
-    Cursor c(file);
+    Cursor c(file, kGgufMaxHeaderBytes);
     ULIE_ASSIGN_OR_RETURN(const uint32_t magic, c.read<uint32_t>("magic"));
     if (magic != 0x46554747U) {  // "GGUF"
         return Status::parse_error("bad magic: not a GGUF file");
@@ -167,10 +167,6 @@ Result<GgufHeader> parse_gguf_cpp(std::span<const std::byte> file) {
     }
     ULIE_RETURN_IF_ERROR(read_gguf_metadata(c, n_keys, h));
     ULIE_RETURN_IF_ERROR(read_tensor_index(c, n_tensors, h));
-    if (c.pos() > kGgufMaxHeaderBytes) {
-        return Status::out_of_range("header of " + std::to_string(c.pos()) +
-                                    " bytes is over the 100 MB cap");
-    }
     const auto data_offset = align_up(c.pos(), h.alignment);
     if (!data_offset || *data_offset > file.size()) {
         return Status::parse_error("truncated: the data section starts past the end of the file");
