@@ -1,6 +1,6 @@
 # tests/fuzz/
 
-**Owner:** Santhosh · **Status:** built (T32) · **Last updated:** 2026-12-10 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** built (T32) · **Last updated:** 2026-12-29 · **Applies to:** v0.1.0 (December 2026)
 
 Fuzz targets for everything that parses untrusted input.
 
@@ -23,10 +23,19 @@ Strategy: [testing.md](../../docs/developer-guide/testing.md) · Layout: [reposi
 | `request_json_fuzz` | a chat or completions request body | an accepted completion holds only token ids below the vocabulary | `corpus/request_json/` | `request_json.dict` |
 | `chat_template_fuzz` | first byte even: messages JSON with a fixed template; odd: a template source | output never passes the byte limit; loops stop at the step limit | `corpus/chat_template/` | `chat_template.dict` |
 | `gguf_fuzz` (T41) | a whole GGUF file | every tensor lies inside the file, after the header, on the alignment, in whole blocks of a known type | `corpus/gguf/` | `gguf.dict` |
-| `gguf_diff_fuzz` (#92) | a whole GGUF file | the C++ and the safe-Rust header parsers agree: same accept/reject, error code and header tables | `corpus/gguf/` | `gguf.dict` |
+| `gguf_diff_fuzz` (#92) | a whole GGUF file | the C++ and the safe-Rust header parsers agree: same error code and message, or the same header | `corpus/gguf/` | `gguf.dict` |
+| `parse` (#151, `cargo fuzz`) | a whole GGUF file | the safe-Rust parser alone, with coverage inside it: memory in use stays below 32 bytes per byte of the file; an accepted header keeps every promise of the format and the caps | `corpus/gguf/` | `gguf.dict` |
 
-Run all of them: `make fuzz` (Clang), or `scripts/run_fuzzers.sh BUILD_DIR SECONDS`. CI runs 60 s
-per target. Seeds should be inputs the parser *accepts*: a rejected seed (for example a request
-with an unsupported field) stops every mutation of it early. The chat template engine is Rust
-(minijinja) behind the C shim, so libFuzzer sees no coverage inside it; ASan still checks the
-whole process.
+Run all C++ targets: `make fuzz` (Clang), or `scripts/run_fuzzers.sh BUILD_DIR SECONDS`. CI runs 60 s
+per target. The `cargo fuzz` target lives with its crate (`src/loader/gguf/rust/fuzz/`), needs a
+nightly toolchain and runs on demand: `make fuzz-rust`
+([building.md, section 9b](../../docs/developer-guide/building.md)).
+
+Seeds should be inputs the parser *accepts*: a rejected seed (for example a request with an
+unsupported field) stops every mutation of it early. The chat template engine is Rust (minijinja)
+behind the C shim, so libFuzzer sees no coverage inside it; ASan still checks the whole process.
+
+The GGUF corpus also holds rejected files (`bad_*`): the patterns of 13 published vulnerabilities in
+other GGUF readers, and the other rules of the format, one by one. `make_gguf_seeds.py` writes the
+corpus and names the CVEs; the unit test `GgufSeedCorpus` checks the error class of every seed in both
+parsers. To add a seed, add it to the script and to the table in that test.
