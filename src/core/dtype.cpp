@@ -61,6 +61,8 @@ std::string_view dtype_name(DType dtype) noexcept {
             return "i32";
         case DType::kI8:
             return "i8";
+        case DType::kI4:
+            break;  // not written yet
     }
     return "unknown";
 }

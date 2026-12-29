@@ -11,41 +11,50 @@
 
 namespace ulie {
 
-// Element type of a tensor. Values are stable. FP8 and INT4 come later as new values after kI8
-// (the module design keeps room for them); code that switches on DType must handle unknown values.
+// Element type of a tensor. Values are stable. FP8 comes later as a new value after kI4 (the
+// module design keeps room for it); code that switches on DType must handle unknown values.
 enum class DType : uint8_t {
     kF32 = 0,   // IEEE 754 binary32
     kF16 = 1,   // IEEE 754 binary16
     kBF16 = 2,  // bfloat16: the top 16 bits of a binary32
     kI32 = 3,   // signed 32-bit integer
     kI8 = 4,    // signed 8-bit integer
+    kI4 = 5,    // packed INT4 weights (RFC-0008): two 4-bit codes per byte, never a tensor element
 };
 
-// Bytes per element; 0 for a value outside the enum.
-constexpr size_t dtype_size(DType dtype) noexcept {
+// Bits per element; 0 for a value outside the enum.
+constexpr size_t dtype_bits(DType dtype) noexcept {
     switch (dtype) {
         case DType::kF32:
         case DType::kI32:
-            return 4;
+            return 32;
         case DType::kF16:
         case DType::kBF16:
-            return 2;
+            return 16;
         case DType::kI8:
-            return 1;
+            return 8;
+        case DType::kI4:
+            return 0;  // not written yet
     }
     return 0;
 }
 
+// Bytes per element; 0 for kI4, where two elements share a byte, and for a value outside the enum.
+constexpr size_t dtype_size(DType dtype) noexcept {
+    return dtype_bits(dtype) / 8;
+}
+
+// True for a type that a tensor can hold, so not for kI4.
 constexpr bool is_valid_dtype(DType dtype) noexcept {
     return dtype_size(dtype) != 0;
 }
 
-// Short lower-case name: "f32", "f16", "bf16", "i32", "i8"; "unknown" for other values.
+// Short lower-case name: "f32", "f16", "bf16", "i32", "i8", "i4"; "unknown" for other values.
 std::string_view dtype_name(DType dtype) noexcept;
 
-// Parses a dtype name, ignoring ASCII case. Accepts the short names above (so safetensors'
-// "F16", "BF16" work) and the long names float32, float16, bfloat16, int32, int8.
-// Anything else is a kParseError.
+// Parses the name of a type that a tensor can hold, ignoring ASCII case. Accepts the short names
+// above without "i4" (so safetensors' "F16", "BF16" work) and the long names float32, float16,
+// bfloat16, int32, int8. Anything else is a kParseError.
 Result<DType> parse_dtype(std::string_view text);
 
 // ---- Host conversions -------------------------------------------------------------------------

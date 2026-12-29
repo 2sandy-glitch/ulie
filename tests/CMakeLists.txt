@@ -193,6 +193,7 @@ ulie_add_gtest(ulie_backend_cpu_tests
     unit/backend_cpu/simd_variants_test.cpp
     unit/backend_cpu/reference_kernels_test.cpp
     unit/backend_cpu/gemm_test.cpp
+    unit/backend_cpu/gemm_q4_test.cpp
     unit/backend_cpu/attention_test.cpp
     unit/backend_cpu/paged_attention_test.cpp
     unit/backend_cpu/paged_kv_int8_test.cpp
