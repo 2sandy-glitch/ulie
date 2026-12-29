@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// gpu_engine_kv_test.cpp: the engine on the GPU with FP32 and int8 KV (ST2, #70), on a tiny random
-// Qwen3 checkpoint. A request's tokens must not depend on what runs beside it: alone, batched,
-// chunked, from the prefix cache, and preempted and recomputed in a tight pool all give the same
-// tokens. int8 KV makes this a sharp test, because a cached row that is quantised twice, or read
-// with another row's scale, changes the text.
+// gpu_engine_kv_test.cpp: the engine on the GPU with FP32 and BF16 weights, FP32 and int8 KV (ST2,
+// #70), on a tiny random Qwen3 checkpoint. A request's answer must not depend on what runs beside
+// it: alone, batched, chunked, from the prefix cache, and preempted and recomputed in a tight pool
+// all give the same tokens and, bit for bit, the same log-probabilities. int8 KV makes this a sharp
+// test, because a cached row that is quantised twice, or read with another row's scale, changes
+// the numbers.
 //
 // Exact equality needs kernels whose rows do not depend on the batch shape: the generic GEMM and
 // the tiled attention kernel. With the fast kernels the same schedule must give the same tokens
-// with decode graphs on and off (ST1). Skips without a GPU.
+// and log-probabilities with decode graphs on and off (ST1). Skips without a GPU.
 
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +16,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -28,6 +30,7 @@
 #include "models/gpu/gpu_llama_model.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
+#include "sampler/sampling_params.h"
 #include "tiny_model_util.h"
 #include "ulie/dtype.h"
 #include "ulie/model_config.h"
@@ -56,14 +59,28 @@ constexpr const char* kConfig = R"({
 const ulie::ops::ForcedImpl kGenericGemm[] = {{.op = ulie::ops::OpKind::kGemm, .impl = "generic"}};
 
 using Tokens = std::map<uint64_t, std::vector<int32_t>>;
+// Per request and token: its log-probability, then id and log-probability of the 20 best tokens.
+using Logprobs = std::map<uint64_t, std::vector<double>>;
 
 struct RunResult {
     Tokens tokens;
+    Logprobs logprobs;
     ulie::engine::EngineStats stats;
     uint64_t graph_launches = 0;
 };
 
-class GpuEngineKv : public ::testing::TestWithParam<DType> {
+// Every log-probability is a function of the whole FP32 logit row, so comparing them finds a
+// changed bit that is too small to change a token.
+void expect_same_answers(const RunResult& got, const RunResult& want, const char* what) {
+    EXPECT_EQ(got.tokens, want.tokens) << what;
+    EXPECT_FALSE(want.logprobs.empty());
+    EXPECT_TRUE(got.logprobs == want.logprobs) << what << ": other log-probabilities";
+}
+
+// Storage of the weights and of the KV cache.
+using KvParam = std::tuple<DType, DType>;
+
+class GpuEngineKv : public ::testing::TestWithParam<KvParam> {
 protected:
     void SetUp() override {
         auto probe = ulie::gpu::device_probe().probe();
@@ -83,8 +100,9 @@ protected:
     static GpuKernelOptions batch_invariant_kernels() {
         return {.forced_impls = kGenericGemm,
                 .decode_kernel = false,
+                .weight_dtype = std::get<0>(GetParam()),
                 .decode_graphs = DecodeGraphs::kOff,
-                .kv_dtype = GetParam()};
+                .kv_dtype = std::get<1>(GetParam())};
     }
 
     static EngineConfig small_config() {
@@ -115,6 +133,7 @@ protected:
             r.params.seed = 7 + i;
             r.params.max_tokens = 12;
             r.params.ignore_eos = true;
+            r.params.logprobs = ulie::sampler::kMaxLogprobs;
             out.push_back(std::move(r));
         }
         return out;
@@ -151,6 +170,14 @@ protected:
                 EXPECT_TRUE(o.error.ok()) << o.error.to_string();
                 auto& ids = out.tokens[o.id];
                 ids.insert(ids.end(), o.tokens.begin(), o.tokens.end());
+                auto& logprobs = out.logprobs[o.id];
+                for (const auto& token : o.logprobs) {
+                    logprobs.push_back(token.logprob);
+                    for (const auto& best : token.top) {
+                        logprobs.push_back(static_cast<double>(best.id));
+                        logprobs.push_back(best.logprob);
+                    }
+                }
             },
             nullptr);
         EXPECT_TRUE(engine.ok()) << engine.status().to_string();
@@ -202,7 +229,7 @@ TEST_P(GpuEngineKv, TokensDoNotDependOnTheSchedule) {
         ASSERT_EQ(ids.size(), 12U) << id;
     }
 
-    EXPECT_EQ(run(small_config(), kernels, {reqs}).tokens, want.tokens) << "batched and chunked";
+    expect_same_answers(run(small_config(), kernels, {reqs}), want, "batched and chunked");
 
     // Two waves, so the second one starts from blocks the first one left in the prefix cache.
     const std::vector<std::vector<EngineRequest>> halves{{reqs.begin(), reqs.begin() + 4},
@@ -210,19 +237,19 @@ TEST_P(GpuEngineKv, TokensDoNotDependOnTheSchedule) {
     EngineConfig cached = small_config();
     cached.scheduler.enable_prefix_caching = true;
     const RunResult with_cache = run(cached, kernels, halves);
-    EXPECT_EQ(with_cache.tokens, want.tokens) << "prefix cache";
+    expect_same_answers(with_cache, want, "prefix cache");
     EXPECT_GT(with_cache.stats.prefix_hit_tokens, 0U);
 
     EngineConfig tight = small_config();  // 56 tokens for 4 running requests of up to 39
     tight.scheduler.admission = ulie::scheduler::AdmissionMode::kRecompute;
     tight.num_blocks = 14;
     const RunResult preempted = run(tight, kernels, {reqs});
-    EXPECT_EQ(preempted.tokens, want.tokens) << "preemption";
+    expect_same_answers(preempted, want, "preemption");
     EXPECT_GT(preempted.stats.preemptions, 0U);
 
     tight.scheduler.enable_prefix_caching = true;
     const RunResult both = run(tight, kernels, halves);
-    EXPECT_EQ(both.tokens, want.tokens) << "prefix cache and preemption";
+    expect_same_answers(both, want, "prefix cache and preemption");
     EXPECT_GT(both.stats.preemptions, 0U);
     EXPECT_GT(both.stats.prefix_hit_tokens, 0U);
 }
@@ -233,20 +260,27 @@ TEST_P(GpuEngineKv, GraphsGiveTheEagerTokens) {
     config.scheduler.enable_prefix_caching = true;
     config.scheduler.admission = ulie::scheduler::AdmissionMode::kRecompute;
     config.num_blocks = 14;
-    GpuKernelOptions kernels{
-        .split_kv_chunk = 8, .decode_graphs = DecodeGraphs::kOff, .kv_dtype = GetParam()};
+    GpuKernelOptions kernels{.weight_dtype = std::get<0>(GetParam()),
+                             .split_kv_chunk = 8,
+                             .decode_graphs = DecodeGraphs::kOff,
+                             .kv_dtype = std::get<1>(GetParam())};
     const RunResult eager = run(config, kernels, {reqs, reqs});
     kernels.decode_graphs = DecodeGraphs::kOn;
     const RunResult graphs = run(config, kernels, {reqs, reqs});
-    EXPECT_EQ(graphs.tokens, eager.tokens);
+    expect_same_answers(graphs, eager, "graphs");
     EXPECT_EQ(eager.graph_launches, 0U);
     EXPECT_GT(graphs.graph_launches, 0U);
     EXPECT_GT(graphs.stats.preemptions, 0U);
 }
 
-INSTANTIATE_TEST_SUITE_P(KvDtypes, GpuEngineKv, ::testing::Values(DType::kF32, DType::kI8),
-                         [](const ::testing::TestParamInfo<DType>& param_info) {
-                             return std::string(ulie::dtype_name(param_info.param));
+INSTANTIATE_TEST_SUITE_P(WeightAndKvDtypes, GpuEngineKv,
+                         ::testing::Combine(::testing::Values(DType::kF32, DType::kBF16),
+                                            ::testing::Values(DType::kF32, DType::kI8)),
+                         [](const ::testing::TestParamInfo<KvParam>& param_info) {
+                             return std::string(ulie::dtype_name(std::get<0>(param_info.param))) +
+                                    "_weights_" +
+                                    std::string(ulie::dtype_name(std::get<1>(param_info.param))) +
+                                    "_kv";
                          });
 
 }  // namespace
