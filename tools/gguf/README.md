@@ -44,7 +44,8 @@ says how to download it).
 
 | Output | What it is |
 |---|---|
-| `<out>/<manifest>/llama_cpp_greedy.json` | Greedy ids of the 8 golden prompts, in the format `ulie_gguf_forward_tests` reads, plus the second-best token and the gap in nats between the two at each step. Says where it comes from: `repo`, `revision`, `file` and `gguf_sha256` of the GGUF file, the llama.cpp commit, `command`, `settings` and the `input_ids` of every prompt |
+| `<out>/<manifest>/llama_cpp_greedy.json` | Greedy ids of the 8 golden prompts, in the format `ulie_gguf_forward_tests` reads, plus the second-best token and the gap in nats between the two at each step. Says where it comes from: `repo`, `revision`, `file` and `sha256` of the GGUF file, the llama.cpp commit, `command`, `settings` and the `input_ids` of every prompt |
+| `<out>/<manifest>/llama_cpp_f32_greedy.json` | With `--f32-control`: the same for llama.cpp on the file's weights as F32. `f32_file` says how that file was made (`llama-quantize --allow-requantize`) and its SHA-256; `sha256` is still the pinned GGUF file |
 | `<out>/report.json` | Pins, flags, compiler, command lines, SHA-256, and every comparison below |
 | `<work>/ref/<manifest>/base.kld` | Teacher-forced log-probs, llama.cpp's `--kl-divergence-base` format. Large, stays outside git |
 
@@ -63,6 +64,8 @@ attention sum over the threads, which changes the rounding. Read `-ub 1` next to
 **`--f32-control`.** Also runs llama.cpp on the same weights dequantised to F32, with an F32 KV
 cache. That is the arithmetic ULIE uses today, so this run separates "ULIE computes something else"
 from "8-bit activations round differently".
+
+`--greedy-only` remakes just the greedy files, in a few minutes: no teacher-forced run, no self-floor.
 
 `compare REF OTHER` prints the same teacher-forced numbers for any second file in that format.
 Its `ppl_*` values are for comparing two files only: the format cuts log-probs off at 16 below the

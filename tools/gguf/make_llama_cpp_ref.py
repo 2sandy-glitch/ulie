@@ -9,6 +9,7 @@ Qwen3-0.6B GGUF files, and how far it disagrees with itself when only its run se
            - the self-floor: both again under each setting of VARIANTS, compared with the base
            - with --f32-control: both again on the same weights dequantised to F32, which removes
              llama.cpp's 8-bit activations and so shows what float arithmetic alone gives
+             (greedy ids -> <out>/<manifest>/llama_cpp_f32_greedy.json)
            Everything measured goes to <out>/report.json.
   compare  two teacher-forced files (REF OTHER): prints the same numbers for any other engine that
            writes llama.cpp's `_logits_` format.
@@ -324,37 +325,53 @@ def make(args):
             t = time.monotonic()
             log = work / "logs" / f"{name}.{label}"
             ids, cmd, used = greedy(bin_dir, model, options, prompts, f"{log}.server.log")
-            kld = ref_dir / f"{label}.kld"
-            tf_cmd, tf_used = teacher_forced(bin_dir, model, options, text, args.chunks, kld,
-                                          f"{log}.perplexity.log")
+            info = {"greedy_command": cmd, "greedy_settings": used}
+            kld = None
+            if not args.greedy_only:
+                kld = ref_dir / f"{label}.kld"
+                cmd, used = teacher_forced(bin_dir, model, options, text, args.chunks, kld,
+                                           f"{log}.perplexity.log")
+                info |= {"teacher_forced_command": cmd, "teacher_forced_settings": used}
             print(f"{name} {label}: {time.monotonic() - t:.0f} s", flush=True)
-            return ids, kld, {"greedy_command": cmd, "greedy_settings": used,
-                              "teacher_forced_command": tf_cmd, "teacher_forced_settings": tf_used}
+            return ids, kld, info
+
+        source = {"repo": pin["repo"], "revision": pin["revision"], "file": pin["path"],
+                  "sha256": pin["sha256"]}
+
+        def write_candidate(file_name, ids, info, extra):
+            path = out / name / file_name
+            path.write_text(json.dumps({"llama_cpp": f"{TAG} ({COMMIT})"} | source | extra | {
+                "command": info["greedy_command"],
+                "settings": {"compiler": compiler} | info["greedy_settings"],
+                "prompts": ids}, indent=1) + "\n")
+            return sha256(path)
 
         base_ids, base_kld, entry = measure("base", gguf, BASE)
-        source = {"repo": pin["repo"], "revision": pin["revision"], "file": pin["path"],
-                  "gguf_sha256": pin["sha256"]}
-        golden = {"llama_cpp": f"{TAG} ({COMMIT})"} | source | {
-            "command": entry["greedy_command"],
-            "settings": {"compiler": compiler} | entry["greedy_settings"], "prompts": base_ids}
-        path = out / name / "llama_cpp_greedy.json"
-        path.write_text(json.dumps(golden, indent=1) + "\n")
-        entry |= source | {"greedy_sha256": sha256(path),
-                  "teacher_forced_sha256": sha256(base_kld), "compared_with_base": {}}
-        runs = {k: (gguf, BASE | v) for k, v in VARIANTS.items()}
+        entry |= source | {
+            "greedy_sha256": write_candidate("llama_cpp_greedy.json", base_ids, entry, {})}
+        if base_kld:
+            entry["teacher_forced_sha256"] = sha256(base_kld)
+        entry["compared_with_base"] = {}
+        runs = {} if args.greedy_only else {k: (gguf, BASE | v) for k, v in VARIANTS.items()}
         if args.f32_control:
             f32 = work / "ref" / f"{name}.f32.gguf"
-            run([bin_dir / "llama-quantize", "--allow-requantize", gguf, f32, "F32", "4"],
-                work / "logs" / f"{name}.quantize.log")
+            cmd = [bin_dir / "llama-quantize", "--allow-requantize", gguf, f32, "F32", "4"]
+            run(cmd, work / "logs" / f"{name}.quantize.log")
+            made = {"f32_file": {"file": f32.name, "sha256": sha256(f32), "command": shown(cmd)}}
             runs["f32_control"] = (f32, BASE | F32_CONTROL)
         for label, (model, options) in runs.items():
             ids, kld, info = measure(label, model, options)
             (ref_dir / f"{label}.greedy.json").write_text(json.dumps({"prompts": ids}) + "\n")
-            entry["compared_with_base"][label] = {
-                "commands": info, "greedy": compare_greedy(base_ids, ids),
-                "teacher_forced": compare_logprobs(base_kld, kld)}
-            if label != "f32_control":
+            result = {"commands": info, "greedy": compare_greedy(base_ids, ids)}
+            if kld:
+                result["teacher_forced"] = compare_logprobs(base_kld, kld)
+            if label == "f32_control":
+                result |= made | {
+                    "greedy_sha256": write_candidate("llama_cpp_f32_greedy.json", ids, info, made)}
+                f32.unlink()  # 2.4 GB, remade by the command above
+            elif kld:
                 kld.unlink()  # 78 MB per chunk
+            entry["compared_with_base"][label] = result
         report["models"][name] = entry
         (out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     print(f"candidates and report.json are in {out}")
@@ -371,6 +388,8 @@ def main():
                    help="chunks of 512 tokens; the last 255 positions of each are scored")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--f32-control", action="store_true")
+    p.add_argument("--greedy-only", action="store_true",
+                   help="only the greedy files: no teacher-forced run, no self-floor")
     p = sub.add_parser("compare")
     p.add_argument("ref", type=Path)
     p.add_argument("other", type=Path)
