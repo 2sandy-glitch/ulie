@@ -10,6 +10,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ### Added
 
+- GPTQ and AWQ INT4 checkpoints on the CPU, task T46: `ulie generate` and `ulie serve` load them and
+  widen the weights to FP32. Packings that are not built are refused by name. GPU kernels follow.
 - GGUF header parser in safe Rust (RFC-0004, D41, #92): a std-only crate with no `unsafe`
   (`src/loader/gguf/rust/`), called through the Rust shim. Selected with `-DULIE_GGUF_RUST=ON`
   (default OFF while both parsers exist); every GGUF reader test runs against both parsers, and the
