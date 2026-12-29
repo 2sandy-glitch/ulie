@@ -24,6 +24,12 @@
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
 
+#if defined(ULIE_WITH_CUDA)
+#define ULIE_TEST_GPU "cuda:0"  // NOLINT(cppcoreguidelines-macro-usage)
+#elif defined(ULIE_WITH_HIP)
+#define ULIE_TEST_GPU "hip:0"  // NOLINT(cppcoreguidelines-macro-usage)
+#endif
+
 namespace {
 
 using ulie::DType;
@@ -293,5 +299,48 @@ TEST(CutText, SpreadsChunksOverTheText) {
     EXPECT_FALSE(cut_text(text, {}, 100, 10, 5, 0).ok());         // ids outside the vocabulary
     EXPECT_FALSE(cut_text({}, {}, 256, 10, 5, 0).ok());
 }
+
+#ifdef ULIE_TEST_GPU
+// The GPU against the CPU model with the same rounded weights, in steps that use the direct INT8
+// kernel (16 tokens) and steps that widen the weights (39). ULIE's own GEMM is forced: a vendor
+// GEMM with 16-bit weights, which INT8 models keep for the LM head, also rounds the activations,
+// and the CPU does not. What is left is FP32 rounding: logits at most d apart give a KL of at most
+// d * d / 2, so the limit allows 1.4e-4. Skips without a GPU.
+TEST_F(QualityPasses, GpuAgreesWithTheCpu) {
+    for (const DType weights : {DType::kF32, DType::kBF16, DType::kI8}) {
+        const auto ref = reference(1e-3, 16, weights);
+        ASSERT_TRUE(ref.ok());
+        for (const std::size_t batch : {16U, 64U}) {
+            const auto model = load(weights, batch, "model", ULIE_TEST_GPU, "gemm:generic");
+            if (!model.ok() && model.status().code() == ErrorCode::kUnsupported) {
+                GTEST_SKIP() << model.status().to_string();
+            }
+            ASSERT_TRUE(model.ok()) << model.status().to_string();
+            const auto scores = compare(**model, *ref, batch);
+            ASSERT_TRUE(scores.ok()) << scores.status().to_string();
+            const double worst = summarize(*scores, plan_.chunks()).kl_max;
+            EXPECT_LT(worst, 1e-8) << ulie::dtype_name(weights) << " batch " << batch;
+        }
+    }
+}
+
+// The usual kernels, as in a real run.
+TEST_F(QualityPasses, AGpuModelAgainstItselfIsZero) {
+    for (const DType weights : {DType::kF32, DType::kBF16, DType::kI8}) {
+        const auto ref = reference(1e-3, 16, weights, ULIE_TEST_GPU);
+        if (!ref.ok() && ref.status().code() == ErrorCode::kUnsupported) {
+            GTEST_SKIP() << ref.status().to_string();
+        }
+        ASSERT_TRUE(ref.ok()) << ref.status().to_string();
+        const auto model = load(weights, 16, "model", ULIE_TEST_GPU);
+        ASSERT_TRUE(model.ok()) << model.status().to_string();
+        const auto scores = compare(**model, *ref, 16);
+        ASSERT_TRUE(scores.ok()) << scores.status().to_string();
+        const Summary s = summarize(*scores, plan_.chunks());
+        EXPECT_EQ(s.kl_max, 0.0) << ulie::dtype_name(weights);
+        EXPECT_EQ(s.agreement(), 1.0) << ulie::dtype_name(weights);
+    }
+}
+#endif
 
 }  // namespace
