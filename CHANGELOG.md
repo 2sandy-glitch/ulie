@@ -79,6 +79,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 - A burst of requests during a model step gets 503 for the ones over the limit; some were accepted and
   then failed with 500 (#177).
+- A sampled token id that the tokenizer does not have (models pad their output layer) adds no text;
+  before, it failed the whole request with 500 (#178).
 
 ## [0.1.0] - 2026-12-13
 

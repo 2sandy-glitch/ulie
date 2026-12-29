@@ -121,6 +121,7 @@ choice (plain) or each text chunk (streamed) then carries a `logprobs` object:
 - **Partial characters:** a token that holds only part of a character shows U+FFFD in chat, where
   `bytes` is exact, and `bytes:\xe0` in completions. An id that the tokenizer does not know (some
   models pad their vocabulary) is `token_id:N` with `bytes: null`.
+  Such an id adds no text to the answer and counts in `usage.completion_tokens`.
 - `text_offset` counts characters from the start of the returned text.
 - **Streaming:** an entry is sent with the chunk that holds the first character of its token.
 - **GPU:** the values come from the logits the GPU computed. With the default 16-bit weights they
