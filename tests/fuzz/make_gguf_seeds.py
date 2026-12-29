@@ -23,7 +23,7 @@ TYPES = {0: (1, 4), 1: (1, 2), 2: (32, 18), 3: (32, 20), 6: (32, 22), 7: (32, 24
          9: (32, 36), 10: (256, 84), 11: (256, 110), 12: (256, 144), 13: (256, 176),
          14: (256, 210), 15: (256, 292), 24: (1, 1), 25: (1, 2), 26: (1, 4), 27: (1, 8),
          28: (1, 8), 30: (1, 2)}
-T_F32, T_Q4_K, T_I8 = 0, 12, 24
+T_F32, T_Q4_K, T_I8, T_I64 = 0, 12, 24, 27
 U64_MAX = 2**64 - 1
 
 
@@ -128,6 +128,11 @@ def seeds():
         "valid_offsets_out_of_order": file(tensors=[tensor("second", [8], T_F32, 32),
                                                     tensor("first", [8], T_F32, 0)], data=64),
         "valid_no_final_padding": one([3], data=12),
+        "valid_name_63_bytes": one([8], name="n" * 63),
+        "valid_key_characters": with_kv(kv(bytes(range(0x20, 0x7F)), U8, 0)),
+        "valid_string_ends_the_file": file(kvs=[kv("k", STRING, "x" * 19)]),
+        "valid_empty_strings_end_the_file": file(kvs=[kv("8 bytes.", ARRAY,
+                                                         array(STRING, [""] * 9))]),
         # --- counts and lengths whose size in memory wraps around 2^64
         # CVE-2024-25664 (its published count), CVE-2024-23605: n_kv * sizeof(entry)
         "bad_kv_count_wraps": file(tensors=ok, data=32, n_kv=0x55555555555555A),
@@ -141,6 +146,10 @@ def seeds():
         "bad_key_length_wraps": with_kv(string("k", U64_MAX) + struct.pack("<IB", U8, 0)),
         "bad_string_length_wraps": with_kv(string("k") + struct.pack("<I", STRING) +
                                            string("v", U64_MAX)),
+        "bad_string_length_over_cap": with_kv(string("k") + struct.pack("<I", STRING) +
+                                              string("v", 2**24 + 1)),
+        "bad_string_length_at_cap": with_kv(string("k") + struct.pack("<I", STRING) +
+                                            string("v", 2**24)),
         "bad_name_length_wraps": file(tensors=[string("w", U64_MAX) + ok[0][9:]], data=32),
         # CVE-2024-25667, CVE-2024-21825: count * item size, with 8-byte items
         "bad_array_count_wraps": with_kv(kv("k", ARRAY, array(U64, [1, 2], 2**61 + 2))),
@@ -148,6 +157,12 @@ def seeds():
         "bad_string_array_count_wraps": with_kv(kv("k", ARRAY, array(STRING, ["a"], 2**60 + 1))),
         "bad_array_count_over_cap": with_kv(kv("k", ARRAY, array(U8, [1], 2**24 + 1))),
         "bad_array_count_lies": with_kv(kv("k", ARRAY, array(U8, [1], 2**24))),
+        "bad_string_array_count_lies": file(kvs=[kv("8 bytes.", ARRAY,
+                                                    array(STRING, [""] * 9, 10))]),
+        "bad_array_string_over_cap": with_kv(kv("k", ARRAY, struct.pack("<IQ", STRING, 1) +
+                                                string("v", 2**24 + 1))),
+        "bad_array_string_at_cap": with_kv(kv("k", ARRAY, struct.pack("<IQ", STRING, 1) +
+                                              string("v", 2**24))),
         # The item type indexes a table of sizes (no CVE id; reported with CVE-2024-25664).
         "bad_array_item_type": with_kv(kv("k", ARRAY, struct.pack("<IQ", 13, 1) + b"\1")),
         "bad_array_item_type_max": with_kv(kv("k", ARRAY, struct.pack("<IQ", 2**32 - 1, 1))),
@@ -171,6 +186,9 @@ def seeds():
         # CVE-2026-116840: 2^64 - 16 bytes, padding to the alignment wraps to 0
         "bad_size_padding_wraps": one([4, 2**30 - 1, 2**30 + 1, 1], data=0),
         # --- offsets
+        # The second tensor's offset plus its size, 32 + (2^64 - 32), wraps to 0.
+        "bad_offset_plus_size_wraps": file(tensors=[ok[0], tensor("b", [2**61 - 4], T_I64, 32)],
+                                           data=64),
         "bad_offset_past_end": one([8], offset=2**40),
         "bad_offset_near_max": one([8], offset=2**64 - 32),
         "bad_offset_misaligned": file(tensors=[ok[0], tensor("b", [8], T_F32, 36)], data=68),
@@ -182,7 +200,9 @@ def seeds():
         "bad_trailing_bytes": one([8], data=64),
         "bad_alignment_0": with_kv(kv("general.alignment", U32, 0)),
         "bad_alignment_3": with_kv(kv("general.alignment", U32, 3)),
-        "bad_alignment_over_cap": with_kv(kv("general.alignment", U32, 2**31)),
+        "bad_alignment_top_bit": with_kv(kv("general.alignment", U32, 2**31)),
+        "bad_alignment_over_cap": with_kv(kv("general.alignment", U32, 2**21)),
+        "bad_alignment_at_cap": with_kv(kv("general.alignment", U32, 2**20)),
         "bad_alignment_type": with_kv(kv("general.alignment", U64, 32)),
         # --- the rest of the format's rules
         "bad_magic": file(magic=b"GGML"),
@@ -193,7 +213,10 @@ def seeds():
         "bad_bool": with_kv(kv("k", BOOL, 2)),
         "bad_key_empty": with_kv(kv("", U8, 0)),
         "bad_key_not_ascii": with_kv(kv("k\xe9", U8, 0)),
+        "bad_key_control": with_kv(kv("k\x1f", U8, 0)),
+        "bad_key_delete": with_kv(kv("k\x7f", U8, 0)),
         "bad_key_over_cap": with_kv(string("k", 65536) + struct.pack("<IB", U8, 0)),
+        "bad_key_at_cap": with_kv(string("k", 65535) + struct.pack("<IB", U8, 0)),
         "bad_key_duplicate": with_kv(kv("k", U8, 0), kv("k", U8, 1)),
         "bad_name_empty": one([8], name=""),
         "bad_name_64_bytes": one([8], name="n" * 64),

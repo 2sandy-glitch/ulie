@@ -41,6 +41,10 @@ const std::map<std::string, ErrorCode>& expected() {
         {"valid_alignment_64", kOk},
         {"valid_offsets_out_of_order", kOk},
         {"valid_no_final_padding", kOk},
+        {"valid_name_63_bytes", kOk},
+        {"valid_key_characters", kOk},
+        {"valid_string_ends_the_file", kOk},
+        {"valid_empty_strings_end_the_file", kOk},
         {"bad_kv_count_wraps", kRange},  // CVE-2024-25664, CVE-2024-23605
         {"bad_kv_count_over_cap", kRange},
         {"bad_kv_count_at_cap", kParse},     // allowed, but the file ends first
@@ -49,11 +53,16 @@ const std::map<std::string, ErrorCode>& expected() {
         {"bad_tensor_count_at_cap", kParse},
         {"bad_key_length_wraps", kRange},  // CVE-2024-25665, CVE-2024-23496
         {"bad_string_length_wraps", kRange},
+        {"bad_string_length_over_cap", kRange},
+        {"bad_string_length_at_cap", kParse},
         {"bad_name_length_wraps", kRange},
         {"bad_array_count_wraps", kRange},         // CVE-2024-25667, CVE-2024-21825
         {"bad_string_array_count_wraps", kRange},  // CVE-2024-25668
         {"bad_array_count_over_cap", kRange},
         {"bad_array_count_lies", kParse},
+        {"bad_string_array_count_lies", kParse},
+        {"bad_array_string_over_cap", kRange},
+        {"bad_array_string_at_cap", kParse},
         {"bad_array_item_type", kUnsupported},
         {"bad_array_item_type_max", kUnsupported},
         {"bad_array_nested", kUnsupported},
@@ -67,6 +76,7 @@ const std::map<std::string, ErrorCode>& expected() {
         {"bad_sizes_sum_wraps", kRange},     // CVE-2025-53630
         {"bad_sizes_sum_near_max", kRange},  // CVE-2026-27940
         {"bad_size_padding_wraps", kRange},  // CVE-2026-116840
+        {"bad_offset_plus_size_wraps", kRange},
         {"bad_offset_past_end", kRange},
         {"bad_offset_near_max", kRange},
         {"bad_offset_misaligned", kRange},
@@ -77,7 +87,9 @@ const std::map<std::string, ErrorCode>& expected() {
         {"bad_trailing_bytes", kRange},
         {"bad_alignment_0", kRange},
         {"bad_alignment_3", kRange},
+        {"bad_alignment_top_bit", kRange},
         {"bad_alignment_over_cap", kRange},
+        {"bad_alignment_at_cap", kParse},
         {"bad_alignment_type", kParse},
         {"bad_magic", kParse},
         {"bad_version_1", kUnsupported},
@@ -87,7 +99,10 @@ const std::map<std::string, ErrorCode>& expected() {
         {"bad_bool", kParse},
         {"bad_key_empty", kParse},
         {"bad_key_not_ascii", kParse},
+        {"bad_key_control", kParse},
+        {"bad_key_delete", kParse},
         {"bad_key_over_cap", kRange},
+        {"bad_key_at_cap", kParse},
         {"bad_key_duplicate", kParse},
         {"bad_name_empty", kParse},
         {"bad_name_64_bytes", kRange},
