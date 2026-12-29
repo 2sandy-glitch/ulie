@@ -39,6 +39,16 @@ __device__ __forceinline__ float f16_bits_to_f32_dev(uint16_t h) {
     return __uint_as_float(sign | (f32_exp << 23) | ((mant & 0x3FFU) << 13));
 }
 
+// binary16 bits -> float for a finite value: exact, without the loop above. No FP32 subnormal takes
+// part, so the result does not depend on whether the device flushes them.
+__device__ __forceinline__ float f16_finite_to_f32_dev(uint16_t h) {
+    const uint32_t bits = static_cast<uint32_t>(h & 0x7FFFU) << 13;
+    // A normal value needs only the other exponent bias. A subnormal one is read as 2^-14 too much.
+    const float v = bits >= (1U << 23) ? __uint_as_float(bits + (112U << 23))
+                                       : __uint_as_float(bits + (113U << 23)) - 0x1p-14F;
+    return __uint_as_float(__float_as_uint(v) | (static_cast<uint32_t>(h & 0x8000U) << 16));
+}
+
 // float -> bfloat16 bits, round to nearest even.
 __device__ __forceinline__ uint16_t f32_to_bf16_bits_dev(float f) {
     const uint32_t x = __float_as_uint(f);
