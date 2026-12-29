@@ -309,6 +309,7 @@ ulie_add_gtest(ulie_server_tests
     unit/server/request_parser_test.cpp
     unit/server/server_parts_test.cpp
     unit/server/serial_engine_test.cpp
+    unit/server/batch_engine_test.cpp
     unit/server/http_api_test.cpp
     unit/server/server_metrics_test.cpp
     unit/server/http_disconnect_test.cpp
