@@ -16,6 +16,7 @@ ulie_add_module(models SOURCES
   int4_weights.cpp
   memory_plan.cpp
   memory_plan_int4.cpp
+  memory_fit.cpp
   DEPENDS ulie::core ulie::loader)
 # nlohmann/json reads config.json; the strict parse (size, depth, duplicate keys) and the file
 # reader are the loader's private helpers, reached through a private include path, as is
