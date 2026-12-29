@@ -351,9 +351,11 @@ target_compile_definitions(ulie_testkit_tests PRIVATE
 # files and their refusals.
 ulie_add_gtest(ulie_quality_tests
   SOURCES unit/quality/divergence_test.cpp unit/quality/reference_file_test.cpp
+          unit/quality/rounded_weights_test.cpp
   LINK ulie::quality
   LABELS unit)
-target_include_directories(ulie_quality_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
+target_include_directories(ulie_quality_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
 
 ulie_add_gtest(ulie_third_party_smoke_test
   SOURCES unit/third_party_smoke_test.cpp
