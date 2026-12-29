@@ -127,6 +127,14 @@ prefill roofline is still measured with an FP32 GEMM, so a BF16 prefill shows ov
 a 16-bit limit. First FP32 vs BF16 run:
 [results](../../../results/models/2026-12-22-pc-1-bf16-weights/README.md).
 
+## As built: T50, the task scores (branch feat/T50-task-scores)
+
+[tools/quality/tasks/](../../../tools/quality/tasks/README.md) compares a quantised model with its
+original on 40 GSM8K and 164 HumanEval problems (#58). `generate` saves the greedy answers of a running
+server, `score` judges them without a model: it reads the number, or runs the code in a container
+that a probe has checked, and gives the exact McNemar test. It is a Python development tool; `ulie`
+does not use it, and the results JSON has no section for its scores.
+
 ## Decisions
 
 D27, D33, ADR-0024, [ADR-0021](../../adr/0021-testing-and-benchmarking-approach.md) (amended).

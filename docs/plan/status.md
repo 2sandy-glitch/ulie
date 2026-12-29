@@ -84,7 +84,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T47 | INT4 dequant GEMV | v0.3 | B | 12 | not started | |
 | T48 | Marlin-style INT4 GEMM | v0.3 | B | 14 | not started | |
 | T49 | INT4 end to end on the A4000 and the 3050 | v0.3 | B | 14 | not started | |
-| T50 | Quality report vs FP16 | v0.3 | B | 15 | not started | |
+| T50 | Quality report vs FP16 | v0.3 | B | 15 | in progress | Task scores (GSM8K, HumanEval) built on `feat/T50-task-scores`, not merged; no model has been compared with it yet. KL divergence and perplexity: `feat/T50-quality-report` |
 | T51 | FP8 KV cache (experimental) | v0.3 | A | 15 | not started | |
 | T52 | RFC: FlashInfer fast path | v0.4 | A | 13 | not started | |
 | T53 | FlashInfer fast path | v0.4 | A | 15 | not started | |
