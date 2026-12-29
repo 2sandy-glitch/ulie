@@ -372,7 +372,7 @@ function(ulie_smoke_test name)
   set_tests_properties(smoke.${name} PROPERTIES LABELS smoke ENVIRONMENT "${arg_ENV}")
 endfunction()
 
-ulie_smoke_test(version EXIT 0 OUTPUT "^ulie 0\\.1\\.0\n" ARGS --version)
+ulie_smoke_test(version EXIT 0 OUTPUT "^ulie 0\\.2\\.0\n" ARGS --version)
 ulie_smoke_test(help EXIT 0 OUTPUT "ulie \\[OPTIONS\\] \\[SUBCOMMAND\\].*--print-config.*--max-num-seqs.*serve" ARGS --help)
 ulie_smoke_test(no_arguments EXIT 0 OUTPUT "ulie \\[OPTIONS\\]" ARGS)
 ulie_smoke_test(unknown_argument EXIT 2 OUTPUT "unknown flag --bogus" ARGS --bogus)

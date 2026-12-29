@@ -2,7 +2,7 @@
 # CMake 4.x is the documented target; 3.28 is the floor so distro CMake packages still work.
 cmake_minimum_required(VERSION 3.28)
 
-project(ulie VERSION 0.1.0 LANGUAGES CXX)
+project(ulie VERSION 0.2.0 LANGUAGES CXX)
 
 option(ULIE_BACKEND_CUDA "Build the CUDA backend (needs nvcc)" OFF)
 option(ULIE_BACKEND_HIP "Build the HIP backend (needs ROCm clang)" OFF)
