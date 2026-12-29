@@ -5,6 +5,8 @@
 #include <span>
 #include <string_view>
 
+#include "ulie/status.h"
+
 namespace ulie::app {
 
 // Exit codes of the ulie program (docs/user-guide/running.md section 4).
@@ -14,7 +16,12 @@ constexpr int kExitUsage = 2;           // bad flag, bad setting, bad config fil
 constexpr int kExitNotImplemented = 3;  // sub-command not built yet (shares the "unsupported" code)
 constexpr int kExitUnsupported = 3;     // platform, device or dtype this build cannot run
 constexpr int kExitModelLoad = 4;       // model, weights or tokenizer cannot be loaded
+constexpr int kExitOutOfMemory = 5;     // the model or its KV cache does not fit at start
 constexpr int kExitCheckFailed = 7;     // selftest or bench: a correctness check failed
+
+// The exit code of a start-up step that failed: kExitOutOfMemory when memory ran out, else
+// `otherwise`.
+int start_exit_code(const Status& status, int otherwise) noexcept;
 
 struct Command {
     std::string_view name;
