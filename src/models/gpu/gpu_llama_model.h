@@ -102,8 +102,9 @@ public:
     // back to the generic GEMM with a warning.
     // `logger` must outlive the model: a failed graph capture is logged when it happens.
     // Errors: kInvalidArgument (a zero limit, head_dim over ulie::gpu::kMaxPagedHeadDim),
-    // kUnsupported (an op with no GPU kernel), the device's allocation and copy errors
-    // (kResourceExhausted when the GPU memory is too small).
+    // kUnsupported (an op with no GPU kernel), the device's allocation and copy errors.
+    // kResourceExhausted when the model does not fit: checked before anything is allocated
+    // (models/memory_fit.h), with a message that says what would fit.
     static Result<std::unique_ptr<GpuLlamaModel>> create(const cpu::LlamaCpuModel& host,
                                                          ops::Device& device,
                                                          const GpuModelLimits& limits,

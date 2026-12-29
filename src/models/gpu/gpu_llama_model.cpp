@@ -24,6 +24,7 @@
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/cpu/weight_store.h"
+#include "models/gpu/gpu_memory_check.h"
 #include "models/quantize_q8.h"
 #include "models/weight_dtype.h"
 #include "ops/device.h"
@@ -166,6 +167,9 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::load(const std::filesystem
                                                            Logger* logger,
                                                            const GpuKernelOptions& kernels) {
     if (kernels.weight_dtype == DType::kF32) {
+        // create() checks and logs the memory plan; this one only saves making the host copy.
+        ULIE_ASSIGN_OR_RETURN(const ModelConfig config, load_model_config(model_dir));
+        ULIE_RETURN_IF_ERROR(GpuMemoryCheck(limits, kernels, device).check(config, nullptr));
         ULIE_ASSIGN_OR_RETURN(const cpu::LlamaCpuModel host,
                               cpu::LlamaCpuModel::load(model_dir, logger));
         return create(host, device, limits, logger, kernels);
@@ -214,6 +218,8 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
         return Status::invalid_argument("gpu model: KV dtype must be f32 or i8, not " +
                                         std::string(dtype_name(kernels.kv_dtype)));
     }
+    const GpuMemoryCheck memory(limits, kernels, device);
+    ULIE_RETURN_IF_ERROR(memory.check(config, logger));
     const auto start = std::chrono::steady_clock::now();
     std::unique_ptr<GpuLlamaModel> m(new GpuLlamaModel(std::move(config), shape, device, limits));
     m->weight_dtype_ = kernels.weight_dtype;
@@ -224,8 +230,8 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
         m->half_dtype_ = DType::kF16;  // embedding and LM head, as "auto" picks
     }
     ULIE_ASSIGN_OR_RETURN(m->stream_, device.create_stream());
-    ULIE_RETURN_IF_ERROR(m->upload_weights(read, inv_freq));
-    ULIE_RETURN_IF_ERROR(m->allocate_step_buffers());
+    ULIE_RETURN_IF_ERROR(memory.explain(m->upload_weights(read, inv_freq), m->config_));
+    ULIE_RETURN_IF_ERROR(memory.explain(m->allocate_step_buffers(), m->config_));
 
     // One kernel per op from the registry's fallback chain (vendor BLAS, then generic), with
     // force-impl applied; each choice is logged by the walk.
@@ -314,8 +320,9 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
         if (splits > 1) {
             const cpu::LayerShape& s = m->shape_;
             const std::size_t floats = limits.max_seqs * s.heads * splits * (s.head_dim + 2);
-            ULIE_ASSIGN_OR_RETURN(float* work, m->alloc_floats(floats));
-            m->split_ = {.partial = work,
+            const Result<float*> work = m->alloc_floats(floats);
+            ULIE_RETURN_IF_ERROR(memory.explain(work.status(), m->config_));
+            m->split_ = {.partial = *work,
                          .capacity = floats,
                          .max_splits = splits,
                          .chunk = kernels.split_kv_chunk};
@@ -326,6 +333,7 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
     if (logger != nullptr) {
         const std::chrono::duration<double, std::milli> ms =
             std::chrono::steady_clock::now() - start;
+        const ops::MemoryStats now = device.memory_stats();
         logger->info("models", "model on gpu",
                      {{"device", device.id()},
                       {"gemm", std::string(m->gemm_name())},
@@ -334,6 +342,8 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
                       {"weights_bytes", static_cast<int64_t>(m->weight_bytes_)},
                       {"kv_dtype", std::string(dtype_name(m->kv_dtype_))},
                       {"kv_bytes", static_cast<int64_t>(m->kv_bytes_)},
+                      {"allocated_bytes", static_cast<int64_t>(now.allocated)},
+                      {"free_bytes", static_cast<int64_t>(now.free)},
                       {"max_tokens", static_cast<int64_t>(limits.max_tokens)},
                       {"upload_ms", ms.count()}});
         logger->info("models", "attention selected",
