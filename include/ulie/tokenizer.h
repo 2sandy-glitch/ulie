@@ -90,6 +90,8 @@ public:
         : tokenizer_(&tokenizer), skip_special_(skip_special) {}
 
     // Adds one id; returns the new text, possibly empty while bytes are held back.
+    // An id at or past vocab_size() adds no text: models pad their output layer, so the sampler may
+    // pick an id the tokenizer does not have. kInvalidArgument for a negative id.
     [[nodiscard]] Result<std::string> push(TokenId id);
     // Ends the stream: returns the held-back text (an incomplete character becomes U+FFFD, as in
     // decode()) and resets the decoder.

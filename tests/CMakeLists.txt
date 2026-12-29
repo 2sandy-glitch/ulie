@@ -312,7 +312,8 @@ ulie_add_gtest(ulie_sampler_tests
 
 # Server and API (T17): request parsing and limits, JSON and SSE shapes, auth, the serial engine,
 # the whole API through real HTTP on an ephemeral 127.0.0.1 port with the fake engine, and
-# disconnect cancels with the real engine loop (T33); cached_tokens in the usage object (#157).
+# disconnect cancels with the real engine loop (T33); cached_tokens in the usage object (#157);
+# sampled ids that the tokenizer does not have (#178).
 ulie_add_gtest(ulie_server_tests
   SOURCES
     unit/server/request_parser_test.cpp
@@ -323,10 +324,12 @@ ulie_add_gtest(ulie_server_tests
     unit/server/http_disconnect_test.cpp
     unit/server/cached_tokens_usage_test.cpp
     unit/server/http_load_test.cpp
+    unit/server/unknown_token_test.cpp
   LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
   LABELS unit)
 target_include_directories(ulie_server_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability"
-  "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer")
 # T33: client disconnect cancels the request; in GPU builds also with the GPU model runner.
 if(TARGET ulie_engine_gpu)
   target_link_libraries(ulie_server_tests PRIVATE ulie::engine_gpu ulie::models_gpu)

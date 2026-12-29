@@ -43,10 +43,11 @@ Result<std::string> StreamingDecoder::emit(const std::string& text) {
 }
 
 Result<std::string> StreamingDecoder::push(TokenId id) {
-    if (id < 0 || id >= tokenizer_->vocab_size()) {
-        return Status::invalid_argument("token id " + std::to_string(id) +
-                                        " is out of range (vocabulary size " +
-                                        std::to_string(tokenizer_->vocab_size()) + ")");
+    if (id < 0) {
+        return Status::invalid_argument("token id " + std::to_string(id) + " is negative");
+    }
+    if (id >= tokenizer_->vocab_size()) {
+        return std::string();  // a row of the model's padded output layer: no text (#178)
     }
     ids_.push_back(id);
     auto decoded = tokenizer_->decode(ids_, skip_special_);
