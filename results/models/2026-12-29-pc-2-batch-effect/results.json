@@ -1,0 +1,18 @@
+{
+  "machine": "pc-2",
+  "gpu": "RTX 3050 6 GB (sm_86)",
+  "model": "Qwen/Qwen3-0.6B",
+  "date": "2026-12-29",
+  "unit": "nats",
+  "gap": "log p(' France') - log p(' Italy') at token index 5 of prompt 0",
+  "alone_against_together": [
+    {"weights": "f32", "kv": "f32", "gap_alone": -0.0242, "gap_batches": [-0.0242, -0.0242], "max_change_prompt0": 3.4e-05, "max_change_prompts_1_to_6": 5.5e-05},
+    {"weights": "f32", "kv": "int8", "gap_alone": 0.0051, "gap_batches": [-0.0441, 0.0175], "max_change_prompt0": 0.068, "max_change_prompts_1_to_6": 0.105},
+    {"weights": "bf16", "kv": "f32", "gap_alone": -0.0262, "gap_batches": [-0.0373, 0.0012], "max_change_prompt0": 0.107, "max_change_prompts_1_to_6": 0.25},
+    {"weights": "bf16", "kv": "int8", "gap_alone": 0.0153, "gap_batches": [-0.0338, 0.0182], "max_change_prompt0": 0.093, "max_change_prompts_1_to_6": 0.31}
+  ],
+  "gemm_row_by_batch_rows": [
+    {"weights": "f32", "rows": "1-64", "distinct_results": 5, "last_rows_of_each": [1, 16, 32, 56, 64], "max_relative_difference": 3.0e-07, "changed_by_other_rows_content": "0/192"},
+    {"weights": "bf16", "rows": "1-64", "distinct_results": 2, "last_rows_of_each": [16, 35, 64], "max_relative_difference": 1.1e-06, "changed_by_other_rows_content": "0/192"}
+  ]
+}

@@ -103,7 +103,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T66 | Tool calls, Qwen/Hermes style | v0.6 | C | 12 | not started | |
 | T67 | Anthropic Messages API | v0.6 | C | 13 | not started | |
 | T68 | Responses API subset | v0.6 | C | 14 | not started | |
-| T69 | v0.2.0 gate | v0.2 | A | 15-16 | not started | |
+| T69 | v0.2.0 gate | v0.2 | A | 15-16 | not started | int8 KV answers alone and in a batch: rounding, as far as measured ([results](../../results/models/2026-12-29-pc-2-batch-effect/README.md)); how the gate treats near-ties is Santhosh's decision |
 | T70 | v0.3.0 gate | v0.3 | B | 15 | not started | |
 | T71 | v0.4.0 gate | v0.4 | A | 17 | not started | |
 | T72 | v0.5.0 gate | v0.5 | D | 17 | not started | |

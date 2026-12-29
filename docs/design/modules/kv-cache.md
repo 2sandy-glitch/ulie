@@ -193,7 +193,7 @@ int8 KV cache on the GPU (#70). Off by default: Santhosh sets the quality bar fi
 |---|---|---|
 | Format | `backends/cpu/attention/paged_kv_int8.h` | The FP32 layout (D30) with FP16 keys and signed 8-bit values. Each (token, KV head) row of values has one FP32 scale: `scale = max abs / 127`, `q = round(x / scale)`, halves to even. `3 * head_dim + 4` bytes per key and value row instead of `8 * head_dim`: 2.6 times smaller |
 | Why FP16 keys | [results](../../../results/models/2026-12-25-pc-1-int8-kv/README.md) | A few key channels are much larger than the rest in every token, so one int8 scale per row loses the small ones. With int8 keys Qwen3-0.6B picked the FP32-KV token at 92% of 5,034 positions, with FP16 keys at 99.5% |
-| Why one scale per row | | A row is converted once, when it is written, from that token's numbers only. The bytes do not depend on the batch, the prefill chunk size or the block, so batching, preemption and prefix caching keep their guarantees. Int8 keys with one scale per channel over 32 tokens (the first idea in #70) score the same as FP16 keys and are smaller, but need an FP32 buffer for the tokens of an unfinished group |
+| Why one scale per row | | A row is converted once, when it is written, from that token's numbers only. The conversion adds no dependence on the batch, the prefill chunk size or the block, so with kernels whose rows do not depend on the batch shape, batching, preemption and prefix caching give the same bits. With the fast kernels the FP32 numbers that go in differ in their last bits (see below). Int8 keys with one scale per channel over 32 tokens (the first idea in #70) score the same as FP16 keys and are smaller, but need an FP32 buffer for the tokens of an unfinished group |
 | Bad numbers | same | A value row with a NaN or an infinity gets an infinite scale and reads back as NaN; a key past the FP16 range (65,504) becomes infinite, so the sampler reports it as it does with FP32 KV |
 | CPU twin | `paged_kv_int8.cpp` | `quantize_kv_row`, `paged_kv_write_int8` and `dequantize_kv`. The oracle for attention is `paged_attention_ref` over the read-back numbers |
 | GPU | `kernels/kv_int8.cuh`, `kernels/paged_attention.cu` | `paged_kv_write` converts when the view has int8 storage; the decode, split-KV and prefill kernels are templates over the storage (`KvRow<kInt8>`). The FP32 instance does the same maths as before |
@@ -203,6 +203,18 @@ int8 KV cache on the GPU (#70). Off by default: Santhosh sets the quality bar fi
 Results on the RTX A4000 ([details](../../../results/models/2026-12-25-pc-1-int8-kv/README.md)): Qwen3-0.6B with FP32
 weights picks the FP32-KV token at 1,024 of 1,024 steps, with BF16 weights at 1,020. The pool is 2.64
 times smaller; decode is about 7% slower.
+
+**Alone and in a batch.** With the fast kernels, a prompt can get other last bits beside other prompts
+than alone: cuBLAS computes the same row differently for another number of rows, whatever the other rows hold
+(`pc-2`: 5 results for one row in batches of 1 to 64, up to 3e-7 of its maximum apart). FP32 weights with FP32 KV keep
+that small: log-probabilities of the 20 best tokens change by up to 6e-5. Rounding to int8 values and FP16 keys, or
+to BF16 inputs of the GEMM, turns some last bits into whole steps, and the change grows to 0.05-0.3
+nats. So int8 KV and BF16 weights can each flip a token whose two best candidates are close; the cached prefix of an
+earlier request does the same without any neighbour. With `force-impl gemm:generic` and requests that start in
+one step, alone and together are exactly equal with int8 KV
+([measurements](../../../results/models/2026-12-29-pc-2-batch-effect/README.md), with what is still open). Tests:
+`GpuEngineKv.TokensDoNotDependOnTheSchedule` compares log-probabilities bit for bit with batch-invariant kernels;
+`GpuBatchGolden` does it on real weights, and prints the size of the change with the fast kernels.
 
 Not built: int8 KV in the CPU engine (the twin is scalar and only for tests), and the integer
 dot product of the notes in #70.
