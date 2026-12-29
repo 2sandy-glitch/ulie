@@ -25,8 +25,10 @@
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/cpu/weight_store.h"
+#include "models/pack_q4.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
+#include "ops/q4_pick.h"
 #include "ulie/dtype.h"
 #include "ulie/log.h"
 #include "ulie/model_config.h"
@@ -62,7 +64,8 @@ struct GpuKernelOptions {
     // Storage of the projection, embedding and LM-head weights (#59, ST8): kF32 (the reference),
     // kBF16 or kF16 (models/weight_dtype.h resolves "auto"), or kI8 (T39): the projections in INT8
     // groups made at load time (models/quantize_q8.h), the embedding and LM head in 16 bits. Norms,
-    // biases and activations stay FP32, and every GEMM sums in FP32.
+    // biases and activations stay FP32, and every GEMM sums in FP32. kI4 (T47): the projections of
+    // a GPTQ or AWQ checkpoint as they are, the rest as with kI8; for load() only.
     DType weight_dtype = DType::kF32;
     // Split-KV decode attention (ST7, D48): a decode step whose longest context is over this many
     // keys splits each context into ranges of about this size, merged exactly. 0: never split
@@ -86,11 +89,12 @@ struct GpuModelLimits {
     std::size_t block_size = 0;          // tokens per KV block
 };
 
-// The weight storage type for the gpu-weight-dtype setting ("auto", "f32", "bf16", "f16", "int8")
-// on `device` (models/weight_dtype.h), logged as "weights dtype selected" with the reason.
-// kInvalidArgument for another setting.
-Result<DType> pick_weight_dtype(std::string_view setting, const ops::Device& device,
-                                Logger* logger);
+// The weight storage type for the gpu-weight-dtype setting ("auto", "f32", "bf16", "f16", "int8",
+// "int4") on `device` (models/weight_dtype.h), logged as "weights dtype selected" with the reason.
+// `int4_checkpoint`: the projections are stored in INT4 (CheckpointConfig::int4). kInvalidArgument
+// for another setting and for one that does not fit the checkpoint.
+Result<DType> pick_weight_dtype(std::string_view setting, bool int4_checkpoint,
+                                const ops::Device& device, Logger* logger);
 
 class GpuLlamaModel {
 public:
@@ -114,8 +118,9 @@ public:
     // to keep. With a 16-bit weight_dtype each tensor goes from its file dtype to the upload
     // buffer in chunks (ST9, #169), so the host never holds the FP32 weights; kF32 builds the
     // FP32 host copy, uploads it and frees it. The device weights equal create()'s bit for bit.
-    // Errors: also those of load_model_config, WeightSource::open_safetensors and
-    // validate_weights.
+    // A GPTQ or AWQ checkpoint needs kI4, and kI4 needs such a checkpoint.
+    // Errors: also those of load_checkpoint_config, WeightSource::open_safetensors,
+    // validate_weights, unpack_int4 and pack_q4.
     static Result<std::unique_ptr<GpuLlamaModel>> load(const std::filesystem::path& model_dir,
                                                        ops::Device& device,
                                                        const GpuModelLimits& limits, Logger* logger,
@@ -132,7 +137,8 @@ public:
     [[nodiscard]] const GpuModelLimits& limits() const noexcept { return limits_; }
 
     // The GEMM in use: the vendor library's registry name ("cublas", "hipblas") or "generic".
-    // With 16-bit weights this is the 16-bit GEMM in use; with INT8 weights the one of the LM head.
+    // With 16-bit weights this is the 16-bit GEMM in use; with INT8 and INT4 weights the one of the
+    // LM head.
     [[nodiscard]] std::string_view gemm_name() const noexcept {
         const bool vendor = weight_dtype_ == DType::kF32 ? vendor_gemm_ : vendor_gemm16_;
         return vendor ? vendor_gemm_name_ : std::string_view("generic");
@@ -155,7 +161,7 @@ public:
 
     [[nodiscard]] std::size_t weight_bytes() const noexcept { return weight_bytes_; }
 
-    // The storage type of the large weights: kF32, kBF16, kF16 or kI8
+    // The storage type of the large weights: kF32, kBF16, kF16, kI8 or kI4
     // (GpuKernelOptions::weight_dtype).
     [[nodiscard]] DType weight_dtype() const noexcept { return weight_dtype_; }
 
@@ -204,12 +210,14 @@ private:
         const uint16_t* half = nullptr;
         const int8_t* q8 = nullptr;
         const uint16_t* q8_scale = nullptr;
+        ulie::gpu::Q4Weights q4{};
     };
 
     // Where the weights come from: the FP32 host model or the checkpoint, by Hugging Face name and
-    // element count.
+    // shape.
     struct HostTensor;
-    using TensorReader = std::function<Result<HostTensor>(const std::string& name, std::size_t n)>;
+    using TensorReader = std::function<Result<HostTensor>(const std::string& name, std::size_t rows,
+                                                          std::size_t cols)>;
 
     static Result<std::unique_ptr<GpuLlamaModel>> create_from(
         ModelConfig config, const TensorReader& read, std::string_view weights_from,
@@ -224,6 +232,8 @@ private:
     Status allocate_kv();
     Result<const uint16_t*> upload16(const HostTensor& t, std::size_t floats);
     Result<Weight> upload_q8(const HostTensor& t, std::size_t rows, std::size_t cols);
+    Result<Weight> upload_q4(const PackedQ4& p);
+    [[nodiscard]] bool has_half_projection() const noexcept;
 
     // Everything about a step that the host passes to the ops by value. Two decode steps with the
     // same shape queue exactly the same work, so one graph serves both.
@@ -245,6 +255,7 @@ private:
 
     Status stage_inputs(const cpu::PagedBatch& batch, std::size_t& n_tiles);
     void select_decode_graphs(DecodeGraphs wanted, Logger* logger);
+    Status select_q4(const ops::OpsRegistry& registry, const ops::SelectOptions& options);
 
     // The most keys any token of this step attends to in `layer`. Decides the split-KV ranges, on
     // the host and in the kernel, so both must use this one function.
@@ -263,6 +274,8 @@ private:
                     std::size_t out, float beta, float* y, std::size_t ldy);
     Status linear_q8(const float* x, std::size_t rows, std::size_t in, const Weight& weight,
                      std::size_t out, float beta, float* y);
+    Status linear_q4(const float* x, std::size_t rows, const ulie::gpu::Q4Weights& weight,
+                     float beta, float* y);
     Status layer_forward(std::size_t layer, const StepShape& step);
     Status trace_hidden(const cpu::TraceFn* trace, cpu::TracePoint point, int layer, std::size_t n);
 
@@ -300,8 +313,10 @@ private:
     DType weight_dtype_ = DType::kF32;
     DType half_dtype_ = DType::kBF16;  // the 16-bit type of embed_, lm_head_ (and projections)
     bool vendor_gemm16_ = false;       // 16-bit GEMM through the vendor GemmEx, else generic
-    uint16_t* a16_ = nullptr;   // [rows, widest 16-bit GEMM input]: activations rounded for GemmEx
-    float* q8_rows_ = nullptr;  // kQ8ScratchFloats: INT8 rows widened for the FP32 GEMM
+    ops::Q4Choice q4_;                 // the INT4 kernels, by number of rows
+    uint16_t* a16_ = nullptr;  // [rows, widest 16-bit GEMM input]: activations rounded for GemmEx
+    float* wide_ = nullptr;    // wide_floats_: INT8 or INT4 rows widened for the FP32 GEMM
+    std::size_t wide_floats_ = 0;
     Weight embed_;
     Weight lm_head_;
     const float* final_norm_ = nullptr;

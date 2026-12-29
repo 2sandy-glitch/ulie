@@ -133,8 +133,11 @@ Result<GpuBenchModel> make_gpu_bench_model(const std::filesystem::path& model_di
         .max_blocks_per_seq = ((max_model_len + bs - 1) / bs) + 1,
         .num_blocks = static_cast<std::size_t>(config.num_blocks),
         .block_size = bs};
-    ULIE_ASSIGN_OR_RETURN(const DType wdtype,
-                          models::gpu::pick_weight_dtype(weight_dtype, device, log));
+    ULIE_ASSIGN_OR_RETURN(const models::CheckpointConfig checkpoint,
+                          models::load_checkpoint_config(model_dir));
+    ULIE_ASSIGN_OR_RETURN(
+        const DType wdtype,
+        models::gpu::pick_weight_dtype(weight_dtype, checkpoint.int4.has_value(), device, log));
     ULIE_ASSIGN_OR_RETURN(const models::gpu::DecodeGraphs graphs,
                           models::gpu::parse_decode_graphs(decode_graphs));
     ULIE_ASSIGN_OR_RETURN(const DType kv, models::gpu::parse_kv_dtype(kv_dtype));

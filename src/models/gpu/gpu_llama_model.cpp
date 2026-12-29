@@ -5,12 +5,14 @@
 #include "models/gpu/gpu_llama_model.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,11 +26,15 @@
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/cpu/weight_store.h"
+#include "models/int4_checkpoint.h"
+#include "models/int4_config.h"
+#include "models/pack_q4.h"
 #include "models/quantize_q8.h"
 #include "models/weight_dtype.h"
 #include "ops/device.h"
 #include "ops/gemm_args.h"
 #include "ops/ops_registry.h"
+#include "ops/q4_pick.h"
 #include "ulie/dtype.h"
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
@@ -58,9 +64,10 @@ constexpr std::size_t kMaxShapes = 64;  // step shapes whose uses are counted
 
 static_assert(kQ8GroupSize == ulie::gpu::kQ8Group);
 // INT8 weights: steps of up to this many tokens multiply straight from the packed weights, which
-// are read once per 8 tokens; larger ones widen kQ8ScratchFloats of rows at a time to FP32 once.
+// are read once per 8 tokens; larger ones widen the weights to FP32 first.
 constexpr std::size_t kQ8DirectTokens = 32;
-constexpr std::size_t kQ8ScratchFloats = std::size_t{1} << 23;
+// INT8 and INT4 weights are widened this many values at a time.
+constexpr std::size_t kWideFloats = std::size_t{1} << 23;
 
 }  // namespace
 
@@ -70,6 +77,7 @@ struct GpuLlamaModel::HostTensor {
     loader::TensorInfo info;  // name, dtype
     std::span<const std::byte> bytes;
     const loader::WeightSource* source = nullptr;
+    std::optional<PackedQ4> q4{};  // an INT4 projection; the other members are then not used
 
     // `n` elements from `at` on.
     [[nodiscard]] std::span<const std::byte> part(std::size_t at, std::size_t n) const {
@@ -85,11 +93,13 @@ struct GpuLlamaModel::HostTensor {
     }
 };
 
-Result<DType> pick_weight_dtype(std::string_view setting, const ops::Device& device,
-                                Logger* logger) {
+Result<DType> pick_weight_dtype(std::string_view setting, bool int4_checkpoint,
+                                const ops::Device& device, Logger* logger) {
     ULIE_ASSIGN_OR_RETURN(const WeightDtypeRequest request, parse_weight_dtype(setting));
+    ULIE_RETURN_IF_ERROR(check_weight_dtype(request, int4_checkpoint));
     const ops::DeviceCaps& caps = device.caps();
-    const WeightDtypeChoice choice = resolve_weight_dtype(request, caps.bf16, caps.fp16);
+    const WeightDtypeChoice choice = resolve_weight_dtype(
+        int4_checkpoint ? WeightDtypeRequest::kInt4 : request, caps.bf16, caps.fp16);
     if (logger != nullptr) {
         logger->info("models", "weights dtype selected",
                      {{"device", device.id()},
@@ -145,16 +155,20 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create(const cpu::LlamaCpu
                                                              const GpuModelLimits& limits,
                                                              Logger* logger,
                                                              const GpuKernelOptions& kernels) {
+    if (kernels.weight_dtype == DType::kI4) {
+        return Status::invalid_argument(
+            "gpu model: INT4 weights come from a checkpoint, not from an FP32 host model");
+    }
     const cpu::WeightStore& store = host.weights();
-    const TensorReader read = [&store](const std::string& name,
-                                       std::size_t floats) -> Result<HostTensor> {
+    const TensorReader read = [&store](const std::string& name, std::size_t rows,
+                                       std::size_t cols) -> Result<HostTensor> {
         const float* p = store.find(name);
         if (p == nullptr) {
             return Status::internal(name + ": not in the host model");
         }
         HostTensor t;
         t.info.name = name;
-        t.bytes = std::as_bytes(std::span(p, floats));
+        t.bytes = std::as_bytes(std::span(p, rows * cols));
         return t;
     };
     return create_from(host.config(), read, "f32 host copy", device, limits, logger, kernels);
@@ -165,28 +179,43 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::load(const std::filesystem
                                                            const GpuModelLimits& limits,
                                                            Logger* logger,
                                                            const GpuKernelOptions& kernels) {
+    ULIE_ASSIGN_OR_RETURN(CheckpointConfig checkpoint, load_checkpoint_config(model_dir));
+    const Int4Config* int4 = checkpoint.int4 ? &*checkpoint.int4 : nullptr;
+    if ((int4 != nullptr) != (kernels.weight_dtype == DType::kI4)) {
+        return Status::invalid_argument(
+            int4 != nullptr ? "gpu model: a GPTQ or AWQ checkpoint needs weight dtype i4, not " +
+                                  std::string(dtype_name(kernels.weight_dtype))
+                            : "gpu model: weight dtype i4 needs a GPTQ or AWQ checkpoint");
+    }
     if (kernels.weight_dtype == DType::kF32) {
         ULIE_ASSIGN_OR_RETURN(const cpu::LlamaCpuModel host,
                               cpu::LlamaCpuModel::load(model_dir, logger));
         return create(host, device, limits, logger, kernels);
     }
-    ULIE_ASSIGN_OR_RETURN(ModelConfig config, load_model_config(model_dir));
     ULIE_ASSIGN_OR_RETURN(const std::unique_ptr<loader::WeightSource> source,
                           loader::WeightSource::open_safetensors(model_dir));
-    ULIE_RETURN_IF_ERROR(validate_weights(config, *source));
-    const TensorReader read = [&source](const std::string& name,
-                                        std::size_t floats) -> Result<HostTensor> {
+    ULIE_RETURN_IF_ERROR(int4 != nullptr ? validate_int4_weights(checkpoint.model, *int4, *source)
+                                         : validate_weights(checkpoint.model, *source));
+    const TensorReader read = [&source, int4](const std::string& name, std::size_t rows,
+                                              std::size_t cols) -> Result<HostTensor> {
+        if (const std::string module = int4 != nullptr ? int4_module(name, *source) : std::string();
+            !module.empty()) {
+            HostTensor packed;
+            ULIE_ASSIGN_OR_RETURN(packed.q4, load_packed_q4(*int4, *source, module, rows, cols));
+            return packed;
+        }
         const loader::TensorInfo* info = source->find(name);
         if (info == nullptr) {
             return Status::internal(name + ": missing after validation");
         }
         HostTensor t{.info = *info, .bytes = source->bytes(*info), .source = source.get()};
-        if (t.bytes.size() != floats * dtype_size(info->dtype)) {
+        if (t.bytes.size() != rows * cols * dtype_size(info->dtype)) {
             return Status::internal(name + ": unexpected size after validation");
         }
         return t;
     };
-    return create_from(std::move(config), read, "checkpoint", device, limits, logger, kernels);
+    return create_from(std::move(checkpoint.model), read, "checkpoint", device, limits, logger,
+                       kernels);
 }
 
 Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
@@ -204,10 +233,11 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
                                         " is over the paged attention limit of " +
                                         std::to_string(ulie::gpu::kMaxPagedHeadDim));
     }
-    if (kernels.weight_dtype != DType::kF32 && kernels.weight_dtype != DType::kBF16 &&
-        kernels.weight_dtype != DType::kF16 && kernels.weight_dtype != DType::kI8) {
+    const bool packed = kernels.weight_dtype == DType::kI8 || kernels.weight_dtype == DType::kI4;
+    if (!packed && kernels.weight_dtype != DType::kF32 && kernels.weight_dtype != DType::kBF16 &&
+        kernels.weight_dtype != DType::kF16) {
         return Status::invalid_argument(
-            "gpu model: weight dtype must be f32, bf16, f16 or i8, not " +
+            "gpu model: weight dtype must be f32, bf16, f16, i8 or i4, not " +
             std::string(dtype_name(kernels.weight_dtype)));
     }
     if (kernels.kv_dtype != DType::kF32 && kernels.kv_dtype != DType::kI8) {
@@ -218,10 +248,16 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
     std::unique_ptr<GpuLlamaModel> m(new GpuLlamaModel(std::move(config), shape, device, limits));
     m->weight_dtype_ = kernels.weight_dtype;
     m->kv_dtype_ = kernels.kv_dtype;
-    if (kernels.weight_dtype != DType::kI8) {
+    if (!packed) {
         m->half_dtype_ = kernels.weight_dtype;
     } else if (!device.caps().bf16 && device.caps().fp16) {
         m->half_dtype_ = DType::kF16;  // embedding and LM head, as "auto" picks
+    }
+    ops::OpsRegistry registry;
+    ulie::gpu::register_gpu_ops(registry);
+    const ops::SelectOptions select{.forced_impls = kernels.forced_impls, .logger = logger};
+    if (m->weight_dtype_ == DType::kI4) {
+        ULIE_RETURN_IF_ERROR(m->select_q4(registry, select));
     }
     ULIE_ASSIGN_OR_RETURN(m->stream_, device.create_stream());
     ULIE_RETURN_IF_ERROR(m->upload_weights(read, inv_freq));
@@ -229,9 +265,6 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
 
     // One kernel per op from the registry's fallback chain (vendor BLAS, then generic), with
     // force-impl applied; each choice is logged by the walk.
-    ops::OpsRegistry registry;
-    ulie::gpu::register_gpu_ops(registry);
-    const ops::SelectOptions select{.forced_impls = kernels.forced_impls, .logger = logger};
     std::string_view gemm = "generic";
     for (const ops::OpKind op : ulie::gpu::kForwardOps) {
         ULIE_ASSIGN_OR_RETURN(const ops::Selection chosen,
@@ -267,8 +300,9 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
     }
     if (m->weight_dtype_ != DType::kF32) {
         // 16-bit weights: the projections and the LM head use the 16-bit GEMM chain (vendor
-        // GemmEx, then generic) and the token embedding the 16-bit table lookup. With INT8 weights
-        // that holds for the LM head and the embedding; the projections use the INT8 GEMM.
+        // GemmEx, then generic) and the token embedding the 16-bit table lookup. With INT8 and INT4
+        // weights that holds for the LM head and the embedding; the projections use the INT8 GEMM
+        // or the INT4 kernels chosen above.
         if (m->weight_dtype_ == DType::kI8) {
             ULIE_RETURN_IF_ERROR(
                 registry.select(ops::OpKind::kGemm, DType::kI8, device, select).status());
@@ -345,6 +379,20 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
                       {"wanted", m->decode_kernel_ ? "auto" : "tiled"}});
     }
     return m;
+}
+
+// Chooses the INT4 kernels before any buffer is taken: the scratch memory depends on them.
+Status GpuLlamaModel::select_q4(const ops::OpsRegistry& registry,
+                                const ops::SelectOptions& options) {
+    ULIE_ASSIGN_OR_RETURN(q4_, ops::choose_q4(registry, device_->caps(), device_->id(), options));
+    if (options.logger != nullptr) {
+        options.logger->info("models", "INT4 kernels selected",
+                             {{"device", device_->id()},
+                              {"few_rows", std::string(q4_.kernel(1))},
+                              {"many_rows", std::string(q4_.many)},
+                              {"few_rows_max", static_cast<int64_t>(q4_.direct_rows)}});
+    }
+    return {};
 }
 
 // Decides whether decode steps use graphs, and logs it with the reason.
@@ -449,6 +497,32 @@ Result<GpuLlamaModel::Weight> GpuLlamaModel::upload_q8(const HostTensor& t, std:
     return w;
 }
 
+// Copies an INT4 weight to one new device buffer: the codes, the scales, the zero points.
+Result<GpuLlamaModel::Weight> GpuLlamaModel::upload_q4(const PackedQ4& p) {
+    const std::size_t codes = p.codes.size();  // whole units of 16 bytes, so the scales are aligned
+    const std::size_t scales = p.scales.size() * sizeof(uint16_t);
+    ULIE_ASSIGN_OR_RETURN(ops::Buffer b, device_->alloc(codes + scales + p.zeros.size()));
+    ULIE_RETURN_IF_ERROR(device_->copy_to_device(b, 0, p.codes.data(), codes, nullptr));
+    ULIE_RETURN_IF_ERROR(device_->copy_to_device(b, codes, p.scales.data(), scales, nullptr));
+    if (!p.zeros.empty()) {
+        ULIE_RETURN_IF_ERROR(
+            device_->copy_to_device(b, codes + scales, p.zeros.data(), p.zeros.size(), nullptr));
+    }
+    const auto* at = static_cast<const uint8_t*>(b.data());
+    Weight w;
+    w.q4 = {.codes = at,
+            .scales = reinterpret_cast<const uint16_t*>(at + codes),
+            .zeros = p.zeros.empty() ? nullptr : at + codes + scales,
+            .scale_type = p.scale_type,
+            .n = p.rows,
+            .k = p.cols,
+            .stride = p.stride,
+            .group = p.group};
+    weight_bytes_ += b.size();
+    buffers_.push_back(std::move(b));
+    return w;
+}
+
 Status GpuLlamaModel::upload_weights(const TensorReader& read, std::span<const float> inv_freq) {
     const cpu::LayerShape& s = shape_;
     const auto vocab = static_cast<std::size_t>(config_.vocab_size);
@@ -456,25 +530,29 @@ Status GpuLlamaModel::upload_weights(const TensorReader& read, std::span<const f
     const std::size_t kv_dim = s.kv_heads * s.head_dim;
     // A norm or bias: always FP32.
     const auto small = [&](const std::string& name, std::size_t n) -> Result<const float*> {
-        ULIE_ASSIGN_OR_RETURN(const HostTensor t, read(name, n));
+        ULIE_ASSIGN_OR_RETURN(const HostTensor t, read(name, 1, n));
         return upload(t, n);
     };
     // A projection, embedding or LM head [rows, cols] in storage type `dtype`.
     const auto large = [&](const std::string& name, std::size_t rows, std::size_t cols,
                            DType dtype) -> Result<Weight> {
-        ULIE_ASSIGN_OR_RETURN(const HostTensor t, read(name, rows * cols));
+        ULIE_ASSIGN_OR_RETURN(const HostTensor t, read(name, rows, cols));
+        if (t.q4) {
+            return upload_q4(*t.q4);
+        }
         if (dtype == DType::kI8) {
             return upload_q8(t, rows, cols);
         }
         Weight w;
         if (dtype == DType::kF32) {
             ULIE_ASSIGN_OR_RETURN(w.f32, upload(t, rows * cols));
-        } else {
+        } else {  // with kI4: a projection that the checkpoint left unquantised
             ULIE_ASSIGN_OR_RETURN(w.half, upload16(t, rows * cols));
         }
         return w;
     };
-    const DType table = weight_dtype_ == DType::kI8 ? half_dtype_ : weight_dtype_;
+    const DType table =
+        weight_dtype_ == DType::kI8 || weight_dtype_ == DType::kI4 ? half_dtype_ : weight_dtype_;
     ULIE_ASSIGN_OR_RETURN(embed_, large("model.embed_tokens.weight", vocab, s.hidden, table));
     if (config_.tie_word_embeddings) {
         lm_head_ = embed_;  // tied embeddings: one copy
@@ -555,6 +633,14 @@ Status GpuLlamaModel::allocate_kv() {
     return {};
 }
 
+// Whether some projection is stored in 16 bits, so that its input is rounded for GemmEx.
+bool GpuLlamaModel::has_half_projection() const noexcept {
+    return std::ranges::any_of(projections_, [](const Projections& p) {
+        return std::ranges::any_of(std::array{&p.q, &p.k, &p.v, &p.o, &p.gate, &p.up, &p.down},
+                                   [](const Weight* w) { return w->half != nullptr; });
+    });
+}
+
 Status GpuLlamaModel::allocate_step_buffers() {
     const cpu::LayerShape& s = shape_;
     const GpuModelLimits& lim = limits_;
@@ -575,17 +661,18 @@ Status GpuLlamaModel::allocate_step_buffers() {
     ULIE_ASSIGN_OR_RETURN(picked_, alloc_floats(lim.max_seqs * s.hidden));
     if (weight_dtype_ != DType::kF32) {
         // GemmEx scratch: the widest GEMM input of a step (or of the LM-head rows), in 16 bits.
-        const std::size_t widest = weight_dtype_ == DType::kI8
-                                       ? 0
-                                       : std::max({s.hidden, s.heads * s.head_dim, s.intermediate});
+        const std::size_t widest =
+            has_half_projection() ? std::max({s.hidden, s.heads * s.head_dim, s.intermediate}) : 0;
         const std::size_t elems = std::max(t * widest, lim.max_seqs * s.hidden);
         ULIE_ASSIGN_OR_RETURN(ops::Buffer b, device_->alloc(elems * sizeof(uint16_t)));
         a16_ = static_cast<uint16_t*>(b.data());
         buffers_.push_back(std::move(b));
     }
-    if (weight_dtype_ == DType::kI8 && t > kQ8DirectTokens) {
+    if ((weight_dtype_ == DType::kI8 && t > kQ8DirectTokens) ||
+        (weight_dtype_ == DType::kI4 && q4_.kernel(t) == ops::kQ4Widen)) {
         const std::size_t one_row = std::max({s.hidden, s.heads * s.head_dim, s.intermediate});
-        ULIE_ASSIGN_OR_RETURN(q8_rows_, alloc_floats(std::max(kQ8ScratchFloats, one_row)));
+        wide_floats_ = std::max(kWideFloats, one_row);
+        ULIE_ASSIGN_OR_RETURN(wide_, alloc_floats(wide_floats_));
     }
     logits_buffer_ = buffers_.size();
     ULIE_ASSIGN_OR_RETURN(logits_, alloc_floats(lim.max_seqs * vocab));
@@ -715,6 +802,9 @@ Status GpuLlamaModel::linear(const float* x, std::size_t rows, std::size_t in, c
             ulie::gpu::embedding(*device_, bias, 1, out, zero_ids_, rows, y, nullptr, *stream_));
     }
     const float beta = bias != nullptr ? 1.0F : 0.0F;
+    if (weight.q4.codes != nullptr) {
+        return linear_q4(x, rows, weight.q4, beta, y);
+    }
     if (weight.q8 != nullptr) {
         return linear_q8(x, rows, in, weight, out, beta, y);
     }
@@ -775,15 +865,27 @@ Status GpuLlamaModel::linear_q8(const float* x, std::size_t rows, std::size_t in
                                   *stream_);
     }
     const std::size_t stride = q8_stride(in);
-    const std::size_t step = std::max<std::size_t>(kQ8ScratchFloats / in, 1);
+    const std::size_t step = std::max<std::size_t>(kWideFloats / in, 1);
     for (std::size_t at = 0; at < out; at += step) {
         const std::size_t n = std::min(step, out - at);
         ULIE_RETURN_IF_ERROR(ulie::gpu::dequant_q8(*device_, weight.q8 + (at * stride),
                                                    weight.q8_scale + (at * (stride / kQ8GroupSize)),
-                                                   n, in, q8_rows_, *stream_));
-        ULIE_RETURN_IF_ERROR(gemm_f32(x, rows, in, q8_rows_, n, beta, y + at, out));
+                                                   n, in, wide_, *stream_));
+        ULIE_RETURN_IF_ERROR(gemm_f32(x, rows, in, wide_, n, beta, y + at, out));
     }
     return {};
+}
+
+// INT4 weights: the kernel that ops/q4_pick.h names for this number of rows.
+Status GpuLlamaModel::linear_q4(const float* x, std::size_t rows,
+                                const ulie::gpu::Q4Weights& weight, float beta, float* y) {
+    const ulie::gpu::GemmQ4Args g{
+        .m = rows, .a = x, .lda = weight.k, .w = weight, .beta = beta, .c = y, .ldc = weight.n};
+    if (q4_.kernel(rows) == ops::kQ4Direct) {
+        return ulie::gpu::gemm_q4_direct(*device_, g, *stream_);
+    }
+    return ulie::gpu::gemm_q4_widen(
+        *device_, g, {.rows = wide_, .floats = wide_floats_, .vendor = vendor_gemm_}, *stream_);
 }
 
 // The decode attention kernel serves a step when every tile is one token (and it is not switched

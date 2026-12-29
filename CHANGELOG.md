@@ -10,6 +10,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ### Added
 
+- GPTQ and AWQ INT4 checkpoints on the GPU, task T47: the projections stay in 4 bits. New value `int4` for
+  `gpu-weight-dtype`; `auto` picks it for such a checkpoint. Checkpoints with an activation order are refused.
 - GPTQ and AWQ INT4 checkpoints on the CPU, task T46: `ulie generate` and `ulie serve` load them and
   widen the weights to FP32. Packings that are not built are refused by name. GPU kernels follow.
 - GGUF header parser in safe Rust (RFC-0004, D41, #92): a std-only crate with no `unsafe`

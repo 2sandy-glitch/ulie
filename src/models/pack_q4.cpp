@@ -10,11 +10,14 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "int4_config.h"
 #include "int4_weights.h"
 #include "ulie/dtype.h"
+#include "ulie/loader.h"
 #include "ulie/status.h"
 
 namespace ulie::models {
@@ -105,6 +108,19 @@ Result<PackedQ4> pack_q4(Int4Weights w) {
         p.zeros = std::move(w.zeros);
     }
     return p;
+}
+
+Result<PackedQ4> load_packed_q4(const Int4Config& config, const loader::WeightSource& source,
+                                std::string_view module, std::size_t rows, std::size_t cols) {
+    ULIE_ASSIGN_OR_RETURN(Int4Weights weights, unpack_int4(config, source, module, rows, cols));
+    ULIE_ASSIGN_OR_RETURN(const std::vector<Int4TensorShape> stored,
+                          int4_tensor_shapes(config, module, rows, cols));
+    for (const Int4TensorShape& t : stored) {
+        if (const loader::TensorInfo* info = source.find(t.name); info != nullptr) {
+            source.release(*info);
+        }
+    }
+    return pack_q4(std::move(weights));
 }
 
 }  // namespace ulie::models

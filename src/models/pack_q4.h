@@ -5,10 +5,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
+#include "int4_config.h"
 #include "int4_weights.h"
 #include "ulie/dtype.h"
+#include "ulie/loader.h"
 #include "ulie/status.h"
 
 namespace ulie::models {
@@ -32,5 +35,10 @@ struct PackedQ4 {
 // 64, 128 or the whole row, columns in activation order (desc_act), and scales that neither FP16
 // nor BF16 holds exactly. kInvalidArgument when the arrays do not match the sizes.
 Result<PackedQ4> pack_q4(Int4Weights weights);
+
+// Reads the INT4 weight of `module` from an open checkpoint and packs it; the file pages it came
+// from may then leave host memory. Errors: those of unpack_int4 and pack_q4.
+Result<PackedQ4> load_packed_q4(const Int4Config& config, const loader::WeightSource& source,
+                                std::string_view module, std::size_t rows, std::size_t cols);
 
 }  // namespace ulie::models
