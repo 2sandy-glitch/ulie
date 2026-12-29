@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run_fuzzers.sh: short libFuzzer runs of every target in tests/fuzz/ (task T32). CI's fuzz job and
 # a local run use this same script.
-# Owner: Santhosh. Last updated: 2026-12-10.
+# Owner: Santhosh. Last updated: 2026-12-29.
 #
 # Each target starts from a copy of its seed corpus (tests/fuzz/corpus/<name>/, so new inputs are
 # not written into the repository), uses its dictionary when there is one
@@ -32,17 +32,17 @@ for t in $targets; do
     failed=1
     continue
   fi
+  input="$t"
+  [ "$t" = gguf_diff ] && input=gguf  # both GGUF targets read whole files: same seeds, same words
   corpus="$work/$t"
   mkdir -p "$corpus"
-  if [ -d "$root/tests/fuzz/corpus/$t" ]; then
-    cp -R "$root/tests/fuzz/corpus/$t/." "$corpus/"
+  if [ -d "$root/tests/fuzz/corpus/$input" ]; then
+    cp -R "$root/tests/fuzz/corpus/$input/." "$corpus/"
   fi
   args=(-max_total_time="$seconds" -timeout=10 -rss_limit_mb=2048 -use_value_profile=1
         -print_final_stats=1 -artifact_prefix="$artifacts/$t-")
-  dict="$t"
-  [ "$t" = gguf_diff ] && dict=gguf  # the differential GGUF target reads the same format
-  if [ -f "$root/tests/fuzz/$dict.dict" ]; then
-    args+=(-dict="$root/tests/fuzz/$dict.dict")
+  if [ -f "$root/tests/fuzz/$input.dict" ]; then
+    args+=(-dict="$root/tests/fuzz/$input.dict")
   fi
   echo "== $t (${seconds}s)"
   if "$bin" "${args[@]}" "$corpus" > "$artifacts/$t.log" 2>&1; then
