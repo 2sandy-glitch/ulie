@@ -81,6 +81,7 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   then failed with 500 (#177).
 - A sampled token id that the tokenizer does not have (models pad their output layer) adds no text;
   before, it failed the whole request with 500 (#178).
+- `ulie serve` on the CPU says that the KV cache does not fit in memory and stops; before, it crashed.
 
 ## [0.1.0] - 2026-12-13
 
