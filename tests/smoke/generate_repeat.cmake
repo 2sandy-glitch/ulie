@@ -43,6 +43,10 @@ function(run_once label joined result_var)
   if(text STREQUAL out)
     message(FATAL_ERROR "run ${label}: no JSON summary line at the end of stdout")
   endif()
+  # The summary says where the run was done (#192).
+  if(NOT out MATCHES "\n{[^\n]*\"device\":\"cpu\"[^\n]*}\n$")
+    message(FATAL_ERROR "run ${label}: the summary line does not name the device")
+  endif()
   set(${result_var} "${text}" PARENT_SCOPE)
 endfunction()
 
