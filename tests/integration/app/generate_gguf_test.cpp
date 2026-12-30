@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <ostream>
 #include <span>
 #include <string>
 #include <utility>
@@ -43,6 +44,8 @@ struct Answer {
     json summary = json::object();
 
     bool operator==(const Answer&) const = default;
+
+    friend void PrintTo(const Answer& a, std::ostream* os) { *os << a.text << '\n' << a.summary; }
 };
 
 Answer answer(const RunResult& r) {
@@ -63,8 +66,10 @@ Answer answer(const RunResult& r) {
 class GenerateGguf : public ulie::app::testing::GgufCommandTest {
 protected:
     [[nodiscard]] static RunResult generate(const Strings& model, const Strings& more) {
-        return run(join(join({"generate"}, model),
-                        join({"--prompt", kPrompt, "--max-new-tokens", "24"}, more)));
+        // Without a seed the summary shows a random one.
+        return run(
+            join(join({"generate"}, model),
+                 join({"--prompt", kPrompt, "--max-new-tokens", "24", "--seed", "7"}, more)));
     }
 
     [[nodiscard]] Answer gguf(const Strings& more = {}) const {
@@ -82,6 +87,7 @@ protected:
         EXPECT_TRUE(model.ok() && tok.ok());
         const auto prompt = tok->encode(kPrompt, /*add_special=*/true);
         ulie::sampler::SamplingParams params;
+        params.temperature = 0.0F;
         params.max_tokens = 24;
         ulie::sampler::StopChecker stop(params, std::span<const int32_t>{});
         const auto result = ulie::engine::sample_generate(*model, *prompt, params, 0, stop);
@@ -106,7 +112,7 @@ TEST_F(GenerateGguf, GivesTheTextOfItsTwin) {
     const std::vector<Strings> cases = {
         {"--ignore-eos"},
         {"--ignore-eos", "--chat"},
-        {"--ignore-eos", "--temperature", "1", "--seed", "7"},
+        {"--ignore-eos", "--temperature", "1"},
         {"--ignore-eos", "--kv-cache", "contiguous"},
         {"--ignore-eos", "--device", "cpu"},
     };
@@ -203,7 +209,7 @@ TEST_F(GenerateGguf, RefusesWhatItCannotRunByName) {
          .says = {"split.count", "llama-gguf-split --merge"}},
         // 23 is IQ4_XS, which the reader has no name for.
         {.more = [](GgufBuilder& b) { b.tensor({.name = "x", .ne = {256}, .type = 23}); },
-         .says = {"tensor x", "23", "Q4_K", "Q8_0"}},
+         .says = {"tensor 'x'", "23", "Q4_K", "Q8_0"}},
     };
     for (const Case& c : cases) {
         SCOPED_TRACE(c.says.back());

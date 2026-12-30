@@ -105,8 +105,8 @@ struct TinyGguf {
         b.kv_string("tokenizer.chat_template", file_template);
         for (const Weight& w : weights()) {
             Bytes data = w.q8 ? q8_bytes(w) : f32_bytes(w);
-            if (changed_weight && w.gguf == "blk.1.ffn_down.weight") {
-                data[2] ^= std::byte{0x40};  // the first q of the first block, by 64 steps
+            if (changed_weight && w.gguf == "output_norm.weight") {
+                data[3] ^= std::byte{0x80};  // the sign of the first value
             }
             const uint64_t n = data.size();
             b.tensor({.name = w.gguf,
