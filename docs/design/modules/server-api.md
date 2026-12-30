@@ -102,6 +102,7 @@ Behaviour notes:
 |---|---|
 | Detokenize | In the server (per request `TokenDecoder` + `StopMatcher`); engine events carry token ids only, so T15 does not need the tokenizer |
 | Disconnect | Stream: a failed write or `is_writable() == false` at each 250 ms poll cancels. Plain: `is_connection_closed()` at each poll |
+| End of a request | Recorded once: cancel, finish line, metrics. A streamed response owns its `Generation`; the HTTP server never calls its body when the client left before the headers or the server stops, so `~Generation` records `abort` when nothing else did. A response must not outlive `ApiServer` and the engine: destroy the `HttpServer` first |
 | Keep-alive | `: keep-alive` after 15 s without a write |
 | Request id | `X-Request-Id` on every response; equals the response `id`; a valid client id is reused |
 | `Retry-After` | `max(1, waiting requests)` seconds |
@@ -111,7 +112,8 @@ Behaviour notes:
 Tests: `tests/unit/server/` (parser per field and limit, envelope, SSE framing, stop strings,
 UTF-8 hold-back, constant-time compare, key loading, serial engine, and the whole API through real
 HTTP on an ephemeral port with the fake engine: auth route table, 404/405/413, queue full 503,
-keep-alive, mid-stream error, disconnect cancel, drain); smoke tests for `ulie serve` usage errors;
+keep-alive, mid-stream error, disconnect cancel, also before the headers, drain; a streamed response
+that is dropped without running, `dropped_response_test.cpp`); smoke tests for `ulie serve` usage errors;
 `sdk.openai_fake` and `sdk.openai_tiny_qwen3` (ctest label `sdk`) run the pinned `openai` SDK
 (`tools/sdk-test/`) against `ulie serve`.
 

@@ -96,8 +96,9 @@ data: [DONE]
 - While no token arrives, a `: keep-alive` comment is sent every 15 s.
 - A failure after the stream has started (status 200 already sent) ends it with one
   `data: {"error": {...}}` event and no `[DONE]`.
-- If the client disconnects (or a write fails), the request is cancelled in the engine. A
-  non-streamed request is cancelled too when its client goes away.
+- If the client disconnects (or a write fails), the request is cancelled in the engine, also when it
+  leaves before the first byte of the answer. A non-streamed request is cancelled too when its client
+  goes away.
 
 ### 4.1 Log-probabilities (ST4)
 

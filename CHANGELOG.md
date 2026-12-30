@@ -81,6 +81,10 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   then failed with 500 (#177).
 - A sampled token id that the tokenizer does not have (models pad their output layer) adds no text;
   before, it failed the whole request with 500 (#178).
+- A streamed request whose client leaves before the response headers is cancelled at once and gets its
+  finish line and metrics; before, the engine ran it to its end and recorded nothing.
+- A model whose `eos_token_id` is outside its vocabulary is refused when it loads, with the file and
+  the id; before, the id was cut to 32 bits and could stop at the wrong token.
 
 ## [0.1.0] - 2026-12-13
 
