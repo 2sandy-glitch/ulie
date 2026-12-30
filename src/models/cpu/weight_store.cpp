@@ -169,6 +169,7 @@ Result<WeightStore> WeightStore::load(const ModelConfig& config,
         }
         AlignedFloats buffer(numel);
         ULIE_RETURN_IF_ERROR(convert_tensor_to_f32(*info, source.bytes(*info), buffer.span()));
+        source.release(*info);  // only the copy is read from now on
         store.bytes_ += numel * sizeof(float);
         store.tensors_.emplace_back(expected.name, std::move(buffer));
     }
@@ -246,6 +247,7 @@ Result<WeightStore> WeightStore::load_gguf(const ModelConfig& config,
         if (!s.ok()) {
             return Status(s.code(), p.tensor->name + ": " + std::string(s.message()));
         }
+        file.release(*p.tensor);  // only the copy is read from now on
         store.bytes_ += numel * sizeof(float);
         store.tensors_.emplace_back(p.expected->name, std::move(buffer));
     }

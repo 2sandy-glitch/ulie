@@ -196,7 +196,10 @@ std::span<const std::byte> GgufFile::bytes(const GgufTensorInfo& info) const noe
                                         static_cast<size_t>(info.nbytes));
 }
 
-void GgufFile::release(const GgufTensorInfo& /*info*/) const noexcept {
+void GgufFile::release(const GgufTensorInfo& info) const noexcept {
+    if (find(info.name) == &info) {
+        state_->file.drop_pages(static_cast<size_t>(info.offset), static_cast<size_t>(info.nbytes));
+    }
 }
 
 }  // namespace ulie::loader
