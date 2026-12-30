@@ -80,6 +80,7 @@ fn check(file: &[u8], h: &Header) {
         let ty = ggml_type(t.ggml_type).expect("an unknown type was accepted");
         let (elements, bytes) = (u64::from(ty.block_elements), u64::from(ty.block_bytes));
         assert!((1..=4).contains(&t.shape.len()) && t.shape.iter().all(|&d| d >= 1));
+        assert!(t.shape.len() == 1 || t.shape[0] != 1, "an outer dim of 1 is left");
         assert_eq!(t.shape[t.shape.len() - 1] as u64 % elements, 0);
         let count = t.shape.iter().map(|&d| d as u64).product::<u64>();
         assert_eq!(t.nbytes, count / elements * bytes);

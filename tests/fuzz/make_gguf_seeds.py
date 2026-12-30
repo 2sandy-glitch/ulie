@@ -100,15 +100,17 @@ def all_tensor_types():
     return file(kvs=[kv("general.alignment", U32, 8)], tensors=infos, data=offset, alignment=8)
 
 
-def model():
-    """The shape of a real model file: architecture keys, a vocabulary, two weights."""
+def model(dims=1):
+    """The shape of a real model file: architecture keys, a vocabulary, two weights. Weights with
+    fewer than `dims` dims get outer dims of 1."""
     kvs = [kv("general.architecture", STRING, "qwen3"), kv("qwen3.block_count", U32, 1),
            kv("qwen3.rope.freq_base", F32, 1e6),
            kv("tokenizer.ggml.tokens", ARRAY, array(STRING, ["a", "b", "<|im_end|>"])),
            kv("tokenizer.ggml.token_type", ARRAY, array(I32, [1, 1, 3]))]
-    return file(kvs=kvs, tensors=[tensor("token_embd.weight", [256, 3], T_Q4_K, 0),
-                                  tensor("output_norm.weight", [256], T_F32, 448)],
-                data=448 + 1024)
+    weights = [("token_embd.weight", [256, 3], T_Q4_K, 0),
+               ("output_norm.weight", [256], T_F32, 448)]
+    return file(kvs=kvs, data=448 + 1024,
+                tensors=[tensor(n, ne + [1] * (dims - len(ne)), t, at) for n, ne, t, at in weights])
 
 
 def seeds():
@@ -121,6 +123,11 @@ def seeds():
         "valid_all_tensor_types": all_tensor_types(),
         "valid_version_2": file(tensors=ok, data=32, version=2),
         "valid_rank_4": one([2, 1, 2, 2]),
+        # Four dims for every weight: llama.cpp since its pull request 31845 (December 2026)
+        "valid_model_four_dims": model(dims=4),
+        "valid_dims_all_one": one([1, 1, 1, 1]),
+        "valid_outer_dim_one": one([8, 1]),
+        "valid_inner_dim_one": one([1, 8, 1, 1]),
         "valid_alignment_1": file(kvs=[kv("general.alignment", U32, 1)], data=5 + 4, alignment=1,
                                   tensors=[tensor("a", [5], T_I8, 0), tensor("b", [1], T_F32, 5)]),
         "valid_alignment_64": file(kvs=[kv("general.alignment", U32, 64)], data=128, alignment=64,
@@ -173,6 +180,9 @@ def seeds():
         "bad_rank_max": one([8], rank=2**32 - 1),
         "bad_rank_0": one([]),
         "bad_dim_0": one([8, 0]),
+        "bad_dim_0_of_four": one([64, 0, 1, 1]),
+        "bad_outer_dim_0": one([8, 1, 1, 0]),
+        "bad_outer_dims_of_one": one([8, 1, 1, 1, 1]),  # rank 5, though four of the dims are 1
         "bad_dim_over_int64": one([2**63]),
         "bad_dims_product_wraps": one([2**32, 2**32], T_I8),
         "bad_byte_size_wraps": one([2**62]),

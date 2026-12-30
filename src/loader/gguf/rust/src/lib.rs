@@ -714,6 +714,32 @@ mod tests {
     }
 
     #[test]
+    fn outer_dims_of_one_are_dropped() {
+        // llama.cpp writes four dims for every tensor since its pull request 31845.
+        for (ne, shape) in [
+            (&[256, 3, 1, 1][..], &[3, 256][..]),
+            (&[256, 1, 1, 1], &[256]),
+            (&[256, 1], &[256]),
+            (&[1, 1, 1, 1], &[1]),
+            (&[1, 256, 1, 1], &[256, 1]),
+            (&[256, 1, 3, 1], &[3, 1, 256]),
+        ] {
+            let nbytes = ne.iter().product::<u64>() * 4;
+            let mut b = Builder::new();
+            b.tensor("w", ne, 0, nbytes);
+            let h = parse(&b.build()).unwrap();
+            assert_eq!(h.tensors[0].shape, shape, "{ne:?}");
+            assert_eq!(h.tensors[0].nbytes, nbytes);
+        }
+        for ne in [[64, 0, 1, 1], [64, 1, 1, 0]] {
+            let mut b = Builder::new();
+            b.tensor("w", &ne, 0, 0);
+            let e = parse(&b.build()).unwrap_err();
+            assert_eq!(e.message, "tensor 'w': dim 0 is 0 or makes the size overflow", "{ne:?}");
+        }
+    }
+
+    #[test]
     fn every_truncation_is_refused() {
         let bytes = valid().build();
         let h = parse(&bytes).unwrap();
