@@ -26,6 +26,7 @@ ulie_add_gtest(ulie_core_tests
     unit/core/checked_math_test.cpp
     unit/core/config_test.cpp
     unit/core/log_test.cpp
+    unit/core/printable_test.cpp
   LINK ulie::core nlohmann_json::nlohmann_json
   LABELS unit)
 # checked_math.h is private to src/core; its unit test reaches it directly. The temp folders
@@ -73,11 +74,15 @@ ulie_add_gtest(ulie_models_tests
     unit/models/weight_validator_test.cpp
     unit/models/weight_dtype_test.cpp
     unit/models/model_files_test.cpp
+    unit/models/gguf_text_test.cpp
   LINK ulie::models nlohmann_json::nlohmann_json
   LABELS unit)
-# Config samples live in tests/data/configs; the safetensors builders come from the loader tests.
+# Config samples live in tests/data/configs; the safetensors builders come from the loader tests, the
+# tiny GGUF model from the CPU model tests.
 target_include_directories(ulie_models_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
                                                      "${CMAKE_CURRENT_SOURCE_DIR}/unit/models"
+                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu"
+                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer"
                                                      "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(ulie_models_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 

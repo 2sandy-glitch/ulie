@@ -12,6 +12,7 @@ ulie_add_module(models SOURCES
   weight_validator.cpp
   weight_dtype.cpp
   gguf_model.cpp
+  gguf_text.cpp
   model_files.cpp
   DEPENDS ulie::core ulie::loader)
 # nlohmann/json reads config.json; the strict parse (size, depth, duplicate keys) and the file

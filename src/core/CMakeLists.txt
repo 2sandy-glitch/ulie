@@ -11,6 +11,7 @@ ulie_add_module(core SOURCES
   log_level.cpp
   log_line.cpp
   logger.cpp
+  printable.cpp
   check.cpp
   env.cpp
   config_keys.cpp
