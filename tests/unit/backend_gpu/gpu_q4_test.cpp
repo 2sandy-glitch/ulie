@@ -320,7 +320,7 @@ TEST_F(GpuQ4Direct, RefusesBadArguments) {
     g.a = nullptr;
     expect_refused(g);
     g = good;
-    g.w.group = 48;
+    g.w.group = 16;
     expect_refused(g);
     g = good;
     g.w.scale_type = DType::kF32;
