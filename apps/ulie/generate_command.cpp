@@ -21,6 +21,7 @@
 #include "commands.h"
 #include "engine/generate/sample_generate.h"
 #include "model_start.h"
+#include "models/cpu/open_model.h"
 #include "models/model_files.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
@@ -136,7 +137,7 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
         return fail(err, kExitUnsupported, std::string(dtype.status().message()));
     }
     // Everything small is read and checked first, the weights last.
-    Result<ModelStart> start = open_model(*files);
+    Result<models::cpu::OpenModel> start = open_text_model(*files);
     if (!start.ok()) {
         return fail(err, kExitModelLoad, start.status().to_string());
     }
@@ -167,7 +168,7 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
     const cpu::CpuKernels kernels = cpu::select_cpu_kernels(
         features, cpu::CpuKernelOptions{
                       .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log});
-    auto model = load_cpu_model(*start, kernels, log);
+    auto model = models::cpu::load_model(*start, kernels, &log);
     if (!model.ok()) {
         return fail(err, start_exit_code(model.status(), kExitModelLoad),
                     model.status().to_string());

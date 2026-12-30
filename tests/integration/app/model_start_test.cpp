@@ -33,7 +33,7 @@ protected:
     std::vector<json> lines(const std::string& msg) {
         write_files();
         const auto files = ulie::models::find_model_files(dir / "tiny.gguf", dir / "text");
-        auto model = ulie::app::open_model(files.value());
+        auto model = ulie::app::open_text_model(files.value());
         auto tok = ulie::tokenizer::Tokenizer::open(dir / "text" / "tokenizer.json");
         EXPECT_TRUE(model.ok()) << model.status().to_string();
         EXPECT_TRUE(tok.ok()) << tok.status().to_string();

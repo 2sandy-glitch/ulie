@@ -8,10 +8,9 @@
 #include <span>
 #include <string>
 #include <system_error>
-#include <utility>
 
 #include "commands.h"
-#include "models/cpu/llama_cpu_model.h"
+#include "models/cpu/open_model.h"
 #include "models/cpu/weight_store.h"
 #include "models/gguf_model.h"
 #include "models/gguf_text.h"
@@ -104,21 +103,12 @@ Status check_gguf_device(const std::string& device, const ops::DeviceProbe& gpu,
     return {};
 }
 
-Result<ModelStart> open_model(const models::ModelFiles& files) {
-    ModelStart model;
-    model.files = files;
-    if (files.format == models::WeightFormat::kSafetensors) {
-        ULIE_ASSIGN_OR_RETURN(model.config, models::load_model_config(files.weights));
-        return model;
-    }
+Result<models::cpu::OpenModel> open_text_model(const models::ModelFiles& files) {
     ULIE_RETURN_IF_ERROR(models::check_text_files(files));
-    ULIE_ASSIGN_OR_RETURN(models::cpu::OpenGguf gguf, models::cpu::open_gguf_model(files.weights));
-    model.config = std::move(gguf.config);
-    model.gguf = std::move(gguf.file);
-    return model;
+    return models::cpu::open_model(files);
 }
 
-Status check_text(ModelStart& model, const tokenizer::Tokenizer& tok, Logger& log) {
+Status check_text(models::cpu::OpenModel& model, const tokenizer::Tokenizer& tok, Logger& log) {
     if (!model.gguf) {
         return {};
     }
@@ -150,14 +140,6 @@ Status check_text(ModelStart& model, const tokenizer::Tokenizer& tok, Logger& lo
     }
     compare_templates(file, text_dir, log);
     return {};
-}
-
-Result<models::cpu::LlamaCpuModel> load_cpu_model(const ModelStart& model,
-                                                  const cpu::CpuKernels& kernels, Logger& log) {
-    if (model.gguf) {
-        return models::cpu::LlamaCpuModel::load_gguf(*model.gguf, model.config, &log, kernels);
-    }
-    return models::cpu::LlamaCpuModel::load(model.files.weights, &log, kernels);
 }
 
 }  // namespace ulie::app

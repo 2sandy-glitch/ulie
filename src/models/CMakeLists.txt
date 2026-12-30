@@ -29,7 +29,8 @@ add_library(ulie_models_cpu STATIC
   cpu/contiguous_kv_cache.cpp
   cpu/linear.cpp
   cpu/decoder_layer.cpp
-  cpu/llama_cpu_model.cpp)
+  cpu/llama_cpu_model.cpp
+  cpu/open_model.cpp)
 add_library(ulie::models_cpu ALIAS ulie_models_cpu)
 # Other modules include these headers as "models/cpu/<name>.h".
 target_include_directories(ulie_models_cpu PUBLIC "${PROJECT_SOURCE_DIR}/include"

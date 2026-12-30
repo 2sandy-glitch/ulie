@@ -28,6 +28,7 @@
 #include "kv_cache/blocks/block_pool.h"
 #include "model_start.h"
 #include "models/cpu/llama_cpu_model.h"
+#include "models/cpu/open_model.h"
 #include "models/model_files.h"
 #include "ops/device.h"
 #include "ops/op_kind.h"
@@ -208,7 +209,7 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
         features, ulie::cpu::CpuKernelOptions{
                       .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log}));
     // Everything small is read and checked first, the weights last.
-    Result<ModelStart> start = open_model(*files);
+    Result<models::cpu::OpenModel> start = open_text_model(*files);
     if (!start.ok()) {
         return fail(err, kExitModelLoad, start.status().to_string());
     }
@@ -220,7 +221,7 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
         return fail(err, kExitModelLoad, s.to_string());
     }
     if (!backend.on_gpu()) {  // for a GPU, run_serve loads the weights onto the device
-        auto model = load_cpu_model(*start, *backend.kernels, log);
+        auto model = models::cpu::load_model(*start, *backend.kernels, &log);
         if (!model.ok()) {
             return fail(err, start_exit_code(model.status(), kExitModelLoad),
                         model.status().to_string());
