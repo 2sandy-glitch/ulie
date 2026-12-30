@@ -1,0 +1,4 @@
+# Direct dependencies of make_llama_cpp_ref.py (T44). Exact pins: requirements-llama-ref.txt.
+# pyarrow only reads the pinned text file (Parquet).
+numpy==2.5.5
+pyarrow==27.0.0
