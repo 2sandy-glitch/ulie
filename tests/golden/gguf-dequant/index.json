@@ -1,0 +1,86 @@
+{
+ "gguf_package": "0.19.0",
+ "numpy": "2.5.5",
+ "sources": {
+  "qwen3-0.6b-q4_k_m-gguf.json": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+  "qwen3-0.6b-q8_0-gguf.json": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+ },
+ "types": {
+  "BF16": {
+   "cases": [
+    "edges",
+    "random"
+   ],
+   "file": "BF16.safetensors",
+   "sha256": "f071c2e5f941bda5739a07685083c4995eb494c943aab98a0f7d631097b15f8d"
+  },
+  "F16": {
+   "cases": [
+    "edges",
+    "random"
+   ],
+   "file": "F16.safetensors",
+   "sha256": "e699b2de20437c348d5cab66b2ebd91576497fab71d84a8640529583d4b91d4f"
+  },
+  "F32": {
+   "cases": [
+    "blk.0.attn_q_norm.weight.first",
+    "blk.0.attn_q_norm.weight.last",
+    "edges",
+    "output_norm.weight.first",
+    "output_norm.weight.last",
+    "random"
+   ],
+   "file": "F32.safetensors",
+   "sha256": "82a112f5438aa19b2974ffdece96a19fe20df5a3c8eedff6592a7650b5147cd6"
+  },
+  "Q4_K": {
+   "cases": [
+    "blk.0.attn_q.weight.first",
+    "blk.0.attn_q.weight.last",
+    "blk.27.ffn_up.weight.first",
+    "blk.27.ffn_up.weight.last",
+    "edge_dmin",
+    "edge_scales",
+    "random"
+   ],
+   "file": "Q4_K.safetensors",
+   "sha256": "8204037ace224e7af4b35d4a89c7026c0740a05e9de5a7b15d9f37e5338700e1"
+  },
+  "Q5_K": {
+   "cases": [
+    "edge_dmin",
+    "edge_scales",
+    "random"
+   ],
+   "file": "Q5_K.safetensors",
+   "sha256": "32a5fcaf8959f3b3c9f974072c17187b0ca4d10480697dbcff300df645cac19b"
+  },
+  "Q6_K": {
+   "cases": [
+    "blk.0.ffn_down.weight.first",
+    "blk.0.ffn_down.weight.last",
+    "edge_scales",
+    "random",
+    "token_embd.weight.first",
+    "token_embd.weight.last"
+   ],
+   "file": "Q6_K.safetensors",
+   "sha256": "5941cfacd42d5e2ccb12088274b3524e2b2427864aeaca01851e73bac32e08f4"
+  },
+  "Q8_0": {
+   "cases": [
+    "blk.0.attn_q.weight.first",
+    "blk.0.attn_q.weight.last",
+    "blk.27.ffn_down.weight.first",
+    "blk.27.ffn_down.weight.last",
+    "edge_scales",
+    "random",
+    "token_embd.weight.first",
+    "token_embd.weight.last"
+   ],
+   "file": "Q8_0.safetensors",
+   "sha256": "1f154edc2cfc57a308fe2e57b276e6faf657eeaeacef84b597b10186f0df2dd9"
+  }
+ }
+}
