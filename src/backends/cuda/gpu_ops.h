@@ -321,7 +321,8 @@ Status sample(ops::Device& device, const float* logits, size_t n_rows, size_t vo
 // Adds this backend's entries to `registry`: gemm "cublas" / "hipblas" at rank 1 when the vendor
 // BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope, all
 // FP32; plus bf16 and f16 entries for gemm (vendor when it has GemmEx, and generic) and embedding,
-// an i8 gemm, and the i4 gemms "q4_widen" and "q4_direct" (ops/q4_pick.h chooses between them).
+// an i8 gemm, and the i4 gemms "q4_tensor_core" (rank 2, needs BF16 tensor cores), "q4_widen" and
+// "q4_direct" (rank 3; ops/q4_pick.h chooses between them).
 void register_gpu_ops(ops::OpsRegistry& registry);
 
 // The ops the GPU forward (models/gpu) selects from the registry. Attention and its softmax run in

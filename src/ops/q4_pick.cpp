@@ -23,9 +23,17 @@ constexpr std::size_t kDirectRows = 32;
 }  // namespace
 
 void add_q4_kernels(OpsRegistry& registry, DeviceKind device) {
-    for (const std::string_view name : {kQ4Widen, kQ4Direct}) {
-        registry.add({.op = OpKind::kGemm, .device = device, .dtype = DType::kI4, .name = name});
-    }
+    const auto add = [&](std::string_view name, int rank, const ImplNeeds& needs) {
+        registry.add({.op = OpKind::kGemm,
+                      .device = device,
+                      .dtype = DType::kI4,
+                      .name = name,
+                      .rank = rank,
+                      .needs = needs});
+    };
+    add(kQ4TensorCore, kRankTuned, kQ4TensorCoreNeeds);
+    add(kQ4Widen, kRankGeneric, {});
+    add(kQ4Direct, kRankGeneric, {});
 }
 
 Result<Q4Choice> choose_q4(const OpsRegistry& registry, const DeviceCaps& caps,

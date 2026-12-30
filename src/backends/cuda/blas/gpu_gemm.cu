@@ -196,7 +196,7 @@ void register_gpu_ops(ops::OpsRegistry& registry) {
                   .name = "generic",
                   .rank = ops::kRankGeneric,
                   .needs = {}});
-    ops::add_q4_kernels(registry, kKind);  // INT4 weights (T47)
+    ops::add_q4_kernels(registry, kKind);  // INT4 weights (T47, T48)
     for (const ops::OpKind op : {ops::OpKind::kGemm, ops::OpKind::kEmbedding, ops::OpKind::kRmsNorm,
                                  ops::OpKind::kAdd, ops::OpKind::kSiluMul, ops::OpKind::kRope}) {
         registry.add({.op = op,
