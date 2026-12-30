@@ -7,6 +7,8 @@
     "dequant_q8_kernel": {"threads": 128, "source": "kernels/weights_q8.cu: kBlock = 128"},
     "gemm_q4_kernel": {"threads": 128, "source": "kernels/weights_q4.cu: kBlock = 128"},
     "dequant_q4_kernel": {"threads": 128, "source": "kernels/weights_q4.cu: kBlock = 128"},
+    "gemm_q4_tensor_core_kernel": {"threads": 128, "source": "kernels/weights_q4_tensor_core.cu: kBlock = 4 * ULIE_WARP (32 on CUDA)"},
+    "round_to_tiles_kernel": {"threads": 128, "source": "kernels/weights_q4_tensor_core.cu: kBlock = 4 * ULIE_WARP (32 on CUDA)"},
     "gemm_generic_kernel": {"threads": 256, "source": "blas/gpu_gemm.cu: dim3 block(kTile, kTile), kTile = 16"},
     "embedding_kernel": {"threads": 256, "source": "kernels/basic_ops.cu: kBlock = 256"},
     "rms_norm_kernel": {"threads": 256, "source": "kernels/basic_ops.cu: kBlock = 256"},
