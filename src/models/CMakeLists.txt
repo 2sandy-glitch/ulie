@@ -25,6 +25,7 @@ target_include_directories(ulie_models PRIVATE "${PROJECT_SOURCE_DIR}/src/loader
 add_library(ulie_models_cpu STATIC
   cpu/aligned_floats.cpp
   cpu/weight_store.cpp
+  cpu/host_memory_fit.cpp
   cpu/contiguous_kv_cache.cpp
   cpu/linear.cpp
   cpu/decoder_layer.cpp

@@ -107,11 +107,13 @@ ulie_add_gtest(ulie_models_cpu_tests
     unit/models_cpu/gguf_model_test.cpp
     unit/models_cpu/gguf_twin_test.cpp
     unit/models_cpu/file_pages_test.cpp
+    unit/models_cpu/host_memory_fit_test.cpp
   LINK ulie::models_cpu ulie::engine nlohmann_json::nlohmann_json
   LABELS unit)
-# The tiny GGUF model (tiny_gguf_util.h) takes its tokens from the tokenizer tests' helper.
+# The tiny GGUF model (tiny_gguf_util.h) takes its tokens from the tokenizer tests' helper, and
+# CapturedLog lives with the ops tests.
 target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
-  "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer")
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer" "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
 
 # Engine loop (T15): continuous batching equals each request alone, preemption, stop ids,
 # random cancels give back every block and row, the threaded engine (ThreadSanitizer target).
@@ -216,11 +218,14 @@ ulie_add_gtest(ulie_backend_cpu_tests
     unit/backend_cpu/paged_kv_int8_test.cpp
     unit/backend_cpu/dispatch_test.cpp
     unit/backend_cpu/cpu_device_test.cpp
+    unit/backend_cpu/usable_memory_test.cpp
     unit/backend_cpu/gguf_dequant_test.cpp
   LINK ulie::backend_cpu nlohmann_json::nlohmann_json
   LABELS unit)
-# The device-layer test helpers (FakeDevice, CapturedLog) live with the ops tests.
-target_include_directories(ulie_backend_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
+# The device-layer test helpers (FakeDevice, CapturedLog) live with the ops tests, the temp folders
+# with the loader tests.
+target_include_directories(ulie_backend_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops"
+                                                          "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
 
 # GGUF dequantisation on the CPU (T42, T43) against llama.cpp's reference values, captured by
 # tools/gguf/make_dequant_refs.py into tests/golden/gguf-dequant/ and locked by Santhosh (D27).

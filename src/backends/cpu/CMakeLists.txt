@@ -5,6 +5,7 @@
 ulie_add_module(backend_cpu SOURCES
   cpu_features.cpp
   cpu_device.cpp
+  usable_memory.cpp
   cpu_kernels.cpp
   attention/attention.cpp
   attention/paged_kv.cpp
