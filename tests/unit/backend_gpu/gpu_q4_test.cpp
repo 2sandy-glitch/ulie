@@ -697,15 +697,17 @@ TEST(GpuQ4TensorCoreNeeds, OtherDevicesAreRefusedWithTheReason) {
 }
 
 // Two kernels run on every device, so the chain has no gap on any architecture.
-TEST_F(GpuQ4Direct, BothKernelsAreRegisteredForEveryDevice) {
+TEST_F(GpuQ4Direct, TheKernelsAreRegisteredForEveryDevice) {
     ulie::ops::OpsRegistry registry;
     ulie::gpu::register_gpu_ops(registry);
     const auto chain = registry.chain(ulie::ops::OpKind::kGemm, dev_->kind(), DType::kI4);
-    ASSERT_EQ(chain.size(), 2U);
-    EXPECT_EQ(chain[0].name, "q4_widen");
-    EXPECT_EQ(chain[1].name, "q4_direct");
-    for (const ulie::ops::OpImpl& impl : chain) {
-        EXPECT_EQ(ulie::ops::missing_caps(impl.needs, ulie::ops::DeviceCaps{}), "") << impl.name;
+    ASSERT_EQ(chain.size(), 3U);
+    EXPECT_EQ(chain[0].name, "q4_tensor_core");
+    EXPECT_NE(ulie::ops::missing_caps(chain[0].needs, ulie::ops::DeviceCaps{}), "");
+    EXPECT_EQ(chain[1].name, "q4_widen");
+    EXPECT_EQ(chain[2].name, "q4_direct");
+    for (const std::size_t i : {std::size_t{1}, std::size_t{2}}) {
+        EXPECT_EQ(ulie::ops::missing_caps(chain[i].needs, ulie::ops::DeviceCaps{}), "");
     }
 }
 
