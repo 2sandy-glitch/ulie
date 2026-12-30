@@ -127,7 +127,8 @@ pub struct Kv {
 pub struct TensorInfo {
     pub name: Vec<u8>,
     pub ggml_type: u32,
-    /// Row-major, outermost dimension first (GGUF stores innermost first).
+    /// Row-major, outermost dimension first (GGUF stores innermost first). Outer dims of 1 are left
+    /// out, down to one dim.
     pub shape: Vec<i64>,
     /// Absolute byte position in the file.
     pub offset: u64,
@@ -480,6 +481,11 @@ fn read_tensor_index<'a>(c: &mut Cursor<'a>, count: u64, h: &mut Header) -> Res<
             .and_then(|blocks| blocks.checked_mul(u64::from(ty.block_bytes)))
             .ok_or_else(|| ParseError::out_of_range("byte size overflows").prefixed(&prefix))?;
         let offset = c.u64("tensor offset")?;
+        // GGUF has no rank: in ggml every tensor has four dims, and a file leaves out none, some or
+        // all of the outer ones of 1. Without them, a shape has one form.
+        while ne.len() > 1 && ne.last() == Some(&1) {
+            ne.pop();
+        }
         let mut shape: Vec<i64> = Vec::with_capacity(ne.len());
         for &d in ne.iter().rev() {
             // Checked above: every dim fits in i64.

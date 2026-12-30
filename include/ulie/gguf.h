@@ -73,7 +73,8 @@ struct GgufTensorInfo {
     GgmlType type = GgmlType::kF32;
     // Row-major shape, outermost dimension first, like safetensors and PyTorch. (GGUF stores the
     // dims innermost first; the reader reverses them.) The last dim is a multiple of the block
-    // size.
+    // size. Outer dims of 1 are left out, down to one dim: in ggml every tensor has four dims, and
+    // files differ in how many of them they store. So a weight of shape [1, n] is [n] here.
     std::vector<int64_t> shape;
     uint64_t offset = 0;  // absolute byte position of the data in the file
     uint64_t nbytes = 0;  // whole blocks: product(shape) / block elements * block bytes

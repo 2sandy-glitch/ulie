@@ -47,6 +47,14 @@ std::string shape_text(const std::vector<int64_t>& shape) {
     return out + "]";
 }
 
+// A GGUF tensor has no outer dims of 1 (ulie/gguf.h), so a weight of shape [1, n] comes as [n].
+bool same_gguf_shape(std::span<const int64_t> file, std::span<const int64_t> expected) {
+    while (expected.size() > 1 && expected.front() == 1) {
+        expected = expected.subspan(1);
+    }
+    return std::ranges::equal(file, expected);
+}
+
 std::string layer_name(int64_t layer, std::string_view suffix) {
     return "model.layers." + std::to_string(layer) + "." + std::string(suffix);
 }
@@ -190,7 +198,7 @@ Result<WeightStore> WeightStore::load_gguf(const ModelConfig& config,
             continue;
         }
         used.insert(name);
-        if (t->shape != e.shape) {
+        if (!same_gguf_shape(t->shape, e.shape)) {
             problems.push_back(name + ": shape " + shape_text(t->shape) + ", expected " +
                                shape_text(e.shape));
         } else if (ulie::cpu::dequant_block(static_cast<uint32_t>(t->type)).elements == 0) {
