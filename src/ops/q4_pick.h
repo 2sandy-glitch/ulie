@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// ops/q4_pick.h: which kernel multiplies a batch with INT4 weights on a GPU (T47, RFC-0008). A pure
-// function of the number of rows, the device's caps and a switch point, so it is tested without a
-// GPU.
+// ops/q4_pick.h: which kernel multiplies a batch with INT4 weights on a GPU (T47, T48, RFC-0008). A
+// pure function of the number of rows, the device's caps and a switch point, so it is tested
+// without a GPU.
 #pragma once
 
 #include <cstddef>
@@ -13,11 +13,16 @@
 
 namespace ulie::ops {
 
-// Registry names of the INT4 kernels. Both run on every GPU.
+// Registry names of the INT4 kernels. The first two run on every GPU.
 inline constexpr std::string_view kQ4Direct = "q4_direct";  // reads the packed weights: few rows
 inline constexpr std::string_view kQ4Widen = "q4_widen";    // widens them for the FP32 GEMM: many
+inline constexpr std::string_view kQ4TensorCore = "q4_tensor_core";  // NVIDIA tensor cores: many
 
-// Adds the INT4 kernels of a GPU backend to `registry`, the one for many rows first.
+// What q4_tensor_core needs: tensor cores that multiply BF16, which NVIDIA GPUs have from compute
+// capability 8.0. The number keeps AMD GPUs out, whose matrix units need a kernel of their own.
+inline constexpr ImplNeeds kQ4TensorCoreNeeds{.min_cc = 80, .bf16 = true, .tensor_cores = true};
+
+// Adds the INT4 kernels of a GPU backend to `registry`, the ones for many rows first.
 void add_q4_kernels(OpsRegistry& registry, DeviceKind device);
 
 // The INT4 kernels of one device.

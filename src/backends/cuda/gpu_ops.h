@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include "ops/device.h"
 #include "ops/gemm_args.h"
@@ -91,7 +92,7 @@ Status gemm_q8(ops::Device& device, const GemmQ8Args& g, ops::Stream& stream);
 Status dequant_q8(ops::Device& device, const int8_t* w, const uint16_t* scale, size_t rows,
                   size_t k, float* out, ops::Stream& stream);
 
-// ---- INT4 weights (T47, RFC-0008; kernels/weights_q4.cu) ----------
+// ---- INT4 weights (T47, T48, RFC-0008; kernels/weights_q4.cu) ----------
 
 using Q4Weights = ops::Q4Weights;
 using GemmQ4Args = ops::GemmQ4Args;
@@ -116,6 +117,21 @@ struct Q4WidenWork {
 // gemm_q4_direct and of the GEMM; kInvalidArgument when the scratch holds less than a row.
 Status gemm_q4_widen(ops::Device& device, const GemmQ4Args& g, const Q4WidenWork& work,
                      ops::Stream& stream);
+
+// The 16-bit values of scratch memory that gemm_q4_tensor_core needs for m rows of k columns: A in
+// BF16, padded to whole tiles.
+constexpr size_t q4_tile_values(size_t m, size_t k) noexcept {
+    return ((m + 15) / 16 * 16) * ((k + 31) / 32 * 32);
+}
+
+// "q4_tensor_core" (T48; kernels/weights_q4_tensor_core.cu): the same product for large batches on
+// NVIDIA tensor cores. Rounds A to BF16 into `tiles`, reads the packed weights once per 64 rows of
+// A, and sums each group in FP32. kUnsupported, with the reason, on a device that lacks
+// ops::kQ4TensorCoreNeeds: sm_75 and every AMD GPU. kInvalidArgument: as gemm_q4_direct, and for a
+// stride that is not a multiple of 32, codes that are not aligned to 8 bytes, and scratch memory
+// with fewer than q4_tile_values(g.m, g.w.k) values or not aligned to 16 bytes.
+Status gemm_q4_tensor_core(ops::Device& device, const GemmQ4Args& g, std::span<uint16_t> tiles,
+                           ops::Stream& stream);
 
 // out [rows, k] = rows first_row to first_row + rows - 1 of W in FP32, exactly as
 // cpu::dequant_q4_ref.
