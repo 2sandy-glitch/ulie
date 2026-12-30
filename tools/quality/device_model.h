@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // tools/quality/device_model.h: one model with one weight type on one device, and the walk over
-// the scored positions of a text (T50). Another weight format (INT4, GGUF) needs a branch in
-// load(); nothing else in this folder knows how weights are stored.
+// the scored positions of a text (T50). Another weight format needs a branch in load(); nothing
+// else in this folder knows how weights are stored.
 #pragma once
 
 #include <cstddef>
@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -24,12 +25,14 @@
 namespace ulie::quality {
 
 struct DeviceModelOptions {
-    std::filesystem::path model_dir;  // config.json and safetensors
-    std::string model_id;             // "" : taken from the folder (describe_model)
-    std::string device = "cpu";       // "cpu", "cuda:N", "hip:N"
-    DType weights = DType::kF32;      // kF32, kBF16, kF16 or kI8
-    std::size_t chunk_tokens = 0;     // longest sequence
-    std::size_t batch = 0;            // most tokens, and most rows of logits, in one step
+    std::filesystem::path model;  // a folder with config.json and safetensors, or a GGUF file
+    std::string model_id;         // "" : taken from the path (describe_model)
+    std::string device = "cpu";   // "cpu", "cuda:N", "hip:N"; a GGUF file runs on the CPU only
+    // kF32, kBF16, kF16 or kI8; kI4 for a GPTQ or AWQ checkpoint, and only for one; empty for a
+    // GGUF file, which has a type for every tensor.
+    std::optional<DType> weights = DType::kF32;
+    std::size_t chunk_tokens = 0;  // longest sequence
+    std::size_t batch = 0;         // most tokens, and most rows of logits, in one step
     // Kernels by name on either device, as ULIE_FORCE_IMPL ("gemm:generic"). "": the usual choice.
     std::string force_impl;
     Logger* logger = nullptr;
@@ -38,7 +41,8 @@ struct DeviceModelOptions {
 class DeviceModel {
 public:
     // Errors: those of the loader and the model; kUnsupported for a device this build or machine
-    // does not have; kInvalidArgument for a bad force_impl.
+    // does not have; kInvalidArgument for a bad force_impl and for a weight type that the model
+    // does not have.
     static Result<std::unique_ptr<DeviceModel>> load(const DeviceModelOptions& options);
 
     DeviceModel() = default;
@@ -59,9 +63,10 @@ protected:
     nlohmann::json about_;
 };
 
-// {"id", "revision", "config_sha256", "tokenizer_sha256", "shape"}. id and revision come from a
-// Hugging Face cache path; any other folder gives its own name only, never its path.
-Result<nlohmann::json> describe_model(const std::filesystem::path& dir, const std::string& id,
+// {"id", "revision", "config_sha256", "tokenizer_sha256", "shape"}; for a GGUF file
+// {"id", "revision", "file_sha256", "shape"}. id and revision come from a Hugging Face cache path;
+// any other folder or file gives its own name only, never its path.
+Result<nlohmann::json> describe_model(const std::filesystem::path& model, const std::string& id,
                                       const models::ModelConfig& config);
 
 // The logits at one scored position, and the token that comes next in the text.

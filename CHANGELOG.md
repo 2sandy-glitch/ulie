@@ -66,6 +66,7 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `ULIE_LOGPROBS`, `--logprobs`); `off` refuses such requests.
 - Quality report tool, task T50 (#58): `ulie-quality` in `tools/quality/` compares a model with
   quantised weights to its original on WikiText-2: KL divergence, top-1 agreement and perplexity.
+  The quantised model may also be a GPTQ or AWQ checkpoint, or a GGUF file (on the CPU).
   The original's pass is stored in a file, so the two models never have to fit on a card together.
   Runs on the CPU and with CUDA, compiles with HIP; not part of the `ulie` program.
 

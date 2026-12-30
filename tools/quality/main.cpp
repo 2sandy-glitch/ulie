@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <sstream>
 #include <string>
@@ -19,14 +20,15 @@
 #include <nlohmann/json.hpp>
 
 #include "device_model.h"
+#include "models/int4_checkpoint.h"
 #include "models/weight_dtype.h"
 #include "quality.h"
 #include "reference_file.h"
 #include "report.h"
 #include "testkit/results.h"
+#include "ulie/dtype.h"
 #include "ulie/loader.h"
 #include "ulie/log.h"
-#include "ulie/model_config.h"
 #include "ulie/status.h"
 #include "ulie/tokenizer.h"
 
@@ -44,6 +46,7 @@ constexpr std::string_view kTextUrl =
 constexpr std::string_view kTextSha256 =
     "173c87a53759e0201f33e0ccf978e510c2042d7f2cb78229d9a50d79b9e7dd08";
 
+constexpr std::string_view kGguf = "gguf";  // --weights for a GGUF file
 constexpr int kUsage = 2;
 
 struct Args {
@@ -73,15 +76,19 @@ void show_progress(std::size_t done, std::size_t chunks) {
 }
 
 Result<std::unique_ptr<DeviceModel>> load(const Args& args, std::size_t chunk_tokens) {
-    ULIE_ASSIGN_OR_RETURN(const models::WeightDtypeRequest wanted,
-                          models::parse_weight_dtype(args.weights));
-    if (wanted == models::WeightDtypeRequest::kAuto) {
-        return Status::invalid_argument("--weights must name a type; auto depends on the card");
+    std::optional<DType> weights;
+    if (args.weights != kGguf) {
+        ULIE_ASSIGN_OR_RETURN(const models::WeightDtypeRequest wanted,
+                              models::parse_weight_dtype(args.weights));
+        if (wanted == models::WeightDtypeRequest::kAuto) {
+            return Status::invalid_argument("--weights must name a type; auto depends on the card");
+        }
+        weights = models::resolve_weight_dtype(wanted, true, true).dtype;
     }
-    return DeviceModel::load({.model_dir = args.model,
+    return DeviceModel::load({.model = args.model,
                               .model_id = args.model_id,
                               .device = args.device,
-                              .weights = models::resolve_weight_dtype(wanted, true, true).dtype,
+                              .weights = weights,
                               .chunk_tokens = chunk_tokens,
                               .batch = args.batch,
                               .force_impl = args.force_impl,
@@ -89,6 +96,11 @@ Result<std::unique_ptr<DeviceModel>> load(const Args& args, std::size_t chunk_to
 }
 
 Status run_reference(const Args& args) {
+    if (args.weights == kGguf) {
+        return Status::invalid_argument(
+            "the reference comes from the original safetensors model; a GGUF file can only be "
+            "compared with it");
+    }
     const bool pinned = args.text_sha256.empty();
     const std::string want = pinned ? std::string(kTextSha256) : args.text_sha256;
     ULIE_RETURN_IF_ERROR(loader::verify_file(args.text, want));
@@ -100,10 +112,11 @@ Status run_reference(const Args& args) {
                           tokenizer::Tokenizer::open(dir / "tokenizer.json"));
     ULIE_ASSIGN_OR_RETURN(const std::vector<int32_t> tokens, tok.encode(content.str(), false));
     ULIE_ASSIGN_OR_RETURN(const std::vector<int32_t> prefix, tok.encode("", true));
-    ULIE_ASSIGN_OR_RETURN(const models::ModelConfig config, models::load_model_config(dir));
+    ULIE_ASSIGN_OR_RETURN(const models::CheckpointConfig config,
+                          models::load_checkpoint_config(dir));
     ULIE_ASSIGN_OR_RETURN(
         const ChunkPlan plan,
-        cut_text(tokens, prefix, static_cast<std::size_t>(config.vocab_size), args.chunk,
+        cut_text(tokens, prefix, static_cast<std::size_t>(config.model.vocab_size), args.chunk,
                  args.first_scored > 0 ? args.first_scored : args.chunk / 2, args.chunks));
     const json text = {{"name", pinned ? std::string(kTextName)
                                        : std::filesystem::path(args.text).filename().string()},
@@ -157,9 +170,13 @@ Status run_compare(const Args& args) {
 }
 
 void add_model_options(CLI::App& cmd, Args& args) {
-    cmd.add_option("--model", args.model, "Folder with config.json, tokenizer.json, safetensors")
+    cmd.add_option("--model", args.model,
+                   "Folder with config.json, tokenizer.json, safetensors; or a GGUF file")
         ->required();
-    cmd.add_option("--weights", args.weights, "Weight type: f32, bf16, f16 or int8")->required();
+    cmd.add_option("--weights", args.weights,
+                   "Weight type: f32, bf16, f16 or int8; int4 for a GPTQ or AWQ checkpoint; gguf "
+                   "for a GGUF file")
+        ->required();
     cmd.add_option("--device", args.device, "cpu, cuda:N or hip:N")->capture_default_str();
     cmd.add_option("--batch", args.batch, "Tokens per step")
         ->check(CLI::Range(1, 65536))

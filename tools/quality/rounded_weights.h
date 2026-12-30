@@ -20,8 +20,10 @@
 namespace ulie::quality {
 
 // The rules of GpuLlamaModel: kBF16 and kF16 round the projections, the embedding and the LM head;
-// kI8 stores the projections in INT8 groups and the other two in BF16. Norms and biases stay as
-// they are. One reader at a time: bytes() of a rounded tensor is valid until the next call.
+// kI8 stores the projections in INT8 groups and the other two in BF16; kI4 is for a GPTQ or AWQ
+// checkpoint, whose packed tensors stay as they are, with everything large that is not packed in
+// BF16. Norms and biases stay as they are. One reader at a time: bytes() of a rounded tensor is
+// valid until the next call.
 class RoundedWeights final : public loader::WeightSource {
 public:
     static Result<std::unique_ptr<RoundedWeights>> create(

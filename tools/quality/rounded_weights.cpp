@@ -39,7 +39,8 @@ std::size_t count(const loader::TensorInfo& t) {
 
 Result<std::unique_ptr<RoundedWeights>> RoundedWeights::create(
     std::unique_ptr<loader::WeightSource> file, DType dtype) {
-    if (dtype != DType::kBF16 && dtype != DType::kF16 && dtype != DType::kI8) {
+    if (dtype != DType::kBF16 && dtype != DType::kF16 && dtype != DType::kI8 &&
+        dtype != DType::kI4) {
         return Status::unsupported("no rounding rule for weights in " +
                                    std::string(dtype_name(dtype)));
     }

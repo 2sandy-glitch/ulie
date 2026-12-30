@@ -144,7 +144,7 @@ development tool on top of `ulie::testkit` and the model code; `ulie` does not l
 |---|---|---|
 | Divergence | `divergence.{h,cpp}` | Log-softmax, the kept part of a row, KL with terms that are never negative |
 | Reference file | `reference_file.{h,cpp}` | The original's pass on disk, so the two models never share a card; safetensors layout, digest, strict checks |
-| Models | `device_model.{h,cpp}`, `rounded_weights.{h,cpp}` | One model on the CPU or a GPU; on the CPU, 16-bit and INT8 weights are rounded and widened back to FP32 |
+| Models | `device_model.{h,cpp}`, `rounded_weights.{h,cpp}` | One model on the CPU or a GPU: safetensors in any GPU weight type, GPTQ and AWQ checkpoints, and GGUF files (CPU only). On the CPU, 16-bit and INT8 weights are rounded and widened back to FP32. A weight type that the model does not have is refused |
 | Passes and report | `quality.{h,cpp}`, `report.{h,cpp}`, `main.cpp` | Cutting the text, the two passes, the table and the JSON |
 
 First subject, the INT8 weights of T39 against BF16 on Qwen3-0.6B (CPU, 8,192 positions): mean KL
@@ -152,8 +152,8 @@ First subject, the INT8 weights of T39 against BF16 on Qwen3-0.6B (CPU, 8,192 po
 [Results](../../../results/models/2026-12-29-int8-weights-quality/README.md), with a short run on the
 RTX 3050. The reference file takes about 13 KB per scored position and lowers the mean KL by 1.7%.
 
-Still open for T50: the INT4 models (T49) and the GGUF Q4_K_M model (T44), a home for the numbers in
-the results JSON (schema 1 has no section for them), and the pass bar, which Santhosh sets (#58).
+Still open for T50: the INT4 models on a GPU (T49), a home for the numbers in the results JSON (schema 1
+has no section for them), and the pass bar, which Santhosh sets (#58).
 
 ## As built: T50, the task scores (branch feat/T50-task-scores)
 

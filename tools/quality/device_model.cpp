@@ -7,10 +7,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <span>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -18,11 +20,14 @@
 #include "backends/cpu/cpu_features.h"
 #include "backends/cpu/cpu_kernels.h"
 #include "models/cpu/weight_store.h"
+#include "models/gguf_model.h"
+#include "models/int4_checkpoint.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
 #include "rounded_weights.h"
 #include "testkit/machine_info.h"
 #include "ulie/env.h"
+#include "ulie/gguf.h"
 #include "ulie/loader.h"
 
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
@@ -77,18 +82,24 @@ private:
 
     static Result<LlamaCpuModel> load_model(const DeviceModelOptions& o,
                                             const ulie::cpu::CpuKernels& kernels) {
-        if (o.weights == DType::kF32) {
-            return LlamaCpuModel::load(o.model_dir, o.logger, kernels);
+        if (!o.weights) {
+            return LlamaCpuModel::load_gguf(o.model, o.logger, kernels);
         }
-        ULIE_ASSIGN_OR_RETURN(models::ModelConfig config, models::load_model_config(o.model_dir));
+        if (*o.weights == DType::kF32) {
+            return LlamaCpuModel::load(o.model, o.logger, kernels);
+        }
+        ULIE_ASSIGN_OR_RETURN(models::CheckpointConfig config,
+                              models::load_checkpoint_config(o.model));
         ULIE_ASSIGN_OR_RETURN(std::unique_ptr<loader::WeightSource> file,
-                              loader::WeightSource::open_safetensors(o.model_dir));
+                              loader::WeightSource::open_safetensors(o.model));
         ULIE_ASSIGN_OR_RETURN(const std::unique_ptr<RoundedWeights> rounded,
-                              RoundedWeights::create(std::move(file), o.weights));
-        Result<models::cpu::WeightStore> store = models::cpu::WeightStore::load(config, *rounded);
+                              RoundedWeights::create(std::move(file), *o.weights));
+        Result<models::cpu::WeightStore> store = models::cpu::WeightStore::load(
+            config.model, *rounded, config.int4 ? &*config.int4 : nullptr);
         ULIE_RETURN_IF_ERROR(rounded->error());
         ULIE_RETURN_IF_ERROR(store.status());
-        return LlamaCpuModel::from_parts(std::move(config), std::move(store).value(), kernels);
+        return LlamaCpuModel::from_parts(std::move(config.model), std::move(store).value(),
+                                         kernels);
     }
 
     std::unique_ptr<const ulie::cpu::CpuKernels> kernels_;  // the model keeps a pointer to it
@@ -99,7 +110,7 @@ private:
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
 class GpuDeviceModel final : public DeviceModel {
 public:
-    static Result<std::unique_ptr<DeviceModel>> load(const DeviceModelOptions& o,
+    static Result<std::unique_ptr<DeviceModel>> load(const DeviceModelOptions& o, DType weights,
                                                      std::span<const ops::ForcedImpl> forced) {
         const std::vector<ops::DeviceProbe> probes{ulie::gpu::device_probe()};
         auto m = std::unique_ptr<GpuDeviceModel>(
@@ -116,9 +127,9 @@ public:
                                                  .num_blocks = blocks,
                                                  .block_size = kBlockSize};
         ULIE_ASSIGN_OR_RETURN(m->model_, models::gpu::GpuLlamaModel::load(
-                                             o.model_dir, *device, limits, o.logger,
+                                             o.model, *device, limits, o.logger,
                                              {.forced_impls = forced,
-                                              .weight_dtype = o.weights,
+                                              .weight_dtype = weights,
                                               .split_kv_chunk = 0,
                                               .decode_graphs = models::gpu::DecodeGraphs::kOff}));
         const ops::DeviceCaps& caps = device->caps();
@@ -151,21 +162,85 @@ Result<std::unique_ptr<DeviceModel>> load_on(const DeviceModelOptions& o) {
     if (o.device == "cpu") {
         return CpuDeviceModel::load(o, forced);
     }
+    if (!o.weights) {
+        return Status::unsupported("device " + o.device + ": a GGUF file runs on the CPU only");
+    }
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
-    return GpuDeviceModel::load(o, forced);
+    return GpuDeviceModel::load(o, *o.weights, forced);
 #else
     return Status::unsupported("device " + o.device + ": this build runs on the CPU only");
 #endif
 }
 
+bool is_file(const std::filesystem::path& path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec);
+}
+
+// What a model says about itself before its weights are read.
+struct Stored {
+    models::ModelConfig config;
+    std::string weights;  // their type, for the report
+};
+
+Result<Stored> open_folder(const std::filesystem::path& dir, DType weights) {
+    ULIE_ASSIGN_OR_RETURN(models::CheckpointConfig c, models::load_checkpoint_config(dir));
+    if (c.int4 && weights != DType::kI4) {
+        return Status::invalid_argument(
+            "the checkpoint holds INT4 weights (GPTQ or AWQ); use --weights int4");
+    }
+    if (!c.int4 && weights == DType::kI4) {
+        return Status::invalid_argument(
+            "--weights int4 needs a GPTQ or AWQ checkpoint; this one holds float weights");
+    }
+    std::string name(dtype_name(weights));
+    if (weights == DType::kI8 || weights == DType::kI4) {
+        name = weights == DType::kI8 ? "int8" : "int4";
+    }
+    return Stored{.config = std::move(c.model), .weights = std::move(name)};
+}
+
+Result<Stored> open_gguf(const std::filesystem::path& path) {
+    ULIE_ASSIGN_OR_RETURN(const std::unique_ptr<loader::GgufFile> file,
+                          loader::GgufFile::open(path));
+    ULIE_ASSIGN_OR_RETURN(models::ModelConfig config, models::gguf_model_config(*file));
+    std::map<uint32_t, std::size_t> types;
+    for (const loader::GgufTensorInfo& t : file->tensors()) {
+        ++types[static_cast<uint32_t>(t.type)];
+    }
+    std::string names;
+    for (const auto& [type, tensors] : types) {
+        names += (names.empty() ? "" : ", ") + std::to_string(tensors) + " " +
+                 std::string(loader::ggml_type_name(type));
+    }
+    return Stored{.config = std::move(config), .weights = "gguf (" + names + ")"};
+}
+
+Result<Stored> open_model(const DeviceModelOptions& o) {
+    if (is_file(o.model)) {
+        if (o.weights) {
+            return Status::invalid_argument(
+                "a file as the model must be a GGUF file, with --weights gguf; for safetensors "
+                "name the folder");
+        }
+        return open_gguf(o.model);
+    }
+    if (!o.weights) {
+        return Status::invalid_argument("--weights gguf needs a GGUF file, and " +
+                                        o.model.string() + " is not a file");
+    }
+    return open_folder(o.model, *o.weights);
+}
+
 }  // namespace
 
-Result<json> describe_model(const std::filesystem::path& dir, const std::string& id,
+Result<json> describe_model(const std::filesystem::path& model, const std::string& id,
                             const models::ModelConfig& config) {
-    // .../models--<org>--<name>/snapshots/<revision>
-    std::filesystem::path folder = dir.lexically_normal();
-    if (!folder.has_filename()) {
-        folder = folder.parent_path();  // the path ended in a slash
+    // .../models--<org>--<name>/snapshots/<revision>, and in it a GGUF file
+    const bool gguf = is_file(model);
+    std::filesystem::path folder = model.lexically_normal();
+    if (gguf || !folder.has_filename()) {
+        folder = folder.parent_path();  // the file, or the path ended in a slash
     }
     const std::string repo = folder.parent_path().parent_path().filename().string();
     json about = {{"id", id}, {"revision", nullptr}};
@@ -176,13 +251,19 @@ Result<json> describe_model(const std::filesystem::path& dir, const std::string&
             name.replace(at, 2, "/");
         }
         about["revision"] = folder.filename().string();
-        about["id"] = id.empty() ? name : id;
+        if (id.empty()) {
+            about["id"] = gguf ? name + "/" + model.filename().string() : name;
+        }
     } else if (id.empty()) {
-        about["id"] = folder.filename().string();
+        about["id"] = (gguf ? model : folder).filename().string();
     }
-    ULIE_ASSIGN_OR_RETURN(about["config_sha256"], loader::sha256_file(dir / "config.json"));
-    const Result<std::string> tokenizer = loader::sha256_file(dir / "tokenizer.json");
-    about["tokenizer_sha256"] = tokenizer.ok() ? json(*tokenizer) : json();
+    if (gguf) {
+        ULIE_ASSIGN_OR_RETURN(about["file_sha256"], loader::sha256_file(model));
+    } else {
+        ULIE_ASSIGN_OR_RETURN(about["config_sha256"], loader::sha256_file(model / "config.json"));
+        const Result<std::string> tokenizer = loader::sha256_file(model / "tokenizer.json");
+        about["tokenizer_sha256"] = tokenizer.ok() ? json(*tokenizer) : json();
+    }
     about["shape"] = {{"architecture", config.architecture},
                       {"layers", config.num_hidden_layers},
                       {"hidden", config.hidden_size},
@@ -195,18 +276,16 @@ Result<std::unique_ptr<DeviceModel>> DeviceModel::load(const DeviceModelOptions&
     if (options.batch < 1 || options.chunk_tokens < 1) {
         return Status::invalid_argument("the batch and the chunk length must be at least 1");
     }
-    ULIE_ASSIGN_OR_RETURN(const models::ModelConfig config,
-                          models::load_model_config(options.model_dir));
-    if (std::cmp_greater(options.chunk_tokens, config.max_position_embeddings)) {
+    ULIE_ASSIGN_OR_RETURN(const Stored stored, open_model(options));
+    if (std::cmp_greater(options.chunk_tokens, stored.config.max_position_embeddings)) {
         return Status::invalid_argument("the chunks are longer than the model's " +
-                                        std::to_string(config.max_position_embeddings) +
+                                        std::to_string(stored.config.max_position_embeddings) +
                                         " positions");
     }
-    ULIE_ASSIGN_OR_RETURN(const json model,
-                          describe_model(options.model_dir, options.model_id, config));
     ULIE_ASSIGN_OR_RETURN(std::unique_ptr<DeviceModel> m, load_on(options));
-    m->about_["model"] = model;
-    m->about_["weights"] = options.weights == DType::kI8 ? "int8" : dtype_name(options.weights);
+    ULIE_ASSIGN_OR_RETURN(m->about_["model"],
+                          describe_model(options.model, options.model_id, stored.config));
+    m->about_["weights"] = stored.weights;
     m->about_["batch"] = options.batch;
     m->about_["ulie"] = testkit::build_facts();
     return m;

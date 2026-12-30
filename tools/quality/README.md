@@ -1,6 +1,6 @@
 # tools/quality/
 
-**Owner:** Santhosh · **Status:** in progress (T50) · **Last updated:** 2026-12-29
+**Owner:** Santhosh · **Status:** in progress (T50) · **Last updated:** 2026-12-30
 
 `ulie-quality` measures how much worse a quantised model is than its original. Both models read the
 same text, and at every scored position the tool compares their full next-token distributions. It is
@@ -24,10 +24,22 @@ build/cuda/tools/quality/ulie-quality reference --model $M --weights bf16 --devi
 # 3. every quantised version, now or later, on this machine or another
 build/cuda/tools/quality/ulie-quality compare --model $M --weights int8 --device cuda:0 \
     --reference qwen3-0.6b-bf16.ref --label <machine label> --output int8.json
+build/cpu/tools/quality/ulie-quality compare --model Qwen3-0.6B-Q4_K_M.gguf --weights gguf \
+    --reference qwen3-0.6b-bf16.ref --label <machine label> --output q4_k_m.json
 ```
 
 The two models are never loaded together, so each may fill the card. `--positions scores.csv` also
 writes every position's score. Exit code: 0 done, 1 error, 2 wrong options.
+
+| `--weights` | `--model` | Devices |
+|---|---|---|
+| `f32`, `bf16`, `f16`, `int8` | The folder of the original; ULIE rounds its weights | CPU, GPU |
+| `int4` | The folder of a GPTQ or AWQ checkpoint (T46, T47) | CPU, GPU |
+| `gguf` | A GGUF file of a model that ULIE can load (T44) | CPU |
+
+A weight type that the model does not have is refused, so a report cannot name a wrong one. A GGUF file
+is never the reference, because it has no `tokenizer.json`. An INT4 checkpoint may be: its CPU pass shows
+what the GPU kernels change.
 
 ### On a 6 GB NVIDIA card
 
@@ -53,9 +65,10 @@ Qwen3-0.6B needed 1.4 GB of card memory with BF16 weights and 1.0 GB with INT8. 
 | perplexity | exp of the mean surprise at the real next token, for both models |
 | change in nats per token | The difference of the two log-perplexities, with its error |
 
-The JSON also names both models (repository, revision, hash of `config.json`), their weight types,
-devices, GEMM kernels and ULIE commits, the text and its hash, the cutting, and the mean of every
-chunk. It holds no local path and no host name.
+The JSON also names both models (repository, revision, hash of `config.json` or of the GGUF file), their
+weight types (for a GGUF file, how many tensors have which type), devices, GEMM kernels and ULIE
+commits, the text and its hash, the cutting, and the mean of every chunk. It holds no local path and
+no host name.
 
 The standard error comes from the spread of the chunk means. Positions of one chunk share their
 text, so treating them as independent would make the error look about a third too small.
@@ -74,8 +87,10 @@ text, so treating them as independent would make the error look about a third to
 ### The CPU and the weight types
 
 The CPU model computes in FP32 only. For `bf16`, `f16` and `int8` it runs with the FP32 values those
-types hold after rounding, by the same rules as the GPU model. A 16-bit vendor GEMM on a GPU also
-rounds the activations; the CPU does not imitate that.
+types hold after rounding, by the same rules as the GPU model. INT4 projections and GGUF tensors are
+widened to FP32 as they are; the embedding and the LM head of a GPTQ or AWQ checkpoint are rounded to
+BF16, as on a GPU. A 16-bit vendor GEMM on a GPU also rounds the activations; the CPU does not imitate
+that.
 
 ## Size and error of the reference file
 
@@ -164,9 +179,9 @@ Another text needs its own `--text-sha256`; the report then names that file and 
 
 ## Not here yet
 
-- **INT4 and GGUF models:** a new weight format needs one branch in `DeviceModel::load`
-  (`device_model.cpp`).
-- **Task scores** (maths and coding problems, #58).
+- **GGUF files on a GPU:** ULIE runs them on the CPU only. Another weight format needs one branch in
+  `DeviceModel::load` (`device_model.cpp`).
+- **Task scores** (maths and coding problems, #58) are another tool: [tasks/](tasks/README.md).
 - **An original that does not fit on any card alone.** In 16 bits, Qwen3-4B fits the 16 GB card and
   its file can be copied to the 6 GB machine; Qwen3-8B (about 16.4 GB) and 14B (about 28 GB) fit
   neither. Two ways: run the original layer by layer, keeping the hidden states of all chunks in
