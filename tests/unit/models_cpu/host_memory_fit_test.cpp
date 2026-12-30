@@ -108,6 +108,10 @@ TEST_F(HostMemoryFit, WithoutASettingItAsksForASmallerModelOrMoreMemory) {
     EXPECT_EQ(s.message(),
               "cpu: the model does not fit. It needs 4010 MiB: weights 4000 MiB (f32), KV cache "
               "10 MiB (f32). 3500 of 14000 MiB are free; use a smaller model or free some memory");
+    const Status large = check({.weights = 14000 * kMiB, .kv = 1}, free_mib(3500));
+    EXPECT_NE(large.message().find("; use a smaller model or a machine with more memory"),
+              std::string::npos)
+        << large.message();
 }
 
 // The fix is another one there: the machine may have plenty.
