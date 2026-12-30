@@ -232,7 +232,9 @@ TEST(Int4Unpack, RefusesMissingTensorsAndWrongShapes) {
             expect_error(t, c, 16, 32, ErrorCode::kInvalidArgument, {name, "missing"});
             // The same bytes under a different shape.
             t = tensors;
-            t[i].shape.insert(t[i].shape.begin(), 1);
+            std::vector<int64_t> deeper = {1};
+            deeper.insert(deeper.end(), t[i].shape.begin(), t[i].shape.end());
+            t[i].shape = deeper;
             expect_error(t, c, 16, 32, ErrorCode::kInvalidArgument, {name, "shape"});
         }
         // The config's group size does not match the stored groups.
