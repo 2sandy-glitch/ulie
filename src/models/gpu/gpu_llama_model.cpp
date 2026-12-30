@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -29,6 +30,8 @@
 #include "models/gpu/gpu_memory_check.h"
 #include "models/int4_checkpoint.h"
 #include "models/int4_config.h"
+#include "models/memory_plan.h"
+#include "models/memory_plan_int4.h"
 #include "models/pack_q4.h"
 #include "models/quantize_q8.h"
 #include "models/weight_dtype.h"
@@ -188,8 +191,8 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::load(const std::filesystem
     }
     if (kernels.weight_dtype == DType::kF32) {
         // create() checks and logs the memory plan; this one only saves making the host copy.
-        ULIE_RETURN_IF_ERROR(
-            GpuMemoryCheck(limits, kernels, device).check(checkpoint.model, nullptr));
+        ULIE_RETURN_IF_ERROR(GpuMemoryCheck(memory_settings(limits, kernels), device)
+                                 .check(checkpoint.model, nullptr));
         ULIE_ASSIGN_OR_RETURN(const cpu::LlamaCpuModel host,
                               cpu::LlamaCpuModel::load(model_dir, logger));
         return create(host, device, limits, logger, kernels);
@@ -216,14 +219,18 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::load(const std::filesystem
         }
         return t;
     };
+    std::optional<Int4Layout> layout;
+    if (int4 != nullptr) {
+        layout = int4_layout(checkpoint.model, *int4, *source);
+    }
     return create_from(std::move(checkpoint.model), read, "checkpoint", device, limits, logger,
-                       kernels);
+                       kernels, std::move(layout));
 }
 
 Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
     ModelConfig config, const TensorReader& read, std::string_view weights_from,
     ops::Device& device, const GpuModelLimits& limits, Logger* logger,
-    const GpuKernelOptions& kernels) {
+    const GpuKernelOptions& kernels, std::optional<Int4Layout> int4) {
     if (limits.max_tokens == 0 || limits.max_seqs == 0 || limits.max_blocks_per_seq == 0 ||
         limits.num_blocks == 0 || limits.block_size == 0) {
         return Status::invalid_argument("gpu model: every limit must be at least 1");
@@ -246,11 +253,6 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
         return Status::invalid_argument("gpu model: KV dtype must be f32 or i8, not " +
                                         std::string(dtype_name(kernels.kv_dtype)));
     }
-    const GpuMemoryCheck memory(limits, kernels, device);
-    if (kernels.weight_dtype != DType::kI4) {  // the plan does not know INT4 weights yet
-        ULIE_RETURN_IF_ERROR(memory.check(config, logger));
-    }
-    const auto start = std::chrono::steady_clock::now();
     std::unique_ptr<GpuLlamaModel> m(new GpuLlamaModel(std::move(config), shape, device, limits));
     m->weight_dtype_ = kernels.weight_dtype;
     m->kv_dtype_ = kernels.kv_dtype;
@@ -262,9 +264,16 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
     ops::OpsRegistry registry;
     ulie::gpu::register_gpu_ops(registry);
     const ops::SelectOptions select{.forced_impls = kernels.forced_impls, .logger = logger};
+    MemorySettings needs = memory_settings(limits, kernels);
     if (m->weight_dtype_ == DType::kI4) {
         ULIE_RETURN_IF_ERROR(m->select_q4(registry, select));
+        needs.int4 = std::move(int4);
+        needs.widen_over = m->q4_.many == ops::kQ4Widen ? m->q4_.direct_rows
+                                                        : std::numeric_limits<std::size_t>::max();
     }
+    const GpuMemoryCheck memory(std::move(needs), device);
+    ULIE_RETURN_IF_ERROR(memory.check(m->config_, logger));
+    const auto start = std::chrono::steady_clock::now();
     ULIE_ASSIGN_OR_RETURN(m->stream_, device.create_stream());
     ULIE_RETURN_IF_ERROR(memory.explain(m->upload_weights(read, inv_freq), m->config_));
     ULIE_RETURN_IF_ERROR(memory.explain(m->allocate_step_buffers(), m->config_));
@@ -391,7 +400,7 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
     return m;
 }
 
-// Chooses the INT4 kernels before any buffer is taken: the scratch memory depends on them.
+// Chooses the INT4 kernels before the memory plan is made: the scratch memory depends on them.
 Status GpuLlamaModel::select_q4(const ops::OpsRegistry& registry,
                                 const ops::SelectOptions& options) {
     ULIE_ASSIGN_OR_RETURN(q4_, ops::choose_q4(registry, device_->caps(), device_->id(), options));

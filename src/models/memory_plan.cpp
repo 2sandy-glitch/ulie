@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // memory_plan.cpp: plan_memory, buffer by buffer as gpu/gpu_llama_model.cpp takes them.
-// GpuMemoryPlan.EqualsWhatTheModelAllocates (tests/unit/models_gpu/) compares the two on a GPU, so
-// a buffer added there and not here fails that test.
+// GpuMemoryPlan.EqualsWhatTheModelAllocates and GpuInt4Model.TheMemoryPlanEqualsWhatIsAllocated
+// (tests/unit/models_gpu/) compare the two on a GPU, so a buffer added there and not here fails a
+// test.
 
 #include "memory_plan.h"
 
@@ -55,12 +56,17 @@ bool packed(const MemorySettings& s) {
     return s.int4.has_value() || s.weight_dtype == DType::kI8;
 }
 
-void add_projection(BufferSum& sum, const MemorySettings& s, uint64_t rows, uint64_t cols) {
-    if (s.int4) {
-        const Int4WeightBytes w = int4_weight_bytes(rows, cols, *s.int4);
-        sum.add(w.codes);
-        sum.add(w.scales);
-        sum.add(w.zeros);
+// A projection that an INT4 checkpoint left as floats.
+bool left_as_float(const MemorySettings& s, const std::string& name) {
+    return s.int4 && std::ranges::find(s.int4->floats, name) != s.int4->floats.end();
+}
+
+void add_projection(BufferSum& sum, const MemorySettings& s, const std::string& name, uint64_t rows,
+                    uint64_t cols) {
+    if (left_as_float(s, name)) {
+        sum.add(rows * cols * sizeof(uint16_t));
+    } else if (s.int4) {
+        sum.add(int4_weight_bytes(rows, cols, *s.int4).total());  // one buffer
     } else if (s.weight_dtype == DType::kI8) {
         const uint64_t stride = q8_stride(cols);
         sum.add(rows * stride);
@@ -85,7 +91,7 @@ void add_weights(BufferSum& sum, const ModelConfig& config, const MemorySettings
         if (t.name == "lm_head.weight" || t.name == "model.embed_tokens.weight") {
             sum.add(rows * cols * table_bytes);
         } else {
-            add_projection(sum, s, rows, cols);
+            add_projection(sum, s, t.name, rows, cols);
         }
     }
     sum.add(static_cast<uint64_t>(config.head_dim) / 2 * sizeof(float));  // RoPE frequencies
@@ -144,9 +150,10 @@ void add_workspace(BufferSum& sum, const Sizes& m, const MemorySettings& s) {
     }
     if (packed(s) || s.weight_dtype != DType::kF32) {
         // GEMM inputs in 16 bits; packed projections do not need them, the LM head does.
-        sum.add(std::max(packed(s) ? 0 : t * widest, seqs * m.hidden) * sizeof(uint16_t));
+        const bool half_projection = !packed(s) || (s.int4 && !s.int4->floats.empty());
+        sum.add(std::max(half_projection ? t * widest : 0, seqs * m.hidden) * sizeof(uint16_t));
     }
-    if (packed(s) && t > 32) {
+    if (packed(s) && t > s.widen_over) {
         // Steps this large widen the packed rows to FP32, 2^23 values at a time.
         sum.add(std::max(uint64_t{1} << 23U, widest) * sizeof(float));
     }
@@ -157,10 +164,11 @@ void add_workspace(BufferSum& sum, const Sizes& m, const MemorySettings& s) {
 }
 
 Status check_dtypes(const MemorySettings& s) {
-    if (s.weight_dtype != DType::kF32 && s.weight_dtype != DType::kBF16 &&
+    if (!s.int4 && s.weight_dtype != DType::kF32 && s.weight_dtype != DType::kBF16 &&
         s.weight_dtype != DType::kF16 && s.weight_dtype != DType::kI8) {
         return Status::invalid_argument(
-            "memory plan: weight dtype must be f32, bf16, f16 or i8, not " +
+            "memory plan: weight dtype must be f32, bf16, f16 or i8, or i4 with the layout of the "
+            "checkpoint, not " +
             std::string(dtype_name(s.weight_dtype)));
     }
     if (s.kv_dtype != DType::kF32 && s.kv_dtype != DType::kI8) {

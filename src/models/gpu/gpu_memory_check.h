@@ -13,14 +13,14 @@
 
 namespace ulie::models::gpu {
 
-// What decides the memory of a GpuLlamaModel with these limits and options.
+// What decides the memory of a GpuLlamaModel with these limits and options. For INT4 weights the
+// caller adds the layout of the checkpoint and the kernels that were chosen (int4, widen_over).
 MemorySettings memory_settings(const GpuModelLimits& limits, const GpuKernelOptions& kernels);
 
 class GpuMemoryCheck {
 public:
     // Reads the free memory of `device`, which must outlive this object.
-    GpuMemoryCheck(const GpuModelLimits& limits, const GpuKernelOptions& kernels,
-                   ops::Device& device);
+    GpuMemoryCheck(MemorySettings settings, ops::Device& device);
 
     // check_memory_fit: call it before anything large is allocated.
     [[nodiscard]] Status check(const ModelConfig& config, Logger* logger) const;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// int4_checkpoint.h: opening a checkpoint whose projections are stored as INT4: its config and the
-// check of its tensors.
+// int4_checkpoint.h: opening a checkpoint whose projections are stored as INT4: its config, the
+// check of its tensors and what the memory plan needs to know of them.
 #pragma once
 
 #include <filesystem>
@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "int4_config.h"
+#include "memory_plan_int4.h"
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
@@ -35,5 +36,10 @@ std::string int4_module(std::string_view name, const loader::WeightSource& sourc
 // weight, never both; every other tensor is a float. kInvalidArgument listing every problem.
 Status validate_int4_weights(const ModelConfig& model, const Int4Config& int4,
                              const loader::WeightSource& source);
+
+// The layout of a checkpoint that passed validate_int4_weights, for MemorySettings::int4. Reads the
+// names of the tensors, not the weights.
+Int4Layout int4_layout(const ModelConfig& model, const Int4Config& int4,
+                       const loader::WeightSource& source);
 
 }  // namespace ulie::models

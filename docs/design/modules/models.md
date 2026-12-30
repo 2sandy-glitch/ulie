@@ -484,8 +484,8 @@ kernels are on the [kernels](kernels.md) page. No GPU has run it yet.
 
 ## As built (T49, branch feat/T49-memory-fit)
 
-Says before loading whether a model fits on the GPU, and how much context is left (D32, NFR-R01). This
-is the part of T49 that does not need the INT4 kernels.
+Says before loading whether a model fits on the GPU, and how much context is left (D32, NFR-R01). It knows
+every weight type, also GPTQ and AWQ checkpoints (T47).
 
 | Part | What |
 |---|---|
@@ -494,7 +494,8 @@ is the part of T49 that does not need the INT4 kernels.
 | `options_that_fit` | The settings the refusal names: a smaller KV cache, `gpu-kv-dtype int8`, smaller weights, and smaller steps only when nothing else helps. They leave 256 MiB for the driver |
 | `explain_out_of_memory` | Adds the same numbers and settings to an allocation that fails later |
 | `GpuMemoryCheck` (`gpu/gpu_memory_check.h`) | Connects the three to `GpuLlamaModel::load` and `create` |
-| `int4_weight_bytes` (`memory_plan_int4.h`) | The size of an INT4 weight after RFC-0008 (in review). Not used until T47 sets `MemorySettings::int4` |
+| `int4_weight_bytes` (`memory_plan_int4.h`) | The size of an INT4 weight after RFC-0008 (in review): codes, scales and zero points in one buffer |
+| `int4_layout` (`int4_checkpoint.h`) | What the plan needs from a GPTQ or AWQ checkpoint before its weights are read: the group size, symmetric or not, and the projections left as floats. The 32 MiB of scratch memory count only when the chosen INT4 kernels need them |
 
 "memory plan" holds the bytes for weights, KV cache and workspace, the free bytes, the KV bytes per
 token, the KV block size, the blocks and tokens in the cache, and the largest `kv-cache-mib` that fits.
@@ -523,8 +524,9 @@ runs over FP32, BF16, FP16 and INT8 weights, FP32 and int8 KV, and `kv-cache-mib
 | nvidia-smi and the plan in whole 2 MiB pages | 91 to 99 MiB: the CUDA context, kernel code and cuBLAS |
 | nvidia-smi and the plain sum of the buffers | 144 to 290 MiB (2.6 to 13.7 %), mostly page rounding |
 
-Not run yet on a GPU: the check inside `GpuLlamaModel`, `GpuMemoryPlan.*` (plan against allocated bytes,
-workspace included), and the refusal of Qwen2.5-3B in BF16 on the 6 GB card.
+Not run yet on a GPU: the check inside `GpuLlamaModel`, `GpuMemoryPlan.*` and
+`GpuInt4Model.TheMemoryPlanEqualsWhatIsAllocated` (plan against allocated bytes, workspace included), and
+the refusal of Qwen2.5-3B in BF16 on the 6 GB card.
 
 ## Decisions
 

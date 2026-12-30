@@ -36,8 +36,8 @@ private:
 // NOLINTBEGIN(readability-redundant-member-init): {} for GCC's -Wmissing-field-initializers
 // What decides how much memory a model takes: GpuModelLimits and the dtypes of GpuKernelOptions.
 struct MemorySettings {
-    // Storage of the projections: kF32, kBF16, kF16 or kI8. With kI8 (and INT4) the embedding and
-    // the LM head stay in 16 bits. Norms and biases are FP32 in every case.
+    // Storage of the projections: kF32, kBF16, kF16, kI8, or kI4 with `int4`. With kI8 and kI4 the
+    // embedding and the LM head stay in 16 bits. Norms and biases are FP32 in every case.
     DType weight_dtype = DType::kF32;
     DType kv_dtype = DType::kF32;        // kF32, or kI8 for int8 values and FP16 keys
     std::size_t max_tokens = 0;          // per step
@@ -47,6 +47,8 @@ struct MemorySettings {
     std::size_t block_size = 0;          // tokens per KV block
     std::size_t split_kv_chunk = 0;      // 0: no split-KV workspace
     std::optional<Int4Layout> int4{};    // set: the projections are INT4 and weight_dtype is unused
+    // INT8 and INT4: steps of more tokens than this widen the weights to FP32 in scratch memory.
+    std::size_t widen_over = 32;
 };
 
 // NOLINTEND(readability-redundant-member-init)
@@ -65,8 +67,9 @@ struct MemoryPlan {
 // Bytes of one KV block (block_size tokens) over all layers.
 uint64_t kv_block_bytes(const ModelConfig& config, DType kv_dtype, std::size_t block_size);
 
-// kInvalidArgument for a dtype that GpuLlamaModel does not store, kOutOfRange when the KV pool is
-// too large for 64 bits. `config` must come from parse_model_config, which caps every size.
+// kInvalidArgument for a dtype that GpuLlamaModel does not store and for kI4 without `int4`,
+// kOutOfRange when the KV pool is too large for 64 bits. `config` must come from
+// parse_model_config, which caps every size.
 Result<MemoryPlan> plan_memory(const ModelConfig& config, const MemorySettings& settings);
 
 }  // namespace ulie::models

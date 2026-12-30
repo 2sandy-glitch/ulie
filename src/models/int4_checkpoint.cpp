@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// int4_checkpoint.cpp: the tensor check of INT4 checkpoints.
+// int4_checkpoint.cpp: the tensor check and the layout of INT4 checkpoints.
 
 #include "int4_checkpoint.h"
 
@@ -9,8 +9,11 @@
 #include <utility>
 #include <vector>
 
+#include "int4_config.h"
 #include "int4_weights.h"
+#include "memory_plan_int4.h"
 #include "ulie/loader.h"
+#include "ulie/model_config.h"
 #include "ulie/model_weights.h"
 #include "ulie/status.h"
 #include "weight_check.h"
@@ -45,6 +48,18 @@ Status validate_int4_weights(const ModelConfig& model, const Int4Config& int4,
         }
     }
     return detail::report_status(detail::check_tensor_rules(rules, source), model.architecture);
+}
+
+Int4Layout int4_layout(const ModelConfig& model, const Int4Config& int4,
+                       const loader::WeightSource& source) {
+    Int4Layout layout{.group_size = static_cast<std::size_t>(int4.group_size),
+                      .symmetric = int4.symmetric};
+    for (ExpectedTensor& e : expected_weights(model)) {
+        if (e.name.ends_with("_proj.weight") && int4_module(e.name, source).empty()) {
+            layout.floats.push_back(std::move(e.name));
+        }
+    }
+    return layout;
 }
 
 }  // namespace ulie::models

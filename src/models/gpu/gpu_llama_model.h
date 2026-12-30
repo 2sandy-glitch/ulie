@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,6 +26,7 @@
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/cpu/weight_store.h"
+#include "models/memory_plan_int4.h"
 #include "models/pack_q4.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
@@ -220,10 +222,11 @@ private:
     using TensorReader = std::function<Result<HostTensor>(const std::string& name, std::size_t rows,
                                                           std::size_t cols)>;
 
+    // `int4`: the layout of a GPTQ or AWQ checkpoint, for the memory plan.
     static Result<std::unique_ptr<GpuLlamaModel>> create_from(
         ModelConfig config, const TensorReader& read, std::string_view weights_from,
         ops::Device& device, const GpuModelLimits& limits, Logger* logger,
-        const GpuKernelOptions& kernels);
+        const GpuKernelOptions& kernels, std::optional<Int4Layout> int4 = {});
     Status upload_weights(const TensorReader& read, std::span<const float> inv_freq);
     Status allocate_step_buffers();
     Result<const float*> upload(const HostTensor& t, std::size_t floats);

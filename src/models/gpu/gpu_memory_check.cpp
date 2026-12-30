@@ -28,9 +28,8 @@ MemorySettings memory_settings(const GpuModelLimits& limits, const GpuKernelOpti
             .split_kv_chunk = kernels.decode_kernel ? kernels.split_kv_chunk : 0};
 }
 
-GpuMemoryCheck::GpuMemoryCheck(const GpuModelLimits& limits, const GpuKernelOptions& kernels,
-                               ops::Device& device)
-    : settings_(memory_settings(limits, kernels)) {
+GpuMemoryCheck::GpuMemoryCheck(MemorySettings settings, ops::Device& device)
+    : settings_(std::move(settings)) {
     const ops::MemoryStats now = device.memory_stats();
     memory_ = {.device = device.id(),
                .free = now.free,

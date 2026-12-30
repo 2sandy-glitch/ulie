@@ -1,26 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
-// models/memory_plan_int4.h: the size of an INT4 weight on a GPU, after RFC-0008 section 2. The RFC
-// is in review and nothing loads such weights yet: T47 switches this on by setting
-// MemorySettings::int4.
+// models/memory_plan_int4.h: the size of an INT4 weight on a GPU, after RFC-0008 section 2 (in
+// review).
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace ulie::models {
 
-// The two facts of a GPTQ or AWQ checkpoint that decide its size.
+// What decides the size of a GPTQ or AWQ checkpoint besides its config (int4_layout() in
+// models/int4_checkpoint.h reads it).
 struct Int4Layout {
     std::size_t group_size = 0;  // input columns that share a scale; 0, or over a row: the row
-    bool symmetric = false;      // every zero point is 8, so none are stored
+    // Every zero point is 8, so none are stored. The packer also leaves them out of a single weight
+    // whose zero points happen to be 8, so for other files the plan is an upper bound.
+    bool symmetric = false;
+    // Projections that the file left as floats, by tensor name; stored in 16 bits.
+    // NOLINTNEXTLINE(readability-redundant-member-init): for GCC's -Wmissing-field-initializers
+    std::vector<std::string> floats{};
 };
 
-// The device buffers of one [rows, cols] weight.
+// The parts of the device buffer of one [rows, cols] weight.
 struct Int4WeightBytes {
     uint64_t codes = 0;   // two per byte; rows are padded to whole groups, or to 32 codes when
                           // the row is one group
     uint64_t scales = 0;  // 16 bits per group and row
     uint64_t zeros = 0;   // one byte per group and row; 0 when symmetric
+
+    [[nodiscard]] uint64_t total() const noexcept { return codes + scales + zeros; }
 };
 
 Int4WeightBytes int4_weight_bytes(uint64_t rows, uint64_t cols, const Int4Layout& layout);
