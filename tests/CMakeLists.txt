@@ -374,7 +374,7 @@ target_compile_definitions(ulie_app_tests PRIVATE
 
 # The commands on the tiny GGUF model (RFC-0009); its safetensors twin is the oracle.
 ulie_add_gtest(ulie_gguf_command_tests
-  SOURCES integration/app/generate_gguf_test.cpp
+  SOURCES integration/app/model_start_test.cpp integration/app/generate_gguf_test.cpp
   LINK ulie_cli ulie::engine ulie::models_cpu ulie::tokenizer nlohmann_json::nlohmann_json
   LABELS integration)
 target_include_directories(ulie_gguf_command_tests PRIVATE
