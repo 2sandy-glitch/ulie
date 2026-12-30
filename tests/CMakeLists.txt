@@ -375,7 +375,9 @@ target_compile_definitions(ulie_app_tests PRIVATE
 # The commands on the tiny GGUF model (RFC-0009); its safetensors twin is the oracle.
 ulie_add_gtest(ulie_gguf_command_tests
   SOURCES integration/app/model_start_test.cpp integration/app/generate_gguf_test.cpp
-  LINK ulie_cli ulie::engine ulie::models_cpu ulie::tokenizer nlohmann_json::nlohmann_json
+          integration/app/serve_gguf_test.cpp
+  LINK ulie_cli ulie::engine ulie::models_cpu ulie::tokenizer httplib::httplib
+       nlohmann_json::nlohmann_json
   LABELS integration)
 target_include_directories(ulie_gguf_command_tests PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu"
@@ -562,6 +564,23 @@ add_test(NAME sdk.openai_tiny_qwen3
           -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
 set_tests_properties(sdk.openai_tiny_qwen3 PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
   TIMEOUT 600)
+# The same with the tiny GGUF model (RFC-0009), which the test before it writes.
+add_executable(ulie_write_tiny_gguf sdk/write_tiny_gguf.cpp)
+target_link_libraries(ulie_write_tiny_gguf PRIVATE ulie::core GTest::gtest
+  nlohmann_json::nlohmann_json)
+target_include_directories(ulie_write_tiny_gguf PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu" "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer")
+ulie_set_warnings(ulie_write_tiny_gguf)
+ulie_enable_sanitizers(ulie_write_tiny_gguf)
+add_test(NAME sdk.write_tiny_gguf
+  COMMAND ulie_write_tiny_gguf "${CMAKE_CURRENT_BINARY_DIR}/tiny-gguf")
+set_tests_properties(sdk.write_tiny_gguf PROPERTIES LABELS sdk FIXTURES_SETUP tiny_gguf)
+add_test(NAME sdk.openai_tiny_gguf
+  COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> "-DSDK_DIR=${PROJECT_SOURCE_DIR}/tools/sdk-test"
+          "-DMODEL_GLOB=${CMAKE_CURRENT_BINARY_DIR}/tiny-gguf/tiny.gguf"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
+set_tests_properties(sdk.openai_tiny_gguf PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
+  TIMEOUT 600 FIXTURES_REQUIRED tiny_gguf ENVIRONMENT "ULIE_KV_CACHE_MIB=64")
 # T25: the same with the model on the first GPU (`--device cuda:0` / `hip:0`), GPU builds only.
 if(TARGET ulie_engine_gpu)
   if(ULIE_BACKEND_HIP)

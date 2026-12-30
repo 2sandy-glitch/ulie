@@ -16,6 +16,7 @@
 #include "models/gguf_model.h"
 #include "models/gguf_text.h"
 #include "models/model_files.h"
+#include "ops/device_registry.h"
 #include "ulie/chat_template.h"
 #include "ulie/gguf.h"
 #include "ulie/log.h"
@@ -67,6 +68,15 @@ void compare_templates(const loader::GgufFile& file, const std::filesystem::path
 
 int files_exit_code(const Status& status) noexcept {
     return status.code() == ErrorCode::kInvalidArgument ? kExitUsage : kExitModelLoad;
+}
+
+ops::DeviceProbe gpu_probe() noexcept {
+    return {};
+}
+
+Status check_gguf_device(const std::string& /*device*/, const ops::DeviceProbe& /*gpu*/,
+                         Logger& /*log*/) {
+    return {};  // not built yet
 }
 
 Result<ModelStart> open_model(const models::ModelFiles& files) {

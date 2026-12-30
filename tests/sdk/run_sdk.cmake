@@ -2,8 +2,8 @@
 # Used by the sdk.* tests: cmake -DULIE=... -DSDK_DIR=... [-DMODEL_GLOB=...] -P run_sdk.cmake
 #   ULIE        path of the ulie binary
 #   SDK_DIR     tools/sdk-test (requirements.txt, run_sdk_test.py, .venv)
-#   MODEL_GLOB  optional: serve the first folder matching this glob (a Hugging Face cache
-#               snapshot) instead of the fake engine; SKIPPED when nothing matches
+#   MODEL_GLOB  optional: serve the first path matching this glob (a Hugging Face cache snapshot
+#               or a GGUF file) instead of the fake engine; SKIPPED when nothing matches
 # The venv is made with uv on first use (needs the network once). Without uv or Python the test
 # prints SKIPPED and is reported as skipped, not passed.
 #

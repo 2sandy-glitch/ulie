@@ -53,6 +53,15 @@ protected:
     loader::testing::TempDir dir;         // NOLINT(*-non-private-member-*): test fixture
 };
 
+// The command must end with `code`, print nothing to stdout, and say every string of `says`.
+inline void expect_refusal(const RunResult& r, int code, const std::vector<std::string>& says) {
+    EXPECT_EQ(r.code, code) << r.err;
+    EXPECT_EQ(r.out, "");
+    for (const std::string& s : says) {
+        EXPECT_NE(r.err.find(s), std::string::npos) << s << " is not in: " << r.err;
+    }
+}
+
 // `first` followed by `more`.
 inline std::vector<std::string> join(std::vector<std::string> first,
                                      const std::vector<std::string>& more) {

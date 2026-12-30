@@ -4,10 +4,12 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 #include "backends/cpu/cpu_kernels.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/model_files.h"
+#include "ops/device_registry.h"
 #include "ulie/gguf.h"
 #include "ulie/log.h"
 #include "ulie/model_config.h"
@@ -19,6 +21,13 @@ namespace ulie::app {
 // The exit code of an error of models::find_model_files: kExitUsage for a --tokenizer that does not
 // go with the model, else kExitModelLoad.
 int files_exit_code(const Status& status) noexcept;
+
+// The GPU probe of this build; without a GPU backend its `probe` is nullptr.
+ops::DeviceProbe gpu_probe() noexcept;
+
+// The device rule of a GGUF model: it runs on the CPU for now. kUnsupported for a named GPU. With
+// "auto" (or "") a warning names the GPU that `gpu` finds, because the user may count on it.
+Status check_gguf_device(const std::string& device, const ops::DeviceProbe& gpu, Logger& log);
 
 // A model whose weights are not read yet.
 struct ModelStart {

@@ -30,6 +30,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using nlohmann::json;
+using ulie::app::testing::expect_refusal;
 using ulie::app::testing::join;
 using ulie::app::testing::run;
 using ulie::app::testing::RunResult;
@@ -166,15 +167,6 @@ TEST_F(GenerateGguf, TakesTheTextFilesBesideTheFile) {
     tiny.write_text_files(dir.path());
     const Answer a = answer(generate({"--model", (dir / "tiny.gguf").string()}, {"--chat"}));
     EXPECT_EQ(a, twin({"--chat"}));
-}
-
-// generate must end with `code` and a message that holds every string of `says`.
-void expect_refusal(const RunResult& r, int code, const Strings& says) {
-    EXPECT_EQ(r.code, code) << r.err;
-    EXPECT_EQ(r.out, "");
-    for (const std::string& s : says) {
-        EXPECT_NE(r.err.find(s), std::string::npos) << s << " is not in: " << r.err;
-    }
 }
 
 TEST_F(GenerateGguf, RefusesAFileWithoutATokenizer) {
