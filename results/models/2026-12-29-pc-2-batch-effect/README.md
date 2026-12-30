@@ -37,6 +37,11 @@ rows, the other rows random:
 With the row count fixed, new random neighbours never changed the row (0 of 192 for each GEMM), and the first and the last
 row gave the same result. So the last bits depend on how many rows a step has, not on what is in them.
 
+NVIDIA documents this: by default, "matmul results may depend on the problem shape", because the library may select other
+kernels or reduction schemes for other shapes ([cuBLAS documentation](https://docs.nvidia.com/cuda/cublas/index.html),
+section 3.1.5, read on 2026-12-30). Its experimental batch-invariance mode removes the dependence, but only on GPUs with
+compute capability 10.x, so not on this card (8.6).
+
 | Check | Result |
 |---|---|
 | First difference in the forward (FP32 weights and KV, 7 prompts together) | The inputs of the layer 0 projections are equal; 4,807 of 5,120 numbers after `v_proj` differ, by up to 3.5e-7 of the maximum |
