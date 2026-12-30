@@ -50,12 +50,13 @@ ulie generate --model DIR --prompt "List three colours:" --stop $'\n\n' --stop "
 | `--stop TEXT` | Stop string, matched on the generated text; generation ends before it and it is not printed. Repeat the flag for several (at most 16, 1-256 bytes each) | none |
 | `--cpu-simd` | SIMD level of the CPU kernels (`auto`, `scalar`, `avx2`, `avx512`, `neon`) | auto |
 | `--dtype` | Only `auto` or `f32` today; `f16`/`bf16` exit 3 | auto |
+| `--device` | Only `auto` or `cpu`, and both run on the CPU; `cuda:N`/`hip:N` exit 3. `ulie serve` uses the GPU | auto |
 
 Output: the generated text on stdout, streamed as tokens arrive (a UTF-8 character split across
 tokens is held until it is whole), a newline, then one JSON summary line:
 
 ```json
-{"decode_ms":...,"decode_tokens_per_s":...,"dtype":"f32","finish_reason":"length","gemm":"blas","generated_tokens":16,"kv_cache":"paged","prefill_ms":...,"prefill_tokens_per_s":...,"prompt_tokens":5,"seed":42}
+{"decode_ms":...,"decode_tokens_per_s":...,"device":"cpu","dtype":"f32","finish_reason":"length","gemm":"blas","generated_tokens":16,"kv_cache":"paged","prefill_ms":...,"prefill_tokens_per_s":...,"prompt_tokens":5,"seed":42}
 ```
 
 `finish_reason` is `stop` (an end-of-sequence id, which is generated but not printed as text, or a

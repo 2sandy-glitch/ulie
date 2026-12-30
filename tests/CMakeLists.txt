@@ -510,6 +510,19 @@ ulie_smoke_test(generate_missing_model EXIT 4 OUTPUT "config.json" ARGS
   generate --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model" --prompt hi)
 ulie_smoke_test(generate_unsupported_dtype EXIT 3 OUTPUT "f32 only" ARGS
   generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi --dtype bf16)
+# #192: generate has the CPU path only. A named GPU is refused before any file is read, whether it comes
+# from the flag or the environment; cpu and auto go on (here to the missing model folder).
+ulie_smoke_test(generate_refuses_cuda EXIT 3 OUTPUT "--device cuda:0: this command runs on the CPU only" ARGS
+  --device cuda:0 generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi)
+ulie_smoke_test(generate_refuses_hip EXIT 3 OUTPUT "--device hip:3: this command runs on the CPU only" ARGS
+  --device hip:3 generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi)
+ulie_smoke_test(generate_refuses_device_from_env EXIT 3
+  OUTPUT "--device cuda:0: this command runs on the CPU only" ENV ULIE_DEVICE=cuda:0 ARGS
+  generate --model "${CMAKE_CURRENT_BINARY_DIR}" --prompt hi)
+foreach(ulie_device cpu auto)
+  ulie_smoke_test(generate_device_${ulie_device} EXIT 4 OUTPUT "config.json" ARGS
+    --device ${ulie_device} generate --model "${CMAKE_CURRENT_BINARY_DIR}/no-such-model" --prompt hi)
+endforeach()
 
 # ulie generate sampling flags (T16): range errors exit 2 before any model is read.
 ulie_smoke_test(generate_bad_temperature EXIT 2 OUTPUT "temperature = 3\\.0+ is out of range" ARGS
