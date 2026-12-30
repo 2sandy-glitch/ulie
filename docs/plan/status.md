@@ -75,7 +75,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | ST4 | logprobs | v0.2 | A | 14 | built, PR open | `feat/ST4-logprobs`. Chat and completions, plain and SSE, CPU and GPU runner; the limit against HF is derived from the locked FP32 logit rule ([sampler](../design/modules/sampler.md)). `sampler.cu` gets it with #43 |
 | T40 | Admission control | v0.2 | A | 15 | built, PR open | `feat/T40-admission-control`, stacked on ST3. KV and queue budget, rejections by reason in `/metrics`. Predicted-TTFT admission and a time-based `Retry-After` stay with #155 and #156 |
 | ST5 | Docker images (CPU, CUDA, ROCm) | v0.2 | C | 16 | built, PR open | #9; `feat/ST5-docker-images`. CPU and CUDA images serve Qwen3-0.6B and pass the SDK test, the CUDA one on the A4000. The ROCm image builds and passes it with the fake engine on the CPU; no AMD card to run it. The CI job has not run yet |
-| T41 | GGUF reader | v0.3 | B | 4 | done | Merged 2026-12-15; safe-Rust parser behind `ULIE_GGUF_RUST` (D41, off by default; follow-ups #151) |
+| T41 | GGUF reader | v0.3 | B | 4 | done | Merged 2026-12-15; safe-Rust parser behind `ULIE_GGUF_RUST` (D41, off by default). #151: fuzz runs, load time and lints done 2026-12-29 ([results](../design/modules/loader.md#as-built-gguf-reader-t41)); open: a CI run with the option ON, then the switch |
 | T42 | GGUF dequant F32, F16, BF16, Q8_0 | v0.3 | B | 5 | in progress | Built on `feat/T42-gguf-dequant`, not merged |
 | T43 | GGUF K-quants Q4_K, Q5_K, Q6_K | v0.3 | B | 6 | in progress | Built on `feat/T43-gguf-kquants`, not merged |
 | T44 | GGUF model load and Q4_K_M vs llama.cpp | v0.3 | B | 7 | blocked | Built on `feat/T44-gguf-model`; needs a locked llama.cpp reference (#42, procedure in the issue) |

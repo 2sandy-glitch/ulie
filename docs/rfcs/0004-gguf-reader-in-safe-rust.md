@@ -5,7 +5,7 @@
 | State | Accepted |
 | Author | Santhosh (drafted with an AI coding agent) |
 | Created | 2026-12-15 |
-| Last updated | 2026-12-15 |
+| Last updated | 2026-12-29 |
 | Target release | v0.3.0 (GGUF, T41-T44) |
 | Affects | loader (`src/loader/gguf/`), the Rust shim (`src/tokenizer/shim/`), build (`cmake/UlieTokShim.cmake`), fuzz targets |
 | Changes decisions | ADR-0020 (security model): adds "hostile-file parsers move to safe Rust where a C++-free seam exists". ADR-0006 (Rust only for the tokenizer) is widened to "one Rust static library for the tokenizer and file parsers" |
@@ -221,3 +221,4 @@ safe Rust". SemVer: patch-level behaviour (same accept/reject), minor-level buil
 |---|---|
 | 2026-12-15 | Draft opened (issue #92) |
 | 2026-12-15 | Accepted by Santhosh (D41) |
+| 2026-12-29 | The checks before the switch that need no CI are done (issue #151, results in [loader.md](../design/modules/loader.md#as-built-gguf-reader-t41)). Fixed on the way: both parsers read a header over the 100 MB cap to its end before refusing it, names that share one hash value made the C++ side crawl, and the Rust parser opened a file 1.45 times slower than the C++ one. The differential test now also compares the error messages, and floats bit for bit (a NaN equals itself) |

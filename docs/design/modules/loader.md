@@ -1,6 +1,6 @@
 # Module: loader
 
-**Owner:** Santhosh · **Status:** in progress (T07 built, T41 built) · **Last updated:** 2026-12-10 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T07 built, T41 built) · **Last updated:** 2026-12-29 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/loader/`. Part of [architecture v2](../README.md).
 
@@ -148,18 +148,27 @@ same tables, error classes and messages: `parse_gguf_cpp` (the files above) and 
 `src/tokenizer/shim/ulie_gguf.h`). The crate is `#![forbid(unsafe_code)]`, uses the standard
 library only, and checks every size with checked arithmetic. The build option `ULIE_GGUF_RUST`
 (default OFF) picks the one `GgufFile` uses; the unit tests run every case against both, and
-`gguf_diff_fuzz` compares them on fuzzed input. The default flips to ON after a one-hour
-differential run with no mismatch and green tests on every CI OS; the C++ parser goes one
-release later (issue #92).
+`gguf_diff_fuzz` compares them on fuzzed input. The checks before the default flips to ON are in
+issue #151; the C++ parser goes one release later.
+
+| Check (#151) | Result (2026-12-29, CPU-only dev server) |
+|---|---|
+| Differential fuzzing, both parsers | No difference and no crash in two runs of 3,701 s: 35,568,304 executions with libFuzzer coverage inside the Rust parser (4,726 inputs in the corpus), 39,028,530 as `make fuzz` builds it, with inputs up to 16 KB (4,451 inputs) |
+| `cargo fuzz`, the Rust parser alone | 3,701 s, 39,486,310 executions, 2,727 inputs: no panic, no hang, memory within 32 bytes per byte of the file |
+| Load time of `GgufFile::open`, median of 25 | Qwen3-0.6B Q4_K_M: 72.7 ms (C++) and 54.6 ms (Rust), CPU time 65.9 and 46.6 ms; Q8_0: 76.5 and 56.1 ms, CPU time 64.5 and 46.8 ms. Files in the page cache, other jobs running |
+| Tests with `ULIE_GGUF_RUST=ON` | Linux x86-64: 893 tests outside the golden group, 0 failed, 21 skipped, the same as with OFF. Open: the CI run on every system |
+
+The fuzzers do not reach the 100 MB header cap; unit tests check it in both parsers.
 
 | Rule | Value |
 |---|---|
 | Versions | 2 and 3; version 1 (32-bit counts) and anything else is `kUnsupported` |
-| Caps | header 100 MB, 2^20 tensors, 2^20 keys, key 65535 bytes, string 16 MiB, array 2^24 items, tensor name 63 bytes, rank 1-4 |
+| Caps | header 100 MB, 2^20 tensors, 2^20 keys, key 65535 bytes, string 16 MiB, array 2^24 items, tensor name 63 bytes, rank 1-4. A header over its cap is refused while it is read, at the cap: a value can take 8 times its size in memory, so reading all of it first would let a large file fill the memory |
 | Values | 13 GGUF value types; nested arrays and unknown types `kUnsupported`; bool must be 0 or 1; keys printable ASCII and unique |
 | Alignment | `general.alignment` must be a u32 power of two up to 1 MiB; default 32 |
 | Tensors | known ggml type id (F32, F16, BF16, Q4_0/1, Q5_0/1, Q8_0/1, Q2_K-Q8_K, I8-I64, F64); innermost dim a multiple of the block; size arithmetic checked |
 | Data section | every tensor aligned, inside the file, packed in order: only alignment padding between tensors and after the last one |
+| Names | looked up in sorted containers, not `std::unordered_map`: libstdc++'s string hash has a fixed seed, so a file can hold 2^20 names with one hash value, and every lookup would walk all of them |
 | Shapes | returned row-major (outermost first), the reverse of GGUF's stored order, like safetensors |
 
 Opening a file does not mean ULIE can run it: dequantisation (T42, T43) and the model mapping (T44)

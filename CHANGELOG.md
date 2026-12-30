@@ -14,6 +14,12 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   (`src/loader/gguf/rust/`), called through the Rust shim. Selected with `-DULIE_GGUF_RUST=ON`
   (default OFF while both parsers exist); every GGUF reader test runs against both parsers, and the
   `gguf_diff_fuzz` target checks that they agree.
+- GGUF reader hardening (#151): a seed corpus with the known attack patterns on GGUF readers
+  (`tests/fuzz/corpus/gguf/`), checked by a unit test in both parsers, and a `cargo fuzz` target for the
+  safe-Rust parser alone (`make fuzz-rust`). A header over the 100 MB cap is now refused at the cap
+  instead of being read into memory first, and tensor names that share one hash value no longer make
+  opening a file slow.
+- `make rust-lint`: rustfmt and clippy on every Rust crate, also a step of the CI lint job (#151).
 - Sliding-window attention on the CPU, task T37: Qwen2 and Qwen3 models with `use_sliding_window`
   now load, and KV blocks that no layer can see any more are freed when every layer has the same
   window.
