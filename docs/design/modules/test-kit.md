@@ -152,6 +152,11 @@ First subject, the INT8 weights of T39 against BF16 on Qwen3-0.6B (CPU, 8,192 po
 [Results](../../../results/models/2026-12-29-int8-weights-quality/README.md), with a short run on the
 RTX 3050. The reference file takes about 13 KB per scored position and lowers the mean KL by 1.7%.
 
+Second subjects, on the CPU with 2,048 positions: the INT4 checkpoints of Qwen2.5-0.5B-Instruct (GPTQ: mean
+KL 0.17 nats, the same best token at 80%; AWQ: 0.19, 77%) and the GGUF files of Qwen3-0.6B (Q8_0: 0.0023,
+98%; Q4_K_M: 0.069, 87%). [Results](../../../results/models/2026-12-30-int4-gguf-quality/README.md); a
+second computation without ULIE's code gives the same KL for both INT4 checkpoints.
+
 Still open for T50: the INT4 models on a GPU (T49), a home for the numbers in the results JSON (schema 1
 has no section for them), and the pass bar, which Santhosh sets (#58).
 

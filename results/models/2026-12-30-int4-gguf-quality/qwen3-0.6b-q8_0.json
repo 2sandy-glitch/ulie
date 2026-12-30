@@ -1,0 +1,155 @@
+{
+  "candidate": {
+    "batch": 128,
+    "device": {
+      "cpu": {
+        "arch": "x86-64",
+        "cores": 8,
+        "model": "Intel(R) Xeon(R) Gold 6148 CPU @ 2.40GHz",
+        "simd_chosen": "avx512",
+        "simd_detected": [
+          "avx",
+          "avx2",
+          "fma",
+          "f16c",
+          "avx512f"
+        ],
+        "threads": 8
+      },
+      "id": "cpu"
+    },
+    "gemm": "blas",
+    "machine_label": "cpu",
+    "model": {
+      "file_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+      "id": "Qwen/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q8_0.gguf",
+      "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+      "shape": {
+        "architecture": "Qwen3ForCausalLM",
+        "heads": 16,
+        "hidden": 1024,
+        "layers": 28,
+        "vocab": 151936
+      }
+    },
+    "ulie": {
+      "build": {
+        "backends": [
+          "cpu"
+        ],
+        "compiler": "gcc 13.3",
+        "gpu_targets": [],
+        "type": "Release"
+      },
+      "git_commit": "790a0b012eef798dd66ec04bcda42ada15a21d68",
+      "version": "0.1.0"
+    },
+    "weights": "gguf (113 F32, 197 Q8_0)"
+  },
+  "chunk_tokens": 512,
+  "created_at": "2026-12-30T08:47:01Z",
+  "first_scored": 256,
+  "format": 1,
+  "reference": {
+    "batch": 128,
+    "chunk_tokens": 512,
+    "created_at": "2026-12-30T08:36:14Z",
+    "device": {
+      "cpu": {
+        "arch": "x86-64",
+        "cores": 8,
+        "model": "Intel(R) Xeon(R) Gold 6148 CPU @ 2.40GHz",
+        "simd_chosen": "avx512",
+        "simd_detected": [
+          "avx",
+          "avx2",
+          "fma",
+          "f16c",
+          "avx512f"
+        ],
+        "threads": 8
+      },
+      "id": "cpu"
+    },
+    "file_sha256": "625c0cec2cc0f5ee604af5f4fb95b5548b44a688071bba668d31517c7f44936b",
+    "first_scored": 256,
+    "format": 1,
+    "gemm": "blas",
+    "kept_tokens_per_position": 1670.32568359375,
+    "machine_label": "cpu",
+    "model": {
+      "config_sha256": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd",
+      "id": "Qwen/Qwen3-0.6B",
+      "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "shape": {
+        "architecture": "Qwen3ForCausalLM",
+        "heads": 16,
+        "hidden": 1024,
+        "layers": 28,
+        "vocab": 151936
+      },
+      "tokenizer_sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    "rest_mass": 0.01,
+    "ulie": {
+      "build": {
+        "backends": [
+          "cpu"
+        ],
+        "compiler": "gcc 13.3",
+        "gpu_targets": [],
+        "type": "Release"
+      },
+      "git_commit": "790a0b012eef798dd66ec04bcda42ada15a21d68",
+      "version": "0.1.0"
+    },
+    "vocab": 151936,
+    "weights": "bf16"
+  },
+  "report": "ulie-quality",
+  "result": {
+    "chunk_mean_kl": [
+      0.0021802452352670493,
+      0.0021390285622145005,
+      0.0021842062403857193,
+      0.0024979781370325356,
+      0.002148844771970413,
+      0.001932122463937826,
+      0.0026873373330612333,
+      0.0025181007668360618
+    ],
+    "chunks": 8,
+    "kl_nats": {
+      "max": 0.044493169938207566,
+      "max_chunk": 6,
+      "max_scored_token": 97,
+      "mean": 0.0022859829388381676,
+      "median": 0.001381892205905805,
+      "p99": 0.015849721095273484,
+      "standard_error": 8.934930045251991e-05
+    },
+    "nll_change_nats": {
+      "mean": 0.0010609721241522374,
+      "standard_error": 0.0011873587921742124
+    },
+    "perplexity": {
+      "candidate": 25.127879775871016,
+      "reference": 25.101233933637204
+    },
+    "positions": 2048,
+    "top1": {
+      "agreement": 0.97900390625,
+      "disagreement_gap_max": 0.3036956787109375,
+      "disagreement_gap_median": 0.07415771484375,
+      "disagreements": 43,
+      "near_tie_gap": 0.001,
+      "near_ties": 0
+    }
+  },
+  "text": {
+    "name": "WikiText-2 raw, test split (wiki.test.raw)",
+    "sha256": "173c87a53759e0201f33e0ccf978e510c2042d7f2cb78229d9a50d79b9e7dd08",
+    "tokens": 299078,
+    "url": "https://huggingface.co/datasets/ggml-org/ci/resolve/927b3642933080f1b0e811e2f916e14c292992f9/wikitext-2-raw-v1.zip"
+  }
+}
