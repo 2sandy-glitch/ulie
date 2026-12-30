@@ -99,9 +99,12 @@ ulie_add_gtest(ulie_models_cpu_tests
     unit/models_cpu/sample_generate_test.cpp
     unit/models_cpu/out_of_memory_test.cpp
     unit/models_cpu/gguf_model_test.cpp
-  LINK ulie::models_cpu ulie::engine
+    unit/models_cpu/gguf_twin_test.cpp
+  LINK ulie::models_cpu ulie::engine nlohmann_json::nlohmann_json
   LABELS unit)
-target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
+# The tiny GGUF model (tiny_gguf_util.h) takes its tokens from the tokenizer tests' helper.
+target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer")
 
 # Engine loop (T15): continuous batching equals each request alone, preemption, stop ids,
 # random cancels give back every block and row, the threaded engine (ThreadSanitizer target).

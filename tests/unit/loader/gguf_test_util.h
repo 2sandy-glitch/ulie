@@ -26,6 +26,7 @@ public:
         std::optional<uint64_t> offset{};  // default: packed in order, aligned
         uint64_t nbytes = 0;               // bytes written for it in the data section
         bool sized = true;                 // false: left out when sizing the data section
+        Bytes data{};                      // its bytes (at most nbytes); empty: the pattern below
     };
 
     uint32_t magic = 0x46554747U;
@@ -108,6 +109,10 @@ public:
         // Tensor bytes: a recognisable pattern (offset & 0xFF) so tests can check what they get.
         for (size_t i = data; i < out.size(); ++i) {
             out[i] = static_cast<std::byte>((i - data) & 0xFFU);
+        }
+        for (size_t i = 0; i < tensors_.size(); ++i) {
+            std::ranges::copy(tensors_[i].data,
+                              out.begin() + static_cast<std::ptrdiff_t>(data + offsets[i]));
         }
         return out;
     }
