@@ -105,6 +105,7 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   before, it failed the whole request with 500 (#178).
 - `ulie generate` refuses `--device cuda:N` and `hip:N` with exit 3; before, it ran on the CPU without
   a message. Its summary line has a new field, `device` (#192).
+- `ulie serve` on the CPU says that the KV cache does not fit in memory and stops; before, it crashed.
 
 ## [0.1.0] - 2026-12-13
 
