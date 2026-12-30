@@ -11,6 +11,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "backends/cpu/cpu_kernels.h"
@@ -18,6 +19,8 @@
 #include "models/gpu/gpu_llama_model.h"
 #include "ops/gemm_args.h"
 #include "ops/gemm_q4_args.h"
+#include "ops/ops_registry.h"
+#include "ops/q4_pick.h"
 #include "ulie/dtype.h"
 #include "ulie/status.h"
 
@@ -296,7 +299,7 @@ std::vector<Check> gpu_kernel_checks(ops::Device& device, bool full) {
         }
     }
 
-    // INT4 weights (T47): both kernels against the FP32 GEMM with the widened weights.
+    // INT4 weights (T47, T48): every kernel against the FP32 GEMM with the widened weights.
     struct Q4Shape {
         std::size_t m, n, k, group;
     };
@@ -307,78 +310,99 @@ std::vector<Check> gpu_kernel_checks(ops::Device& device, bool full) {
                                     {9, 17, 256, 128},
                                     {12, 40, 100, 100},
                                     {40, 64, 512, 128}}
-             : std::vector<Q4Shape>{{1, 33, 200, 64}, {9, 17, 256, 128}};
+             : std::vector<Q4Shape>{{1, 33, 200, 64}, {9, 17, 256, 128}, {40, 64, 512, 128}};
     std::string q4_shapes_s;
     for (const Q4Shape& sh : q4_shapes) {
         q4_shapes_s += (q4_shapes_s.empty() ? "" : ", ") + std::to_string(sh.m) + "x" +
                        std::to_string(sh.n) + "x" + std::to_string(sh.k) + " in groups of " +
                        std::to_string(sh.group);
     }
-    for (const bool direct : {true, false}) {
-        run(direct ? "kernel.gemm_q4.direct" : "kernel.gemm_q4.widen", "m x n x k: " + q4_shapes_s,
-            [&](std::vector<Comparison>& cases) -> Status {
-                for (const Q4Shape& sh : q4_shapes) {
-                    Scratch s(device, stream);
-                    const std::size_t unit = sh.group < sh.k ? sh.group : 32;
-                    const std::size_t stride = (sh.k + unit - 1) / unit * unit;
-                    std::vector<uint8_t> codes(sh.n * stride / 2);
-                    std::vector<uint8_t> zeros(sh.n * ((sh.k + sh.group - 1) / sh.group));
-                    std::vector<uint16_t> scales;
-                    std::uniform_int_distribution<int> byte(0, 255);
-                    std::ranges::generate(codes, [&] { return static_cast<uint8_t>(byte(rng)); });
-                    std::ranges::generate(zeros,
-                                          [&] { return static_cast<uint8_t>(byte(rng) % 16); });
-                    for (const float f : random_floats(rng, zeros.size(), 0.001F, 0.02F)) {
-                        scales.push_back(f32_to_f16_bits(f));
-                    }
-                    ops::GemmQ4Args g{.m = sh.m,
-                                      .lda = sh.k,
-                                      .w = {.codes = codes.data(),
-                                            .scales = scales.data(),
-                                            .zeros = zeros.data(),
-                                            .scale_type = DType::kF16,
-                                            .n = sh.n,
-                                            .k = sh.k,
-                                            .stride = stride,
-                                            .group = sh.group},
-                                      .ldc = sh.n};
-                    // The widened weights [k, n], for the bound and the FP32 reference.
-                    std::vector<float> rows(sh.n * sh.k);
-                    cpu::dequant_q4_ref(g.w, 0, sh.n, rows.data());
-                    std::vector<float> b(rows.size());
-                    for (std::size_t i = 0; i < b.size(); ++i) {
-                        b[i] = rows[((i % sh.n) * sh.k) + (i / sh.n)];
-                    }
-                    const auto a = random_floats(rng, sh.m * sh.k, -1.0F, 1.0F);
-                    std::vector<float> want(sh.m * sh.n);
-                    cpu::gemm_ref({.m = sh.m,
-                                   .n = sh.n,
-                                   .k = sh.k,
-                                   .a = a.data(),
-                                   .lda = sh.k,
-                                   .b = b.data(),
-                                   .ldb = sh.n,
-                                   .c = want.data(),
-                                   .ldc = sh.n});
-                    ULIE_ASSIGN_OR_RETURN(g.a, s.put(a));
-                    ULIE_ASSIGN_OR_RETURN(g.w.codes, s.put(codes));
-                    ULIE_ASSIGN_OR_RETURN(g.w.scales, s.put(scales));
-                    ULIE_ASSIGN_OR_RETURN(g.w.zeros, s.put(zeros));
-                    ULIE_ASSIGN_OR_RETURN(float* c, s.put(std::vector<float>(want.size())));
-                    g.c = c;
-                    if (direct) {
-                        ULIE_RETURN_IF_ERROR(gpu::gemm_q4_direct(device, g, stream));
-                    } else {  // in two parts, with ULIE's own GEMM: the vendor's is checked above
-                        const std::size_t floats = (sh.n + 1) / 2 * sh.k;
-                        ULIE_ASSIGN_OR_RETURN(float* wide, s.put(std::vector<float>(floats)));
-                        ULIE_RETURN_IF_ERROR(gpu::gemm_q4_widen(
-                            device, g, {.rows = wide, .floats = floats, .vendor = false}, stream));
-                    }
-                    ULIE_ASSIGN_OR_RETURN(auto got, s.get(c, want.size()));
-                    cases.push_back(compare(got, want, gemm_bound(a, b, sh.m, sh.n, sh.k)));
+    for (const std::string_view kernel : {ops::kQ4Direct, ops::kQ4Widen, ops::kQ4TensorCore}) {
+        const std::string name = "kernel.gemm_q4." + std::string(kernel.substr(3));  // no "q4_"
+        const bool tensor_core = kernel == ops::kQ4TensorCore;
+        if (const std::string why = ops::missing_caps(ops::kQ4TensorCoreNeeds, device.caps());
+            tensor_core && !why.empty()) {
+            checks.push_back({.name = name,
+                              .device = id,
+                              .status = "skipped",
+                              .detail = why,
+                              .max_error = std::nullopt});
+            continue;
+        }
+        run(name, "m x n x k: " + q4_shapes_s, [&](std::vector<Comparison>& cases) -> Status {
+            for (const Q4Shape& sh : q4_shapes) {
+                Scratch s(device, stream);
+                const std::size_t unit = sh.group < sh.k ? sh.group : 32;
+                const std::size_t stride = (sh.k + unit - 1) / unit * unit;
+                std::vector<uint8_t> codes(sh.n * stride / 2);
+                std::vector<uint8_t> zeros(sh.n * ((sh.k + sh.group - 1) / sh.group));
+                std::vector<uint16_t> scales;
+                std::uniform_int_distribution<int> byte(0, 255);
+                std::ranges::generate(codes, [&] { return static_cast<uint8_t>(byte(rng)); });
+                std::ranges::generate(zeros, [&] { return static_cast<uint8_t>(byte(rng) % 16); });
+                for (const float f : random_floats(rng, zeros.size(), 0.001F, 0.02F)) {
+                    scales.push_back(f32_to_f16_bits(f));
                 }
-                return {};
-            });
+                ops::GemmQ4Args g{.m = sh.m,
+                                  .lda = sh.k,
+                                  .w = {.codes = codes.data(),
+                                        .scales = scales.data(),
+                                        .zeros = zeros.data(),
+                                        .scale_type = DType::kF16,
+                                        .n = sh.n,
+                                        .k = sh.k,
+                                        .stride = stride,
+                                        .group = sh.group},
+                                  .ldc = sh.n};
+                // The widened weights [k, n], for the bound and the FP32 reference.
+                std::vector<float> rows(sh.n * sh.k);
+                cpu::dequant_q4_ref(g.w, 0, sh.n, rows.data());
+                std::vector<float> b(rows.size());
+                for (std::size_t i = 0; i < b.size(); ++i) {
+                    b[i] = rows[((i % sh.n) * sh.k) + (i / sh.n)];
+                }
+                auto a = random_floats(rng, sh.m * sh.k, -1.0F, 1.0F);
+                ULIE_ASSIGN_OR_RETURN(g.a, s.put(a));
+                if (tensor_core) {  // the kernel rounds A, so the reference does as well
+                    for (float& x : a) {
+                        x = bf16_bits_to_f32(f32_to_bf16_bits(x));
+                    }
+                }
+                std::vector<float> want(sh.m * sh.n);
+                cpu::gemm_ref({.m = sh.m,
+                               .n = sh.n,
+                               .k = sh.k,
+                               .a = a.data(),
+                               .lda = sh.k,
+                               .b = b.data(),
+                               .ldb = sh.n,
+                               .c = want.data(),
+                               .ldc = sh.n});
+                ULIE_ASSIGN_OR_RETURN(g.w.codes, s.put(codes));
+                ULIE_ASSIGN_OR_RETURN(g.w.scales, s.put(scales));
+                ULIE_ASSIGN_OR_RETURN(g.w.zeros, s.put(zeros));
+                ULIE_ASSIGN_OR_RETURN(float* c, s.put(std::vector<float>(want.size())));
+                g.c = c;
+                if (kernel == ops::kQ4Direct) {
+                    ULIE_RETURN_IF_ERROR(gpu::gemm_q4_direct(device, g, stream));
+                } else if (tensor_core) {
+                    const std::size_t values = gpu::q4_tile_values(sh.m, sh.k);
+                    ULIE_ASSIGN_OR_RETURN(uint16_t* tiles, s.put(std::vector<uint16_t>(values)));
+                    ULIE_RETURN_IF_ERROR(
+                        gpu::gemm_q4_tensor_core(device, g, {tiles, values}, stream));
+                } else {  // in two parts, with ULIE's own GEMM: the vendor's is checked above
+                    const std::size_t floats = (sh.n + 1) / 2 * sh.k;
+                    ULIE_ASSIGN_OR_RETURN(float* wide, s.put(std::vector<float>(floats)));
+                    ULIE_RETURN_IF_ERROR(gpu::gemm_q4_widen(
+                        device, g, {.rows = wide, .floats = floats, .vendor = false}, stream));
+                }
+                ULIE_ASSIGN_OR_RETURN(auto got, s.get(c, want.size()));
+                // The reference sums in double, so the doubled bound also covers tensor cores,
+                // which may cut bits off a sum instead of rounding it.
+                cases.push_back(compare(got, want, gemm_bound(a, b, sh.m, sh.n, sh.k)));
+            }
+            return {};
+        });
     }
     return checks;
 }

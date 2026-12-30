@@ -14,8 +14,9 @@ namespace ulie::testkit {
 
 // Each GPU op against its CPU scalar reference, with the bounds of tests/unit/backend_gpu:
 // embedding, add and rope exact; rms_norm (n + 8) ulp |want|; silu_mul 4 ulp |want|; both GEMMs
-// (the vendor BLAS when it loaded, and the generic kernel) and both INT4 kernels the doubled
-// length-k bound. Attention is checked end to end by the golden checks. `full` uses larger sizes.
+// (the vendor BLAS when it loaded, and the generic kernel) and the INT4 kernels the doubled
+// length-k bound; q4_tensor_core is skipped on a device that cannot run it. Attention is checked
+// end to end by the golden checks. `full` uses larger sizes.
 std::vector<Check> gpu_kernel_checks(ops::Device& device, bool full);
 
 // The golden prompts on `device` with the FP32 GPU model built from `host` (the GPU rule: exact

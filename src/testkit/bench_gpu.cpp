@@ -180,6 +180,9 @@ Result<Q4GemmBench> Q4GemmBench::create(ops::Device& device, std::size_t max_row
     b.args_.c = f(b.buffers_.back());
     ULIE_RETURN_IF_ERROR(put(nullptr, gpu::kWidenFloats * sizeof(float)).status());
     b.work_ = {.rows = f(b.buffers_.back()), .floats = gpu::kWidenFloats, .vendor = true};
+    const std::size_t values = gpu::q4_tile_values(max_rows, kInputs);
+    ULIE_RETURN_IF_ERROR(put(nullptr, values * sizeof(uint16_t)).status());
+    b.tiles_ = {static_cast<uint16_t*>(b.buffers_.back().data()), values};
     // The vendor GEMM when it loaded (kUnsupported otherwise), as the model picks it (T21).
     b.args_.m = 1;
     b.work_.vendor = gpu::gemm_q4_widen(device, b.args_, b.work_, *b.stream_).ok();
@@ -189,8 +192,13 @@ Result<Q4GemmBench> Q4GemmBench::create(ops::Device& device, std::size_t max_row
 Result<double> Q4GemmBench::seconds(std::string_view kernel, std::size_t rows) {
     args_.m = rows;
     return time_runs(*stream_, 5, [&] {
-        return kernel == ops::kQ4Direct ? gpu::gemm_q4_direct(*device_, args_, *stream_)
-                                        : gpu::gemm_q4_widen(*device_, args_, work_, *stream_);
+        if (kernel == ops::kQ4Direct) {
+            return gpu::gemm_q4_direct(*device_, args_, *stream_);
+        }
+        if (kernel == ops::kQ4TensorCore) {
+            return gpu::gemm_q4_tensor_core(*device_, args_, tiles_, *stream_);
+        }
+        return gpu::gemm_q4_widen(*device_, args_, work_, *stream_);
     });
 }
 
