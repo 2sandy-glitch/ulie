@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// config_loader.cpp: load_model_config, which reads config.json and generation_config.json.
+// config_loader.cpp: load_model_config and load_generation_config, which read a model folder's
+// config.json and generation_config.json.
 
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +47,20 @@ Status with_path(const fs::path& path, const Status& status) {
 
 }  // namespace
 
+Result<GenerationDefaults> load_generation_config(const fs::path& dir) {
+    const fs::path path = dir / "generation_config.json";
+    std::error_code ec;
+    if (!fs::is_regular_file(path, ec)) {
+        return GenerationDefaults{};
+    }
+    ULIE_ASSIGN_OR_RETURN(const std::string text, read_small_file(path));
+    Result<GenerationDefaults> generation = parse_generation_config(text);
+    if (!generation.ok()) {
+        return with_path(path, generation.status());
+    }
+    return generation;
+}
+
 Result<ModelConfig> load_model_config(const fs::path& dir) {
     const fs::path config_path = dir / "config.json";
     std::error_code ec;
@@ -58,16 +73,7 @@ Result<ModelConfig> load_model_config(const fs::path& dir) {
     if (!config.ok()) {
         return with_path(config_path, config.status());
     }
-
-    const fs::path generation_path = dir / "generation_config.json";
-    if (fs::is_regular_file(generation_path, ec)) {
-        ULIE_ASSIGN_OR_RETURN(const std::string text, read_small_file(generation_path));
-        Result<GenerationDefaults> generation = parse_generation_config(text);
-        if (!generation.ok()) {
-            return with_path(generation_path, generation.status());
-        }
-        config->generation = std::move(generation).value();
-    }
+    ULIE_ASSIGN_OR_RETURN(config->generation, load_generation_config(dir));
     return config;
 }
 

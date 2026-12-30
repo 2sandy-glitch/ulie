@@ -3,11 +3,13 @@
 
 #include "gguf_model.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -50,6 +52,25 @@ Result<double> need_float(const loader::GgufFile& f, const std::string& key) {
         return key_error(v.status(), key);
     }
     return v;
+}
+
+// The ids that end a text according to the file, each once, in the order eos, eot, eom.
+Status copy_stop_ids(const loader::GgufFile& f, nlohmann::json& out) {
+    std::vector<uint64_t> ids;
+    for (const char* name : {"eos", "eot", "eom"}) {
+        const std::string key = std::string("tokenizer.ggml.") + name + "_token_id";
+        if (f.find_value(key) == nullptr) {
+            continue;
+        }
+        ULIE_ASSIGN_OR_RETURN(const uint64_t id, need_uint(f, key));
+        if (std::ranges::find(ids, id) == ids.end()) {
+            ids.push_back(id);
+        }
+    }
+    if (!ids.empty()) {
+        out["eos_token_id"] = ids;
+    }
+    return {};
 }
 
 // Copies an optional unsigned key into the JSON; an absent key is fine, a mistyped one is not.
@@ -153,8 +174,7 @@ Result<ModelConfig> gguf_model_config(const loader::GgufFile& file) {
     c["attention_bias"] = file.find("blk.0.attn_q.bias") != nullptr;
     ULIE_RETURN_IF_ERROR(
         copy_optional_uint(file, "tokenizer.ggml.bos_token_id", c, "bos_token_id"));
-    ULIE_RETURN_IF_ERROR(
-        copy_optional_uint(file, "tokenizer.ggml.eos_token_id", c, "eos_token_id"));
+    ULIE_RETURN_IF_ERROR(copy_stop_ids(file, c));
     ULIE_RETURN_IF_ERROR(
         copy_optional_uint(file, "tokenizer.ggml.padding_token_id", c, "pad_token_id"));
 
