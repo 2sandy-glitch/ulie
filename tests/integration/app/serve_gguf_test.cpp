@@ -2,10 +2,12 @@
 // serve_gguf_test.cpp: `ulie serve` on a GGUF file (RFC-0009): the answers of the safetensors twin
 // over HTTP, and the refusals before anything listens.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstddef>
+#include <cstdint>
 #include <mutex>
 #include <ostream>
 #include <streambuf>
@@ -19,6 +21,8 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 
+#include "backends/cpu/cpu_device.h"
+#include "backends/cpu/usable_memory.h"
 #include "cli.h"
 #include "commands.h"
 #include "gguf_command_util.h"
@@ -67,9 +71,10 @@ private:
 // server has answered a request.
 class Server {
 public:
-    explicit Server(const Strings& model) {
-        const Strings args = join(join({"--log-level", "error", "serve"}, model),
-                                  {"--host", "127.0.0.1", "--port", "0", "--kv-cache-mib", "8"});
+    explicit Server(const Strings& model, const std::string& kv_cache_mib = "8") {
+        const Strings args =
+            join(join({"--log-level", "error", "serve"}, model),
+                 {"--host", "127.0.0.1", "--port", "0", "--kv-cache-mib", kv_cache_mib});
         thread_ = std::thread([this, args] {
             code_ = ulie::app::run_cli(args, {}, out_.stream(), err_.stream());
             ended_ = true;
@@ -186,6 +191,25 @@ TEST_F(ServeGguf, RefusesATokenizerFolderWithASafetensorsModel) {
     write_files();
     expect_refusal(Server(join(twin_flags(), {"--tokenizer", (dir / "text").string()})).stop(),
                    ulie::app::kExitUsage, {"--tokenizer"});
+}
+
+// The whole cache is taken at start, so one that does not fit is refused there, for both formats.
+TEST_F(ServeGguf, ACacheThatDoesNotFitEndsTheStart) {
+    constexpr uint64_t kMostMiB = 1048576;  // the largest kv-cache-mib
+    // Eight times the RAM: if the check ever breaks, the first part of the cache is already more
+    // than the system gives, so the test fails and does not fill the machine.
+    const uint64_t mib = std::min(8 * (ulie::cpu::read_host_memory().total >> 20U), kMostMiB);
+    const uint64_t free = ulie::cpu::read_usable_memory().available;
+    if (free == 0 || free >> 20U >= mib) {
+        GTEST_SKIP() << "the free memory is unknown, or larger than any KV cache";
+    }
+    write_files();
+    for (const Strings& model : {gguf_flags(), twin_flags()}) {
+        expect_refusal(
+            Server(model, std::to_string(mib)).stop(), ulie::app::kExitOutOfMemory,
+            {"cpu: the model does not fit", "KV cache " + std::to_string(mib) + " MiB (f32)",
+             "settings that fit: kv-cache-mib "});
+    }
 }
 
 // Before the weights are read: the extra tensor would stop the load with another message.

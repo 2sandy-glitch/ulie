@@ -28,6 +28,12 @@ uint64_t f32_kv_bytes(const ModelConfig& config, uint64_t tokens);
 // "kv-cache-mib 900 (4112 tokens)"; "" when no setting does.
 using KvSetting = std::function<std::string(uint64_t kv_bytes)>;
 
+// The KV cache a command takes, and the setting that makes it smaller (empty: there is none).
+struct KvNeed {
+    uint64_t bytes = 0;
+    KvSetting setting;
+};
+
 // Logs the plan ("memory plan"), then refuses a model that does not fit: kResourceExhausted with
 // what it needs for what, what is free and what to change. Where the OS does not tell how much is
 // free, the check is skipped and a log line says so.

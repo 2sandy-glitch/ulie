@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // model_start_test.cpp: what the start of a GGUF model tells its user (RFC-0009): the files, the
-// stop ids and where they come from, the size of the FP32 weights, and what of the file is not
-// used.
+// stop ids and where they come from, the size of the FP32 weights, what of the file is not used,
+// and which setting makes the KV cache fit.
 
 #include "model_start.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -14,9 +15,11 @@
 #include <nlohmann/json.hpp>
 
 #include "gguf_command_util.h"
+#include "models/cpu/host_memory_fit.h"
 #include "models/model_files.h"
 #include "ops/device_registry.h"
 #include "test_devices.h"
+#include "ulie/model_config.h"
 #include "ulie/status.h"
 #include "ulie/tokenizer.h"
 
@@ -87,6 +90,48 @@ TEST_F(GgufStart, SaysThatTheChatTemplateOfTheFileIsNotUsed) {
 TEST_F(GgufStart, SaysNothingAboutTheSameChatTemplate) {
     tiny.file_template = ulie::models::cpu::testing::kTinyTemplate;
     EXPECT_TRUE(lines("the GGUF file's own chat template differs and is not used").empty());
+}
+
+// The KV cache of Qwen3-0.6B: 28 layers, keys and values, 8 heads of 128 FP32 numbers.
+constexpr uint64_t kMiB = uint64_t{1} << 20U;
+constexpr uint64_t kTokenBytes = uint64_t{28} * 2 * 8 * 128 * 4;
+
+ulie::models::ModelConfig small_qwen() {
+    ulie::models::ModelConfig config;
+    config.num_hidden_layers = 28;
+    config.num_key_value_heads = 8;
+    config.head_dim = 128;
+    return config;
+}
+
+TEST(KvNeed, OfServeIsTheSettingAndTheFixIsASmallerOne) {
+    const ulie::models::cpu::KvNeed kv = ulie::app::serve_kv(small_qwen(), 2048);
+    ASSERT_TRUE(kv.setting);
+    EXPECT_EQ(kv.bytes, 2048 * kMiB);
+    // 970 MiB hold 277 blocks of 16 tokens.
+    EXPECT_EQ(kv.setting((970 * kMiB) + 5), "kv-cache-mib 970 (4432 tokens)");
+    EXPECT_EQ(kv.setting(112 * kMiB), "kv-cache-mib 112 (512 tokens)");
+    EXPECT_EQ(kv.setting((112 * kMiB) - 1), "") << "too little context to be of use";
+}
+
+// Who asks for a small cache is offered a smaller one.
+TEST(KvNeed, OfServeWithASmallCache) {
+    const ulie::models::cpu::KvNeed kv = ulie::app::serve_kv(small_qwen(), 14);  // 64 tokens
+    ASSERT_TRUE(kv.setting);
+    EXPECT_EQ(kv.setting(14 * kMiB), "kv-cache-mib 14 (64 tokens)");
+    EXPECT_EQ(kv.setting(13 * kMiB), "");
+}
+
+TEST(KvNeed, OfGenerateIsThePromptAndTheNewTokens) {
+    // The last new token is never read, so 10 + 100 - 1 tokens, in blocks of 16.
+    const ulie::models::cpu::KvNeed kv = ulie::app::generate_kv(small_qwen(), 10, 100);
+    ASSERT_TRUE(kv.setting);
+    EXPECT_EQ(kv.bytes, 112 * kTokenBytes);
+    EXPECT_EQ(kv.setting(96 * kTokenBytes), "max-new-tokens 87");
+    EXPECT_EQ(kv.setting((96 * kTokenBytes) - 1), "max-new-tokens 71");
+    EXPECT_EQ(kv.setting((16 * kTokenBytes) - 1), "");
+    EXPECT_EQ(ulie::app::generate_kv(small_qwen(), 17, 1).setting(16 * kTokenBytes), "")
+        << "the prompt alone is too long";
 }
 
 // The device rule, with made-up GPUs.

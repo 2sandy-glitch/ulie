@@ -3,6 +3,7 @@
 
 #include "model_start.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <span>
@@ -10,6 +11,7 @@
 #include <system_error>
 
 #include "commands.h"
+#include "models/cpu/host_memory_fit.h"
 #include "models/cpu/open_model.h"
 #include "models/cpu/weight_store.h"
 #include "models/gguf_model.h"
@@ -140,6 +142,15 @@ Status check_text(models::cpu::OpenModel& model, const tokenizer::Tokenizer& tok
     }
     compare_templates(file, text_dir, log);
     return {};
+}
+
+models::cpu::KvNeed serve_kv(const models::ModelConfig& /*config*/, int64_t /*kv_cache_mib*/) {
+    return {};  // not built yet
+}
+
+models::cpu::KvNeed generate_kv(const models::ModelConfig& /*config*/,
+                                std::size_t /*prompt_tokens*/, int64_t /*new_tokens*/) {
+    return {};  // not built yet
 }
 
 }  // namespace ulie::app

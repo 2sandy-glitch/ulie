@@ -3,12 +3,16 @@
 // checks first: files, config, text, and the weights last (RFC-0009).
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 
+#include "models/cpu/host_memory_fit.h"
 #include "models/cpu/open_model.h"
 #include "models/model_files.h"
 #include "ops/device_registry.h"
 #include "ulie/log.h"
+#include "ulie/model_config.h"
 #include "ulie/status.h"
 #include "ulie/tokenizer.h"
 
@@ -35,5 +39,13 @@ Result<models::cpu::OpenModel> open_text_model(const models::ModelFiles& files);
 // text; says when the file's own chat template is another one, because it is not used. Nothing to
 // do for a safetensors model. Errors as models::check_token_list and models::read_stop_ids.
 Status check_text(models::cpu::OpenModel& model, const tokenizer::Tokenizer& tok, Logger& log);
+
+// The KV cache of `ulie serve`, which takes all of kv-cache-mib at start. A cache of fewer than 512
+// tokens is offered only to those who asked for one that small.
+models::cpu::KvNeed serve_kv(const models::ModelConfig& config, int64_t kv_cache_mib);
+
+// The KV cache of `ulie generate`: room for the prompt and the new tokens.
+models::cpu::KvNeed generate_kv(const models::ModelConfig& config, std::size_t prompt_tokens,
+                                int64_t new_tokens);
 
 }  // namespace ulie::app
