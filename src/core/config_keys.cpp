@@ -52,7 +52,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 33> kKeys{{
+constexpr std::array<ConfigKeySpec, 34> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -101,12 +101,22 @@ constexpr std::array<ConfigKeySpec, 33> kKeys{{
      .env = "ULIE_MODEL",
      .type = ConfigValueType::kPath,
      .default_value = "",
-     .help = "Local model folder (safetensors, config and tokenizer)",
+     .help = "Model: a Hugging Face folder (safetensors, config, tokenizer) or a GGUF file (CPU)",
      .apply = [](Config& c, std::string_view t) -> Status {
          c.model = t;
          return {};
      },
      .render = [](const Config& c) { return c.model; }},
+    {.name = "tokenizer",
+     .env = "ULIE_TOKENIZER",
+     .type = ConfigValueType::kPath,
+     .default_value = "",
+     .help = "Folder with tokenizer.json for a GGUF model; empty: the folder of the GGUF file",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.tokenizer = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.tokenizer; }},
     {.name = "dtype",
      .env = "ULIE_DTYPE",
      .type = ConfigValueType::kEnum,

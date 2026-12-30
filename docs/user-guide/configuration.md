@@ -40,7 +40,8 @@ Rules:
 | `log-format` | `ULIE_LOG_FORMAT` | `json`, `text` | `json` | Log lines: JSON for machines, text for people |
 | `host` | `ULIE_HOST` | string | `127.0.0.1` | Address the server listens on |
 | `port` | `ULIE_PORT` | int, 0-65535 | `8000` | HTTP port; `0` picks a free port and `ulie serve` prints it (T17) |
-| `model` | `ULIE_MODEL` | path | none | Local model folder (safetensors + config + tokenizer) |
+| `model` | `ULIE_MODEL` | path | none | The model: a Hugging Face folder (safetensors + config + tokenizer), or a GGUF file, which runs on the CPU (RFC-0009). A file is a GGUF model when it starts with the bytes `GGUF`, whatever its name. A folder that holds only GGUF files is an error that lists them: name one |
+| `tokenizer` | `ULIE_TOKENIZER` | path | the folder of the GGUF file | Folder with the Hugging Face text files of a GGUF model: `tokenizer.json` (required), `tokenizer_config.json` or `chat_template.jinja`, and `generation_config.json`. With a safetensors folder it is an error (exit 2): that folder has its own files |
 | `dtype` | `ULIE_DTYPE` | `auto`, `f32`, `f16`, `bf16` | `auto` | Weight and compute type. `auto` picks the best the device supports |
 | `cpu-simd` | `ULIE_CPU_SIMD` | `auto`, `scalar`, `avx2`, `avx512`, `neon` | `auto` | CPU kernel SIMD level. `auto` picks the best the CPU runs; a level the CPU lacks falls back to the best one and logs a warning. For testing |
 | `force-impl` | `ULIE_FORCE_IMPL` | `op:impl[,op:impl...]`, for example `gemm:blocked,rms_norm:scalar` | empty | Force the kernel of an op, for tests and A/B runs. Wins over `cpu-simd` for its op. An implementation the device cannot run, or a name the op does not have there, falls back to the best one and logs a warning; an unknown op or bad syntax is an error. Names per device: `ulie doctor` |

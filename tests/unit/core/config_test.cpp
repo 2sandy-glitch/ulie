@@ -384,6 +384,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
         "host = \"0.0.0.0\"        # string\n"
         "port = 8080              # int\n"
         "model = \"/models/qwen3 0.6b\"  # path with a space\n"
+        "tokenizer = \"/models/text\"\n"
         "dtype = \"bf16\"\n"
         "cpu-simd = \"scalar\"\n"
         "force-impl = \"gemm:blocked\"\n"
@@ -418,6 +419,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_EQ(config.host, "0.0.0.0");
     EXPECT_EQ(config.port, 8080);
     EXPECT_EQ(config.model, "/models/qwen3 0.6b");
+    EXPECT_EQ(config.tokenizer, "/models/text");
     EXPECT_EQ(config.dtype, ulie::DType::kBF16);
     EXPECT_EQ(config.cpu_simd, "scalar");
     EXPECT_EQ(config.force_impl, "gemm:blocked");
