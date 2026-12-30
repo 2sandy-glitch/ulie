@@ -8,6 +8,7 @@
 // in ggml/src/ggml-common.h: a float16 scale d, then 32 int8 values q; the weight is q * d.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -224,6 +225,10 @@ private:
         constexpr uint64_t q_out = uint64_t{kHeads} * kHeadDim;
         constexpr uint64_t kv_out = uint64_t{kKvHeads} * kHeadDim;
         add("token_embd.weight", "model.embed_tokens.weight", {kTinyVocab, kHidden});
+        // The rows of ids without a token are 0, so a greedy text never holds one, as in real
+        // models.
+        std::fill(out.back().q.begin() + std::ptrdiff_t{kTinyEnd + 1} * kHidden, out.back().q.end(),
+                  int8_t{0});
         for (uint32_t i = 0; i < layers; ++i) {
             const std::string g = "blk." + std::to_string(i) + ".";
             const std::string h = "model.layers." + std::to_string(i) + ".";
