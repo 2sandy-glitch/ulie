@@ -159,19 +159,42 @@ TEST(Int4Model, EveryFormatEqualsItsFloatTwin) {
 }
 
 // Tools leave chosen layers unquantised: those are plain float weights under the usual name.
-TEST(Int4Model, AProjectionMayStayFloat) {
-    const TempDir dir;
+std::vector<StTensor> tensors_with_float(const std::string& module) {
     std::vector<StTensor> t = tensors_for(Kind::kAwq, false);
-    const std::string module = "model.layers.1.mlp.up_proj";
     std::erase_if(t, [&](const StTensor& x) { return x.name.starts_with(module); });
     for (const StTensor& x : tensors_for(Kind::kFloat, false)) {
         if (x.name == module + ".weight") {
             t.push_back(x);
         }
     }
-    write_checkpoint(dir, config_for(Kind::kAwq), t);
+    return t;
+}
+
+TEST(Int4Model, AProjectionMayStayFloat) {
+    const TempDir dir;
+    write_checkpoint(dir, config_for(Kind::kAwq), tensors_with_float("model.layers.1.mlp.up_proj"));
     const auto model = LlamaCpuModel::load(dir.path(), nullptr);
     EXPECT_TRUE(model.ok()) << model.status().to_string();
+}
+
+// What the memory plan has to know before the weights are read.
+TEST(Int4Model, TheLayoutNamesTheProjectionsLeftAsFloats) {
+    const TempDir dir;
+    write_checkpoint(dir, config_for(Kind::kAwq), tensors_with_float("model.layers.1.mlp.up_proj"));
+    const auto source = ulie::loader::WeightSource::open_safetensors(dir.path());
+    ASSERT_TRUE(source.ok()) << source.status().to_string();
+    auto c = ulie::models::load_checkpoint_config(dir.path());
+    ASSERT_TRUE(c.ok()) << c.status().to_string();
+    ASSERT_TRUE(c->int4.has_value());
+    const auto layout = ulie::models::int4_layout(c->model, *c->int4, **source);
+    EXPECT_EQ(layout.group_size, 8U);
+    EXPECT_FALSE(layout.symmetric);
+    EXPECT_EQ(layout.floats, std::vector<std::string>{"model.layers.1.mlp.up_proj.weight"});
+    c->int4->group_size = 0;  // the whole row
+    c->int4->symmetric = true;
+    const auto rows = ulie::models::int4_layout(c->model, *c->int4, **source);
+    EXPECT_EQ(rows.group_size, 0U);
+    EXPECT_TRUE(rows.symmetric);
 }
 
 void expect_load_error(const json& config, const std::vector<StTensor>& t, ErrorCode code,

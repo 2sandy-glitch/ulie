@@ -260,6 +260,20 @@ TEST(MemoryFit, OptionsKeepWhatFitsAndChangeOneThingAtATime) {
     EXPECT_TRUE((*options)[1].settings.int4.has_value());
 }
 
+// A GPTQ or AWQ checkpoint stays in INT4, so the advice never names another weight type.
+TEST(MemoryFit, AnInt4CheckpointKeepsItsWeights) {
+    const ModelConfig config = qwen25_3b();
+    MemorySettings s = serve_settings(config, DType::kI4, DType::kF32, 8192);
+    s.int4 = Int4Layout{.group_size = 128, .symmetric = true};
+    FakeDriver driver(false);
+    const Status refused =
+        check_memory_fit(config, s, driver.memory(kFree3050, kTotal3050), nullptr);
+    EXPECT_EQ(refused.code(), ErrorCode::kResourceExhausted) << refused.to_string();
+    EXPECT_TRUE(has(refused.message(), "MiB (int4)")) << refused.message();
+    EXPECT_TRUE(has(refused.message(), "kv-cache-mib")) << refused.message();
+    EXPECT_FALSE(has(refused.message(), "gpu-weight-dtype")) << refused.message();
+}
+
 TEST(MemoryFit, SmallerStepsAreTheLastResort) {
     // int8 weights of 3406 MiB: with steps of 2048 tokens (359 MiB) nothing is left for a cache.
     const ModelConfig config = qwen25_3b();

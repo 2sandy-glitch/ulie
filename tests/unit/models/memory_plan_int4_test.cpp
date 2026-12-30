@@ -1,25 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
-// memory_plan_int4_test.cpp: the size of INT4 weights after RFC-0008 (in review), against the
-// tensors of published checkpoints. Nothing loads such weights yet; T47 sets MemorySettings::int4.
+// memory_plan_int4_test.cpp: the memory of a GPTQ or AWQ checkpoint on a GPU (RFC-0008, in review):
+// its weights against the tensors of published checkpoints and against what the packer makes, and
+// the scratch memory of the INT4 kernels. GpuInt4Model.TheMemoryPlanEqualsWhatIsAllocated compares
+// the whole plan with a real card.
 
 #include "models/memory_plan_int4.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include "models/int4_weights.h"
 #include "models/memory_plan.h"
+#include "models/pack_q4.h"
 #include "models_test_util.h"
 #include "ulie/dtype.h"
 #include "ulie/model_config.h"
+#include "ulie/status.h"
 
 namespace {
 
 using ulie::DType;
 using ulie::models::int4_weight_bytes;
 using ulie::models::Int4Layout;
+using ulie::models::Int4Weights;
 using ulie::models::MemoryPlan;
 using ulie::models::MemorySettings;
 using ulie::models::ModelConfig;
@@ -134,6 +143,109 @@ TEST(MemoryPlanInt4, PadsRowsAsTheyArePacked) {
     EXPECT_EQ(narrow.codes, 3U * 32U);
     EXPECT_EQ(narrow.scales, 3U * 2U);
     EXPECT_EQ(narrow.zeros, 3U);
+}
+
+// The same sizes from the packer, which makes the arrays that are uploaded.
+TEST(MemoryPlanInt4, EqualsWhatThePackerMakes) {
+    struct Shape {
+        std::size_t cols;
+        std::size_t group;  // of the checkpoint; 0: the whole row
+    };
+
+    for (const Shape shape : {Shape{128, 32}, Shape{136, 64}, Shape{256, 128}, Shape{130, 128},
+                              Shape{72, 0}, Shape{33, 0}, Shape{48, 128}}) {
+        for (const bool symmetric : {false, true}) {
+            SCOPED_TRACE(std::to_string(shape.cols) + " columns, group " +
+                         std::to_string(shape.group) + (symmetric ? ", symmetric" : ""));
+            Int4Weights w;
+            w.name = "m";
+            w.rows = 3;
+            w.cols = shape.cols;
+            w.group_size = shape.group == 0 ? shape.cols : std::min(shape.group, shape.cols);
+            w.codes.assign(w.rows * w.row_stride(), 0x21);
+            w.scales.assign(w.rows * w.groups(), 0.5F);
+            w.zeros.assign(w.rows * w.groups(), symmetric ? 8 : 3);
+            const auto packed = ulie::models::pack_q4(w);
+            ASSERT_TRUE(packed.ok()) << packed.status().to_string();
+            const auto bytes = int4_weight_bytes(
+                w.rows, w.cols, {.group_size = shape.group, .symmetric = symmetric});
+            EXPECT_EQ(bytes.codes, packed->codes.size());
+            EXPECT_EQ(bytes.scales, packed->scales.size() * sizeof(uint16_t));
+            EXPECT_EQ(bytes.zeros, packed->zeros.size());
+            EXPECT_EQ(bytes.total(), bytes.codes + bytes.scales + bytes.zeros);
+        }
+    }
+}
+
+// Codes, scales and zero points of a weight share one buffer. One Qwen3 layer worked by hand in
+// pages of 2 MiB: q and o (1 MiB + 48 KiB each) take one page, gate, up and down (2 MiB + 96 KiB
+// each) two, the embedding (2 MiB) one; k, v, the norms and the step buffers share the last one.
+TEST(MemoryPlanInt4, EachWeightIsOneBuffer) {
+    const ModelConfig config = config_of({"one layer",
+                                          "qwen3-0.6b.config.json",
+                                          {{"vocab_size", 1024},
+                                           {"intermediate_size", 4096},
+                                           {"num_hidden_layers", 1},
+                                           {"eos_token_id", 2},
+                                           {"bos_token_id", 1}},
+                                          false,
+                                          0,
+                                          0});
+    const auto plan =
+        plan_memory(config, {.max_tokens = 1,
+                             .max_seqs = 1,
+                             .int4 = Int4Layout{.group_size = 128, .symmetric = false}});
+    ASSERT_TRUE(plan.ok()) << plan.status().to_string();
+    EXPECT_EQ(plan->in_pages, uint64_t{10} * (uint64_t{2} << 20U));
+}
+
+// q4_direct reads the packed weights; q4_widen writes 2^23 FP32 values at a time to scratch memory.
+// Which one a step uses depends on its rows, the device and ULIE_FORCE_IMPL (ops/q4_pick.h).
+TEST(MemoryPlanInt4, OnlyAStepThatWidensNeedsScratchMemory) {
+    const ModelConfig config = config_of(kCheckpoints[2]);
+    const auto workspace = [&config](std::size_t tokens, std::size_t widen_over) {
+        const auto plan = plan_memory(config, {.max_tokens = tokens,
+                                               .max_seqs = 8,
+                                               .int4 = Int4Layout{.group_size = 128},
+                                               .widen_over = widen_over});
+        EXPECT_TRUE(plan.ok()) << plan.status().to_string();
+        return plan.ok() ? plan->workspace : 0;
+    };
+    constexpr std::size_t kNever = std::numeric_limits<std::size_t>::max();
+    constexpr uint64_t kScratch = uint64_t{32} << 20U;
+    for (const std::size_t tokens : {1U, 32U, 33U, 512U}) {
+        const uint64_t direct = workspace(tokens, kNever);
+        EXPECT_EQ(workspace(tokens, 32), direct + (tokens > 32 ? kScratch : 0)) << tokens;
+        EXPECT_EQ(workspace(tokens, 0), direct + kScratch) << tokens;
+    }
+}
+
+// Quantisers may leave a projection as it was. It takes 16 bits per weight, and the vendor GEMM
+// rounds its input, up to a whole step of the widest one, in scratch memory.
+TEST(MemoryPlanInt4, AProjectionMayStayFloat) {
+    const ModelConfig config = config_of(kCheckpoints[2]);  // Qwen3-4B
+    MemorySettings s{
+        .max_tokens = 64, .max_seqs = 8, .int4 = Int4Layout{.group_size = 128, .symmetric = false}};
+    const auto packed = plan_memory(config, s);
+    s.int4->floats = {"model.layers.3.mlp.down_proj.weight"};
+    const auto mixed = plan_memory(config, s);
+    ASSERT_TRUE(packed.ok() && mixed.ok());
+    constexpr uint64_t kRows = 2560;
+    constexpr uint64_t kCols = 9728;
+    EXPECT_EQ(mixed->weights, packed->weights - int4_weight_bytes(kRows, kCols, *s.int4).total() +
+                                  (kRows * kCols * 2));
+    // Without it only the LM head has a 16-bit input: 8 rows of 2560.
+    EXPECT_EQ(mixed->workspace, packed->workspace - (uint64_t{8} * 2560 * 2) + (64 * kCols * 2));
+}
+
+// The storage type alone does not say how large a group is.
+TEST(MemoryPlanInt4, NeedsTheLayoutOfTheCheckpoint) {
+    const ModelConfig config = config_of(kCheckpoints[2]);
+    MemorySettings s{.weight_dtype = DType::kI4};
+    EXPECT_EQ(plan_memory(config, s).status().code(), ulie::ErrorCode::kInvalidArgument);
+    s.int4 = Int4Layout{.group_size = 128};
+    const auto plan = plan_memory(config, s);
+    EXPECT_TRUE(plan.ok()) << plan.status().to_string();
 }
 
 }  // namespace

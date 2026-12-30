@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // gpu_int4_model_test.cpp: tiny GPTQ and AWQ checkpoints on the GPU (T47) against the CPU model,
 // which widens the same files to FP32 exactly. A step of 40 tokens widens the weights on the GPU,
-// steps of one token multiply from the packed ones. Skips without a GPU.
+// steps of one token multiply from the packed ones. The memory plan (T49) must know such a
+// checkpoint to the byte. Skips without a GPU.
 
 #include <algorithm>
 #include <cmath>
@@ -23,11 +24,14 @@
 #include "loader_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/gpu/gpu_llama_model.h"
+#include "models/memory_plan.h"
 #include "ops/device.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
+#include "ops/q4_pick.h"
 #include "tiny_model_util.h"
 #include "ulie/dtype.h"
+#include "ulie/log.h"
 #include "ulie/model_config.h"
 #include "ulie/model_weights.h"
 #include "ulie/status.h"
@@ -310,6 +314,78 @@ TEST_F(GpuInt4Model, AProjectionMayStayFloat) {
     const auto rounded = load(dir, {});
     ASSERT_TRUE(rounded);
     expect_close(run_gpu(*rounded, 3).trace, want.trace, 0.02F);
+}
+
+// The start-up log states the plan first and what was allocated last: the same number for every
+// form of checkpoint, with either kernel, and for steps that need no scratch memory.
+TEST_F(GpuInt4Model, TheMemoryPlanEqualsWhatIsAllocated) {
+    struct Case {
+        Checkpoint checkpoint;
+        std::string_view plain{};   // a projection left as floats
+        std::string_view forced{};  // a kernel used for every number of rows
+        std::size_t max_tokens = kLimits.max_tokens;
+    };
+
+    for (const Case& c : {
+             Case{.checkpoint = {.family = "qwen3"}},
+             Case{.checkpoint = {.family = "qwen2", .symmetric = true}},
+             Case{.checkpoint = {.family = "llama", .group = -1}},
+             Case{.checkpoint = {.family = "qwen2", .awq = true, .mlp = 128}},
+             Case{.checkpoint = {.family = "qwen3"}, .plain = "model.layers.1.mlp.down_proj"},
+             Case{.checkpoint = {.family = "qwen3"}, .forced = ulie::ops::kQ4Direct},
+             Case{.checkpoint = {.family = "qwen3"}, .forced = ulie::ops::kQ4Widen},
+             Case{.checkpoint = {.family = "qwen3"}, .max_tokens = 24},
+         }) {
+        SCOPED_TRACE(c.checkpoint.text() + ", float: " + std::string(c.plain) + ", forced: " +
+                     std::string(c.forced) + ", tokens: " + std::to_string(c.max_tokens));
+        const TempDir dir;
+        write_checkpoint(dir, c.checkpoint, c.plain);
+        std::vector<json> lines;
+        ulie::Logger logger{ulie::LogOptions{
+            .level = ulie::LogLevel::kInfo,
+            .format = ulie::LogFormat::kJson,
+            .sink = [&lines](std::string_view line) { lines.push_back(json::parse(line)); }}};
+        std::vector<ForcedImpl> forced;
+        if (!c.forced.empty()) {
+            forced.push_back({.op = OpKind::kGemm, .impl = std::string(c.forced)});
+        }
+        GpuModelLimits limits = kLimits;
+        limits.max_tokens = c.max_tokens;
+        const GpuKernelOptions options{.forced_impls = forced, .weight_dtype = DType::kI4};
+        const auto gpu = GpuLlamaModel::load(dir.path(), *device_, limits, &logger, options);
+        ASSERT_TRUE(gpu.ok()) << gpu.status().to_string();
+        const auto field = [&lines](std::string_view message, const char* key) {
+            for (const json& line : lines) {
+                if (line.value("msg", "") == message) {
+                    return line.value(key, int64_t{-1});
+                }
+            }
+            return int64_t{-2};
+        };
+        EXPECT_EQ(field("memory plan", "weights_bytes"),
+                  static_cast<int64_t>((*gpu)->weight_bytes()));
+        EXPECT_EQ(field("memory plan", "total_bytes"), field("model on gpu", "allocated_bytes"));
+    }
+}
+
+// A KV cache twice the size of the card is refused before anything is allocated.
+TEST_F(GpuInt4Model, OneThatDoesNotFitIsRefused) {
+    const TempDir dir;
+    write_checkpoint(dir, {.family = "qwen3"});
+    const auto config =
+        ulie::models::parse_model_config(Checkpoint{.family = "qwen3"}.config().dump());
+    ASSERT_TRUE(config.ok()) << config.status().to_string();
+    const ulie::ops::MemoryStats before = device_->memory_stats();
+    GpuModelLimits limits = kLimits;
+    limits.num_blocks = static_cast<std::size_t>(
+        2 * before.total / ulie::models::kv_block_bytes(*config, DType::kF32, limits.block_size));
+    const GpuKernelOptions options{.weight_dtype = DType::kI4};
+    const ulie::Status s =
+        GpuLlamaModel::load(dir.path(), *device_, limits, nullptr, options).status();
+    EXPECT_EQ(s.code(), ErrorCode::kResourceExhausted) << s.to_string();
+    EXPECT_NE(s.message().find("the model does not fit"), std::string_view::npos) << s.to_string();
+    EXPECT_NE(s.message().find("(int4)"), std::string_view::npos) << s.to_string();
+    EXPECT_EQ(device_->memory_stats().allocated, before.allocated);
 }
 
 TEST_F(GpuInt4Model, DecodeGraphsReplayTheSameBits) {
