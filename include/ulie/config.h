@@ -41,7 +41,8 @@ struct Config {
     LogFormat log_format = LogFormat::kJson;
     std::string host;
     uint16_t port = 0;
-    std::string model;           // model folder; empty: not set
+    std::string model;           // model folder or GGUF file; empty: not set
+    std::string tokenizer;       // folder with tokenizer.json for a GGUF file; empty: its own
     std::optional<DType> dtype;  // nullopt: "auto"
     std::string cpu_simd;        // "auto", "scalar", "avx2", "avx512" or "neon" (ULIE_CPU_SIMD)
     std::string force_impl;  // "op:impl[,op:impl]" (ULIE_FORCE_IMPL); checked by the ops registry
