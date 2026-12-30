@@ -102,6 +102,17 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
     if (const Status s = sampler::validate(params, /*vocab_size=*/1); !s.ok()) {
         return fail(err, kExitUsage, std::string(s.message()));
     }
+    const Result<models::ModelFiles> files =
+        models::find_model_files(config.model, config.tokenizer);
+    if (!files.ok()) {
+        return fail(err, files_exit_code(files.status()), files.status().to_string());
+    }
+    if (files->format == models::WeightFormat::kGguf) {
+        if (const Status s = check_gguf_device(config.device, gpu_probe(), global_logger());
+            !s.ok()) {
+            return fail(err, kExitUnsupported, std::string(s.message()));
+        }
+    }
     const Result<std::vector<ops::ForcedImpl>> forced = ops::parse_force_impl(config.force_impl);
     if (!forced.ok()) {
         return fail(err, kExitUsage, std::string(forced.status().message()));
@@ -125,11 +136,6 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
         return fail(err, kExitUnsupported, std::string(dtype.status().message()));
     }
     // Everything small is read and checked first, the weights last.
-    const Result<models::ModelFiles> files =
-        models::find_model_files(config.model, config.tokenizer);
-    if (!files.ok()) {
-        return fail(err, files_exit_code(files.status()), files.status().to_string());
-    }
     Result<ModelStart> start = open_model(*files);
     if (!start.ok()) {
         return fail(err, kExitModelLoad, start.status().to_string());

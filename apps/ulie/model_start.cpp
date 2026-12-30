@@ -24,6 +24,10 @@
 #include "ulie/status.h"
 #include "ulie/tokenizer.h"
 
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+#include "gpu_device.h"
+#endif
+
 namespace ulie::app {
 
 namespace {
@@ -71,12 +75,33 @@ int files_exit_code(const Status& status) noexcept {
 }
 
 ops::DeviceProbe gpu_probe() noexcept {
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+    return gpu::device_probe();
+#else
     return {};
+#endif
 }
 
-Status check_gguf_device(const std::string& /*device*/, const ops::DeviceProbe& /*gpu*/,
-                         Logger& /*log*/) {
-    return {};  // not built yet
+Status check_gguf_device(const std::string& device, const ops::DeviceProbe& gpu, Logger& log) {
+    constexpr const char* kOnGpu = "for a GPU, use ulie serve with the model's safetensors folder";
+    if (device == "cpu") {
+        return {};
+    }
+    if (!device.empty() && device != "auto") {
+        return Status::unsupported("--device " + device +
+                                   ": a GGUF model runs on the CPU only for now; use --device cpu, "
+                                   "or " +
+                                   kOnGpu);
+    }
+    if (gpu.probe == nullptr) {
+        return {};
+    }
+    const Result<ops::ProbeResult> found = gpu.probe();
+    if (found.ok() && !found->devices.empty()) {
+        log.warn("models", "a GGUF model runs on the CPU for now; the GPU is not used",
+                 {{"gpu", found->devices.front()->id()}, {"hint", std::string(kOnGpu)}});
+    }
+    return {};
 }
 
 Result<ModelStart> open_model(const models::ModelFiles& files) {

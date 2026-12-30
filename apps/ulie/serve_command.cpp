@@ -26,7 +26,9 @@
 #include "commands.h"
 #include "engine/engine.h"
 #include "kv_cache/blocks/block_pool.h"
+#include "model_start.h"
 #include "models/cpu/llama_cpu_model.h"
+#include "models/model_files.h"
 #include "ops/device.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
@@ -172,9 +174,20 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
         return kExitOk;
     }
     if (config.model.empty()) {
-        return fail(err, kExitUsage, "--model DIR is required (or ULIE_MODEL / the model key)");
+        return fail(err, kExitUsage,
+                    "--model DIR is required, a model folder or a GGUF file (or ULIE_MODEL / the "
+                    "model key)");
     }
-    if (const int code = resolve_device(config, backend, err); code != kExitOk) {
+    const Result<models::ModelFiles> files =
+        models::find_model_files(config.model, config.tokenizer);
+    if (!files.ok()) {
+        return fail(err, files_exit_code(files.status()), files.status().to_string());
+    }
+    if (files->format == models::WeightFormat::kGguf) {
+        if (const Status s = check_gguf_device(config.device, gpu_probe(), log); !s.ok()) {
+            return fail(err, kExitUnsupported, std::string(s.message()));
+        }
+    } else if (const int code = resolve_device(config, backend, err); code != kExitOk) {
         return code;
     }
     // The same T19 checks as `ulie generate`: force-impl must parse, and an explicit dtype the CPU
@@ -191,36 +204,33 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
     if (!dtype.ok()) {
         return fail(err, kExitUnsupported, std::string(dtype.status().message()));
     }
-    const std::filesystem::path dir = config.model;
     backend.kernels = std::make_unique<ulie::cpu::CpuKernels>(ulie::cpu::select_cpu_kernels(
         features, ulie::cpu::CpuKernelOptions{
                       .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log}));
-    bool on_gpu = false;
-#ifdef ULIE_SERVE_GPU
-    on_gpu = backend.device != nullptr;  // run_serve loads the weights onto the device
-#endif
-    if (on_gpu) {
-        auto model_config = models::load_model_config(dir);
-        if (!model_config.ok()) {
-            return fail(err, kExitModelLoad, model_config.status().to_string());
-        }
-        backend.config = std::move(model_config).value();
-    } else {
-        auto model = models::cpu::LlamaCpuModel::load(dir, &log, *backend.kernels);
+    // Everything small is read and checked first, the weights last.
+    Result<ModelStart> start = open_model(*files);
+    if (!start.ok()) {
+        return fail(err, kExitModelLoad, start.status().to_string());
+    }
+    auto codec = server::HfTextCodec::load(files->text_dir);
+    if (!codec.ok()) {
+        return fail(err, kExitModelLoad, codec.status().to_string());
+    }
+    if (const Status s = check_text(*start, (*codec)->tokenizer(), log); !s.ok()) {
+        return fail(err, kExitModelLoad, s.to_string());
+    }
+    if (!backend.on_gpu()) {  // for a GPU, run_serve loads the weights onto the device
+        auto model = load_cpu_model(*start, *backend.kernels, log);
         if (!model.ok()) {
             return fail(err, start_exit_code(model.status(), kExitModelLoad),
                         model.status().to_string());
         }
-        backend.config = model->config();
         backend.model = std::make_unique<models::cpu::LlamaCpuModel>(std::move(model).value());
     }
-    auto codec = server::HfTextCodec::load(dir);
-    if (!codec.ok()) {
-        return fail(err, kExitModelLoad, codec.status().to_string());
-    }
-    backend.card.id =
-        config.served_model_name.empty() ? default_served_name(dir) : config.served_model_name;
-    backend.card.source = dir.string();
+    backend.config = std::move(start->config);
+    backend.card.id = config.served_model_name.empty() ? default_served_name(files->weights)
+                                                       : config.served_model_name;
+    backend.card.source = files->weights.string();
     backend.card.architecture = backend.config.architecture;
     backend.card.engine = "batch";
     backend.model_max_len = backend.config.max_position_embeddings;
@@ -297,8 +307,8 @@ void limit_to_kv_pool(const engine::EngineConfig& ec, server::RequestLimits& lim
 
 }  // namespace
 
-std::string default_served_name(const std::filesystem::path& model_dir) {
-    const std::filesystem::path dir = model_dir.lexically_normal();
+std::string default_served_name(const std::filesystem::path& model) {
+    const std::filesystem::path dir = model.lexically_normal();
     for (const std::filesystem::path& part : dir) {
         const std::string name = part.string();
         if (name.starts_with("models--")) {

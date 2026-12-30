@@ -25,8 +25,8 @@ struct ServeArgs {
 // kExitRuntimeError when the address cannot be bound.
 int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, std::ostream& err);
 
-// The served model name for a folder: "org/name" for a Hugging Face cache snapshot
-// (.../models--org--name/snapshots/<sha>), else the folder's own name.
-std::string default_served_name(const std::filesystem::path& model_dir);
+// The served model name for a folder or GGUF file: "org/name" inside a Hugging Face cache snapshot
+// (.../models--org--name/snapshots/<sha>), else its own name.
+std::string default_served_name(const std::filesystem::path& model);
 
 }  // namespace ulie::app

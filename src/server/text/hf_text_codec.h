@@ -38,6 +38,8 @@ public:
 
     [[nodiscard]] std::int32_t vocab_size() const noexcept override { return tok_.vocab_size(); }
 
+    [[nodiscard]] const tokenizer::Tokenizer& tokenizer() const noexcept { return tok_; }
+
 private:
     tokenizer::Tokenizer tok_;
     std::optional<tokenizer::ChatTemplate> template_;
