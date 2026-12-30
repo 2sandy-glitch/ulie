@@ -6,7 +6,10 @@
 #include <utility>
 
 #include "backends/cpu/cpu_kernels.h"
+#include "backends/cpu/usable_memory.h"
+#include "models/cpu/host_memory_fit.h"
 #include "models/cpu/llama_cpu_model.h"
+#include "models/cpu/weight_store.h"
 #include "models/model_files.h"
 #include "ulie/log.h"
 #include "ulie/model_config.h"
@@ -27,8 +30,11 @@ Result<OpenModel> open_model(const ModelFiles& files) {
     return model;
 }
 
-Result<LlamaCpuModel> load_model(const OpenModel& model, const ulie::cpu::CpuKernels& kernels,
-                                 Logger* logger) {
+Result<LlamaCpuModel> load_model(const OpenModel& model, const KvNeed& kv,
+                                 const ulie::cpu::CpuKernels& kernels, Logger* logger) {
+    ULIE_RETURN_IF_ERROR(
+        check_host_memory({.weights = f32_weight_bytes(model.config), .kv = kv.bytes},
+                          ulie::cpu::read_usable_memory(), kv.setting, logger));
     if (model.gguf) {
         return LlamaCpuModel::load_gguf(*model.gguf, model.config, logger, kernels);
     }

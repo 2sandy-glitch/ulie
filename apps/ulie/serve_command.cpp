@@ -221,7 +221,8 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
         return fail(err, kExitModelLoad, s.to_string());
     }
     if (!backend.on_gpu()) {  // for a GPU, run_serve loads the weights onto the device
-        auto model = models::cpu::load_model(*start, *backend.kernels, &log);
+        auto model = models::cpu::load_model(*start, serve_kv(start->config, config.kv_cache_mib),
+                                             *backend.kernels, &log);
         if (!model.ok()) {
             return fail(err, start_exit_code(model.status(), kExitModelLoad),
                         model.status().to_string());

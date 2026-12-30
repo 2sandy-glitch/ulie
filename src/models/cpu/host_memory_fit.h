@@ -36,8 +36,8 @@ struct KvNeed {
 
 // Logs the plan ("memory plan"), then refuses a model that does not fit: kResourceExhausted with
 // what it needs for what, what is free and what to change. Where the OS does not tell how much is
-// free, the check is skipped and a log line says so.
+// free, the check is skipped and a log line says so. `logger` may be nullptr (silent).
 Status check_host_memory(const HostMemoryPlan& plan, const ulie::cpu::UsableMemory& memory,
-                         const KvSetting& setting, Logger& log);
+                         const KvSetting& setting, Logger* logger);
 
 }  // namespace ulie::models::cpu

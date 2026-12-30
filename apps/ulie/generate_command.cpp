@@ -168,7 +168,8 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
     const cpu::CpuKernels kernels = cpu::select_cpu_kernels(
         features, cpu::CpuKernelOptions{
                       .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log});
-    auto model = models::cpu::load_model(*start, kernels, &log);
+    auto model = models::cpu::load_model(
+        *start, generate_kv(start->config, ids->size(), args.max_new_tokens), kernels, &log);
     if (!model.ok()) {
         return fail(err, start_exit_code(model.status(), kExitModelLoad),
                     model.status().to_string());

@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "backends/cpu/cpu_kernels.h"
+#include "models/cpu/host_memory_fit.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "models/model_files.h"
 #include "ulie/gguf.h"
@@ -26,8 +27,10 @@ struct OpenModel {
 // open_gguf_model.
 Result<OpenModel> open_model(const ModelFiles& files);
 
-// Reads the weights and widens them to FP32. `kernels` must outlive the model.
-Result<LlamaCpuModel> load_model(const OpenModel& model, const ulie::cpu::CpuKernels& kernels,
-                                 Logger* logger);
+// Checks that the FP32 weights and the KV cache fit in the free memory (check_host_memory:
+// kResourceExhausted, exit code 5), then reads the weights and widens them. `kernels` must outlive
+// the model.
+Result<LlamaCpuModel> load_model(const OpenModel& model, const KvNeed& kv,
+                                 const ulie::cpu::CpuKernels& kernels, Logger* logger);
 
 }  // namespace ulie::models::cpu

@@ -70,26 +70,27 @@ uint64_t f32_kv_bytes(const ModelConfig& config, uint64_t tokens) {
 }
 
 Status check_host_memory(const HostMemoryPlan& plan, const ulie::cpu::UsableMemory& memory,
-                         const KvSetting& setting, Logger& log) {
+                         const KvSetting& setting, Logger* logger) {
     const uint64_t needed = add(plan.weights, plan.kv);
-    log.info("models", "memory plan",
-             {{"device", "cpu"},
-              {"weights_bytes", i64(plan.weights)},
-              {"kv_bytes", i64(plan.kv)},
-              {"total_bytes", i64(needed)},
-              {"free_bytes", i64(memory.available)},
-              {"in_cgroup", memory.in_cgroup}});
-    if (memory.available == 0) {
-        log.info("models", "the free memory is unknown here; the memory check is skipped",
-                 {{"device", "cpu"}});
-        return {};
+    if (logger != nullptr) {
+        logger->info("models", "memory plan",
+                     {{"device", "cpu"},
+                      {"weights_bytes", i64(plan.weights)},
+                      {"kv_bytes", i64(plan.kv)},
+                      {"total_bytes", i64(needed)},
+                      {"free_bytes", i64(memory.available)},
+                      {"in_cgroup", memory.in_cgroup}});
+        if (memory.available == 0) {
+            logger->info("models", "the free memory is unknown here; the memory check is skipped",
+                         {{"device", "cpu"}});
+        }
     }
-    if (needed <= memory.available) {
+    if (memory.available == 0 || needed <= memory.available) {
         return {};
     }
     const uint64_t taken = add(plan.weights, kReserve);
-    const std::string fits =
-        setting(memory.available > taken ? memory.available - taken : uint64_t{0});
+    const uint64_t room = memory.available > taken ? memory.available - taken : 0;
+    const std::string fits = setting ? setting(room) : "";
     return Status::resource_exhausted(
         "cpu: the model does not fit. It needs " + mib(needed) + ": weights " + mib(plan.weights) +
         " (f32), KV cache " + mib(plan.kv) + " (f32). " + free_text(memory) + "; " +

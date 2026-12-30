@@ -35,16 +35,11 @@ UsableMemory free_mib(uint64_t free, uint64_t total = 14000) {
     return {.total = total * kMiB, .available = free * kMiB};
 }
 
-// No setting helps.
-std::string none(uint64_t /*kv_bytes*/) {
-    return "";
-}
-
 class HostMemoryFit : public ::testing::Test {
 protected:
     Status check(const HostMemoryPlan& plan, const UsableMemory& memory,
-                 const ulie::models::cpu::KvSetting& setting = none) {
-        return check_host_memory(plan, memory, setting, *log.logger());
+                 const ulie::models::cpu::KvSetting& setting = {}) {
+        return check_host_memory(plan, memory, setting, log.logger());
     }
 
     ulie_test::CapturedLog log;  // NOLINT(*-non-private-member-*): test fixture

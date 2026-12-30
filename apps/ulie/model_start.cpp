@@ -3,6 +3,7 @@
 
 #include "model_start.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -32,6 +33,14 @@
 namespace ulie::app {
 
 namespace {
+
+constexpr uint64_t kMiB = uint64_t{1} << 20U;
+constexpr uint64_t kKvBlock = 16;        // tokens of a KV block in both commands
+constexpr uint64_t kUsefulTokens = 512;  // serve offers no smaller context than this
+
+uint64_t kv_block_bytes(const models::ModelConfig& config) {
+    return std::max<uint64_t>(models::cpu::f32_kv_bytes(config, kKvBlock), 1);
+}
 
 // "151645, 151643".
 std::string id_list(std::span<const int64_t> ids) {
@@ -144,13 +153,34 @@ Status check_text(models::cpu::OpenModel& model, const tokenizer::Tokenizer& tok
     return {};
 }
 
-models::cpu::KvNeed serve_kv(const models::ModelConfig& /*config*/, int64_t /*kv_cache_mib*/) {
-    return {};  // not built yet
+models::cpu::KvNeed serve_kv(const models::ModelConfig& config, int64_t kv_cache_mib) {
+    const uint64_t block_bytes = kv_block_bytes(config);
+    const auto tokens = [block_bytes](uint64_t bytes) {
+        return bytes / block_bytes * kKvBlock;
+    };
+    const uint64_t wanted = static_cast<uint64_t>(kv_cache_mib) * kMiB;
+    const uint64_t least = std::clamp<uint64_t>(tokens(wanted), 1, kUsefulTokens);
+    return {.bytes = wanted, .setting = [tokens, least](uint64_t bytes) -> std::string {
+                const uint64_t mib = bytes / kMiB;
+                const uint64_t fits = tokens(mib * kMiB);
+                return fits < least ? ""
+                                    : "kv-cache-mib " + std::to_string(mib) + " (" +
+                                          std::to_string(fits) + " tokens)";
+            }};
 }
 
-models::cpu::KvNeed generate_kv(const models::ModelConfig& /*config*/,
-                                std::size_t /*prompt_tokens*/, int64_t /*new_tokens*/) {
-    return {};  // not built yet
+models::cpu::KvNeed generate_kv(const models::ModelConfig& config, std::size_t prompt_tokens,
+                                int64_t new_tokens) {
+    const uint64_t block_bytes = kv_block_bytes(config);
+    const uint64_t prompt = prompt_tokens;
+    // The last new token is never read again, so it needs no room.
+    const uint64_t tokens = prompt + static_cast<uint64_t>(new_tokens) - 1;
+    const uint64_t rounded = (tokens + kKvBlock - 1) / kKvBlock * kKvBlock;
+    return {.bytes = models::cpu::f32_kv_bytes(config, rounded),
+            .setting = [block_bytes, prompt](uint64_t bytes) -> std::string {
+                const uint64_t fits = bytes / block_bytes * kKvBlock;
+                return fits < prompt ? "" : "max-new-tokens " + std::to_string(fits - prompt + 1);
+            }};
 }
 
 }  // namespace ulie::app
