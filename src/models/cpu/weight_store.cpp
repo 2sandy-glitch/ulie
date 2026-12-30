@@ -24,6 +24,7 @@
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
 #include "ulie/model_weights.h"
+#include "ulie/printable.h"
 #include "ulie/status.h"
 
 namespace ulie::models::cpu {
@@ -50,6 +51,16 @@ std::string layer_name(int64_t layer, std::string_view suffix) {
 }
 
 }  // namespace
+
+std::string supported_gguf_types() {
+    std::string names;
+    for (uint32_t id = 0; id <= static_cast<uint32_t>(loader::GgmlType::kBF16); ++id) {
+        if (ulie::cpu::dequant_block(id).elements != 0) {
+            names += (names.empty() ? "" : ", ") + std::string(loader::ggml_type_name(id));
+        }
+    }
+    return names;
+}
 
 Status convert_tensor_to_f32(const loader::TensorInfo& info, std::span<const std::byte> bytes,
                              std::span<float> out) {
@@ -181,14 +192,14 @@ Result<WeightStore> WeightStore::load_gguf(const ModelConfig& config,
             unsupported = true;
             problems.push_back(name + ": type " +
                                std::string(loader::ggml_type_name(static_cast<uint32_t>(t->type))) +
-                               " cannot be dequantised yet");
+                               " is not supported");
         } else {
             plan.push_back({.expected = &e, .tensor = t});
         }
     }
     for (const loader::GgufTensorInfo& t : file.tensors()) {
         if (!used.contains(t.name)) {
-            problems.push_back(t.name + ": unexpected");
+            problems.push_back(printable(t.name) + ": unexpected");
         }
     }
     if (!problems.empty()) {
@@ -200,6 +211,9 @@ Result<WeightStore> WeightStore::load_gguf(const ModelConfig& config,
         }
         if (shown < problems.size()) {
             message += "; and " + std::to_string(problems.size() - shown) + " more";
+        }
+        if (unsupported) {
+            message += "; supported tensor types: " + supported_gguf_types();
         }
         return unsupported && problems.size() == 1 ? Status::unsupported(std::move(message))
                                                    : Status::invalid_argument(std::move(message));

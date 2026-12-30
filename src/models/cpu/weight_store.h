@@ -45,6 +45,9 @@ struct LlamaWeights {
     const float* lm_head = nullptr;     // [vocab, hidden]
 };
 
+// "F32, F16, ...": the GGUF tensor types that load_gguf widens to FP32 (FR-M80, FR-M84).
+std::string supported_gguf_types();
+
 // Owns the FP32 copies. Movable; the pointers in weights() stay valid across moves.
 class WeightStore {
 public:

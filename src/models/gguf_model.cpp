@@ -15,6 +15,7 @@
 
 #include "ulie/gguf.h"
 #include "ulie/model_config.h"
+#include "ulie/printable.h"
 #include "ulie/status.h"
 
 namespace ulie::models {
@@ -31,6 +32,14 @@ struct GgufArch {
 constexpr std::array<GgufArch, 1> kArchs{{
     {.gguf = "qwen3", .architecture = "Qwen3ForCausalLM", .model_type = "qwen3"},
 }};
+
+// Every key ULIE reads of an architecture, after "<arch>.".
+constexpr std::array<std::string_view, 10> kArchKeys = {
+    "block_count",          "context_length",         "embedding_length",
+    "feed_forward_length",  "attention.head_count",   "attention.head_count_kv",
+    "attention.key_length", "attention.value_length", "attention.layer_norm_rms_epsilon",
+    "rope.freq_base",
+};
 
 // A missing key is kInvalidArgument (the file is not a usable model), not kNotFound.
 Status key_error(const Status& s, std::string_view key) {
@@ -87,6 +96,42 @@ Status copy_optional_uint(const loader::GgufFile& f, std::string_view key, nlohm
     return {};
 }
 
+// Another key of the architecture stops the load (FR-M22): it can change the maths, as a sliding
+// window or RoPE scaling does, and the text would be wrong without an error.
+Status check_arch_keys(const loader::GgufFile& f, std::string_view arch) {
+    for (const loader::GgufMetadata& m : f.metadata()) {
+        const std::string_view key = m.key;
+        if (!key.starts_with(arch) || !key.substr(arch.size()).starts_with('.') ||
+            std::ranges::find(kArchKeys, key.substr(arch.size() + 1)) != kArchKeys.end()) {
+            continue;
+        }
+        std::string known;
+        for (const std::string_view k : kArchKeys) {
+            known += (known.empty() ? "" : ", ") + std::string(k);
+        }
+        return Status::unsupported("GGUF key " + printable(key) +
+                                   " is not supported, and without it the output could be wrong; "
+                                   "supported " +
+                                   std::string(arch) + " keys: " + known);
+    }
+    return {};
+}
+
+// llama.cpp's llama-gguf-split writes split.count into every part; 0 and 1 mean a whole model.
+Status check_not_split(const loader::GgufFile& f) {
+    constexpr const char* kKey = "split.count";
+    if (f.find_value(kKey) == nullptr) {
+        return {};
+    }
+    ULIE_ASSIGN_OR_RETURN(const uint64_t parts, need_uint(f, kKey));
+    if (parts > 1) {
+        return Status::unsupported("GGUF key split.count is " + std::to_string(parts) +
+                                   ": this file is one part of a model, which is not supported; "
+                                   "join the parts with llama.cpp's llama-gguf-split --merge");
+    }
+    return {};
+}
+
 struct NamePair {
     std::string_view hf;
     std::string_view gguf;
@@ -120,6 +165,11 @@ constexpr std::array<NamePair, 3> kModelNames{{
 }  // namespace
 
 Result<ModelConfig> gguf_model_config(const loader::GgufFile& file) {
+    if (file.version() != 3) {
+        return Status::unsupported("GGUF version " + std::to_string(file.version()) +
+                                   " is not supported for a model, only version 3 is; convert the "
+                                   "model again with a newer llama.cpp");
+    }
     Result<std::string> arch_name = file.get_string("general.architecture");
     if (!arch_name.ok()) {
         return key_error(arch_name.status(), "general.architecture");
@@ -131,9 +181,11 @@ Result<ModelConfig> gguf_model_config(const loader::GgufFile& file) {
         }
     }
     if (arch == nullptr) {
-        return Status::unsupported("GGUF architecture \"" + *arch_name +
+        return Status::unsupported("GGUF architecture \"" + printable(*arch_name) +
                                    "\" is not supported; supported: qwen3");
     }
+    ULIE_RETURN_IF_ERROR(check_not_split(file));
+    ULIE_RETURN_IF_ERROR(check_arch_keys(file, arch->gguf));
     const std::string p = *arch_name + ".";
 
     const loader::GgufTensorInfo* embed = file.find("token_embd.weight");
@@ -165,9 +217,6 @@ Result<ModelConfig> gguf_model_config(const loader::GgufFile& file) {
                                        " != value_length " + std::to_string(value_len));
         }
         c["head_dim"] = key_len;
-    }
-    if (file.find_value(p + "rope.scaling.type") != nullptr) {
-        return Status::unsupported("GGUF: rope.scaling is not supported yet");
     }
 
     c["tie_word_embeddings"] = file.find("output.weight") == nullptr;

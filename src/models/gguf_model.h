@@ -16,11 +16,12 @@ namespace ulie::models {
 // Hugging Face checkpoint of the same model would carry, then parsed by parse_model_config, so a
 // GGUF model passes the same checks and caps as a safetensors one.
 //
-// Supported: general.architecture "qwen3". Others are kUnsupported: "llama" GGUF files store the
-// q and k projections permuted for llama.cpp's RoPE, which ULIE does not undo yet. Missing or
-// mistyped keys are kInvalidArgument naming the key. tie_word_embeddings is true when the file
-// has no output.weight; vocab_size is the first dim of token_embd.weight; eos_token_ids holds the
-// file's eos, eot and eom ids.
+// Supported: GGUF version 3, one file, general.architecture "qwen3" with the ten keys that describe
+// it. The rest is kUnsupported and named: "llama" GGUF files store the q and k projections permuted
+// for llama.cpp's RoPE, which ULIE does not undo yet; an unknown "qwen3.*" key can change the
+// maths. Missing or mistyped keys are kInvalidArgument naming the key. tie_word_embeddings is true
+// when the file has no output.weight; vocab_size is the first dim of token_embd.weight;
+// eos_token_ids holds the file's eos, eot and eom ids.
 Result<ModelConfig> gguf_model_config(const loader::GgufFile& file);
 
 // The GGUF tensor name of a Hugging Face Llama-layout tensor name, e.g.
