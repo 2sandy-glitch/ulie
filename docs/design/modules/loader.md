@@ -228,7 +228,8 @@ Q8_0 gives exactly the same 16 ids on 5 of 8 prompts, and the 3 others diverge w
 gap is 0.02-0.13 (median gap 1.3); Q4_K_M gives 2 of 8. The done-check compares with llama.cpp's
 ids on the same file, `tests/golden/<manifest>/llama_cpp_greedy.json`
 (`{"prompts": [{"id", "generated_ids"}]}`, input ids from the qwen3-0.6b golden manifest, the
-golden's number of steps, EOS ignored). That file is not made yet: it needs llama.cpp built here.
+golden's number of steps, EOS ignored). That file is not locked yet
+(#42), so the test skips the comparison.
 
 ## Not in v0.1.0
 
