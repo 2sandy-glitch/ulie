@@ -128,6 +128,10 @@ public:
     // The tensor's bytes in the mapping; empty when `info` is not one of this file's tensors.
     [[nodiscard]] std::span<const std::byte> bytes(const GgufTensorInfo& info) const noexcept;
 
+    // Hint: the tensor's bytes are not needed in memory now, as WeightSource::release (RFC-0006).
+    // They stay readable.
+    void release(const GgufTensorInfo& info) const noexcept;
+
 private:
     struct State;
     explicit GgufFile(std::unique_ptr<State> state);

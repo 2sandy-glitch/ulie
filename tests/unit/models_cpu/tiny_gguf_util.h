@@ -72,6 +72,8 @@ struct TinyGguf {
     using Builder = loader::testing::GgufBuilder;
 
     uint32_t layers = 2;
+    uint32_t hidden = 64;  // a multiple of 32, as every row of a Q8_0 matrix
+    uint32_t ffn = 128;
     uint32_t context = 2048;
     std::vector<std::string> tokens = tiny_tokens();
     std::vector<int32_t> token_types = tiny_token_types();
@@ -88,8 +90,8 @@ struct TinyGguf {
         b.kv_string("general.architecture", "qwen3");
         b.kv_u32(p + "block_count", layers);
         b.kv_u32(p + "context_length", context);
-        b.kv_u32(p + "embedding_length", kHidden);
-        b.kv_u32(p + "feed_forward_length", kFfn);
+        b.kv_u32(p + "embedding_length", hidden);
+        b.kv_u32(p + "feed_forward_length", ffn);
         b.kv_u32(p + "attention.head_count", kHeads);
         b.kv_u32(p + "attention.head_count_kv", kKvHeads);
         b.kv_f32(p + "rope.freq_base", 1000000.0F);
@@ -146,8 +148,8 @@ struct TinyGguf {
         nlohmann::json config = {{"architectures", {"Qwen3ForCausalLM"}},
                                  {"model_type", "qwen3"},
                                  {"vocab_size", kTinyVocab},
-                                 {"hidden_size", kHidden},
-                                 {"intermediate_size", kFfn},
+                                 {"hidden_size", hidden},
+                                 {"intermediate_size", ffn},
                                  {"num_hidden_layers", layers},
                                  {"num_attention_heads", kHeads},
                                  {"num_key_value_heads", kKvHeads},
@@ -177,8 +179,6 @@ struct TinyGguf {
     }
 
 private:
-    static constexpr uint32_t kHidden = 64;
-    static constexpr uint32_t kFfn = 128;
     static constexpr uint32_t kHeads = 4;
     static constexpr uint32_t kKvHeads = 2;
     static constexpr uint32_t kHeadDim = 32;
@@ -224,27 +224,27 @@ private:
         };
         constexpr uint64_t q_out = uint64_t{kHeads} * kHeadDim;
         constexpr uint64_t kv_out = uint64_t{kKvHeads} * kHeadDim;
-        add("token_embd.weight", "model.embed_tokens.weight", {kTinyVocab, kHidden});
+        add("token_embd.weight", "model.embed_tokens.weight", {kTinyVocab, hidden});
         // The rows of ids without a token are 0, so a greedy text never holds one, as in real
         // models.
-        std::fill(out.back().q.begin() + std::ptrdiff_t{kTinyEnd + 1} * kHidden, out.back().q.end(),
+        std::fill(out.back().q.begin() + std::ptrdiff_t{kTinyEnd + 1} * hidden, out.back().q.end(),
                   int8_t{0});
         for (uint32_t i = 0; i < layers; ++i) {
             const std::string g = "blk." + std::to_string(i) + ".";
             const std::string h = "model.layers." + std::to_string(i) + ".";
-            add(g + "attn_norm.weight", h + "input_layernorm.weight", {kHidden});
-            add(g + "attn_q.weight", h + "self_attn.q_proj.weight", {q_out, kHidden});
-            add(g + "attn_k.weight", h + "self_attn.k_proj.weight", {kv_out, kHidden});
-            add(g + "attn_v.weight", h + "self_attn.v_proj.weight", {kv_out, kHidden});
-            add(g + "attn_output.weight", h + "self_attn.o_proj.weight", {kHidden, q_out});
+            add(g + "attn_norm.weight", h + "input_layernorm.weight", {hidden});
+            add(g + "attn_q.weight", h + "self_attn.q_proj.weight", {q_out, hidden});
+            add(g + "attn_k.weight", h + "self_attn.k_proj.weight", {kv_out, hidden});
+            add(g + "attn_v.weight", h + "self_attn.v_proj.weight", {kv_out, hidden});
+            add(g + "attn_output.weight", h + "self_attn.o_proj.weight", {hidden, q_out});
             add(g + "attn_q_norm.weight", h + "self_attn.q_norm.weight", {kHeadDim});
             add(g + "attn_k_norm.weight", h + "self_attn.k_norm.weight", {kHeadDim});
-            add(g + "ffn_norm.weight", h + "post_attention_layernorm.weight", {kHidden});
-            add(g + "ffn_gate.weight", h + "mlp.gate_proj.weight", {kFfn, kHidden});
-            add(g + "ffn_up.weight", h + "mlp.up_proj.weight", {kFfn, kHidden});
-            add(g + "ffn_down.weight", h + "mlp.down_proj.weight", {kHidden, kFfn});
+            add(g + "ffn_norm.weight", h + "post_attention_layernorm.weight", {hidden});
+            add(g + "ffn_gate.weight", h + "mlp.gate_proj.weight", {ffn, hidden});
+            add(g + "ffn_up.weight", h + "mlp.up_proj.weight", {ffn, hidden});
+            add(g + "ffn_down.weight", h + "mlp.down_proj.weight", {hidden, ffn});
         }
-        add("output_norm.weight", "model.norm.weight", {kHidden});
+        add("output_norm.weight", "model.norm.weight", {hidden});
         return out;
     }
 

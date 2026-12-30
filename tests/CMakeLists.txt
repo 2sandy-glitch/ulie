@@ -106,6 +106,7 @@ ulie_add_gtest(ulie_models_cpu_tests
     unit/models_cpu/out_of_memory_test.cpp
     unit/models_cpu/gguf_model_test.cpp
     unit/models_cpu/gguf_twin_test.cpp
+    unit/models_cpu/file_pages_test.cpp
   LINK ulie::models_cpu ulie::engine nlohmann_json::nlohmann_json
   LABELS unit)
 # The tiny GGUF model (tiny_gguf_util.h) takes its tokens from the tokenizer tests' helper.
