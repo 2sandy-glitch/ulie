@@ -372,6 +372,15 @@ target_compile_definitions(ulie_app_tests PRIVATE
   ULIE_RESULTS_SCHEMA="${PROJECT_SOURCE_DIR}/src/testkit/results.schema.json"
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 
+# The commands on the tiny GGUF model (RFC-0009); its safetensors twin is the oracle.
+ulie_add_gtest(ulie_gguf_command_tests
+  SOURCES integration/app/generate_gguf_test.cpp
+  LINK ulie_cli ulie::engine ulie::models_cpu ulie::tokenizer nlohmann_json::nlohmann_json
+  LABELS integration)
+target_include_directories(ulie_gguf_command_tests PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops" "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer")
+
 # The test kit's parts (T28): results file and schema, CPU kernel grid with planted bugs, the
 # golden rules with a scripted model; the bench roofline arithmetic (T29).
 ulie_add_gtest(ulie_testkit_tests
