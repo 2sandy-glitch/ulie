@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <mutex>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 
 #include "blas/blas_loader.h"
@@ -197,15 +196,7 @@ void register_gpu_ops(ops::OpsRegistry& registry) {
                   .name = "generic",
                   .rank = ops::kRankGeneric,
                   .needs = {}});
-    // INT4 weights (T47): the kernel for many rows of A comes first (ops/q4_pick.h).
-    for (const std::string_view name : {ops::kQ4Widen, ops::kQ4Direct}) {
-        registry.add({.op = ops::OpKind::kGemm,
-                      .device = kKind,
-                      .dtype = DType::kI4,
-                      .name = name,
-                      .rank = ops::kRankGeneric,
-                      .needs = {}});
-    }
+    ops::add_q4_kernels(registry, kKind);  // INT4 weights (T47)
     for (const ops::OpKind op : {ops::OpKind::kGemm, ops::OpKind::kEmbedding, ops::OpKind::kRmsNorm,
                                  ops::OpKind::kAdd, ops::OpKind::kSiluMul, ops::OpKind::kRope}) {
         registry.add({.op = op,

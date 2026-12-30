@@ -6,21 +6,17 @@
 // every device. One source, two builds.
 
 #include <algorithm>
-#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <string_view>
 
 #include "gpu_compat.h"
-#include "gpu_device.h"
 #include "gpu_errors.h"
 #include "gpu_ops.h"
-#include "kernels/half_bits.cuh"
+#include "kernels/q4_weights.cuh"
 #include "ops/device.h"
 #include "ops/gemm_args.h"
 #include "ops/gemm_q4_args.h"
-#include "ulie/dtype.h"
 #include "ulie/status.h"
 #include "vendor.h"
 
@@ -31,32 +27,6 @@ namespace {
 constexpr int kBlock = 128;  // a multiple of every warp size (32, 64)
 constexpr int kTiles = 4;    // tiles per block, whatever the warp size: the host sizes the grid
 constexpr int kWord = static_cast<int>(ops::kQ4CodesPerWord);  // codes per 32-bit load
-
-// Q4Weights as a kernel argument.
-struct Q4View {
-    const uint8_t* codes;
-    const uint16_t* scales;
-    const uint8_t* zeros;  // null: every zero point is 8
-    size_t row_bytes;
-    size_t groups;
-    int n;
-    int k;
-    int group_shift;  // column >> group_shift is its group
-    bool bf16;
-};
-
-// The scale and the zero point of one group.
-struct Q4Group {
-    float scale;
-    uint32_t zero;
-};
-
-__device__ __forceinline__ Q4Group read_group(const Q4View& w, size_t row, int col) {
-    const size_t g = row * w.groups + static_cast<size_t>(col >> w.group_shift);
-    const uint16_t bits = w.scales[g];
-    return {.scale = w.bf16 ? bf16_bits_to_f32_dev(bits) : f16_finite_to_f32_dev(bits),
-            .zero = w.zeros != nullptr ? w.zeros[g] : static_cast<uint32_t>(ops::kQ4SymmetricZero)};
-}
 
 // Four neighbouring values of a row of A. One 16-byte load where the row is aligned for it.
 template <bool kAligned>
@@ -195,53 +165,6 @@ __global__ void dequant_q4_kernel(Q4View w, size_t first_row, float* out) {
         const Q4Group g = read_group(w, first_row + r, c);
         row[c] = g.scale * static_cast<float>(static_cast<int>(code) - static_cast<int>(g.zero));
     }
-}
-
-Status refuse(const ops::Device& device, const char* op, std::string_view why) {
-    return Status::invalid_argument(device.id() + ": " + op + ": " + std::string(why));
-}
-
-Status check_weights(const ops::Device& device, const char* op, const Q4Weights& w) {
-    if (const std::string_view why = ops::q4_problem(w); !why.empty()) {
-        return refuse(device, op, why);
-    }
-    if (w.n > static_cast<size_t>(INT_MAX) || w.stride > static_cast<size_t>(INT_MAX)) {
-        return refuse(device, op, "size over INT_MAX");
-    }
-    return {};
-}
-
-Status check_gemm(const ops::Device& device, const char* op, const GemmQ4Args& g) {
-    if (g.a == nullptr || g.c == nullptr || g.lda < g.w.k || g.ldc < g.w.n) {
-        return refuse(device, op, "null buffer or leading dimension too small");
-    }
-    return check_weights(device, op, g.w);
-}
-
-// Makes `device` the current one of this thread.
-Status make_current(const ops::Device& device, const char* op) {
-    const int ordinal = device_ordinal(device);
-    if (ordinal < 0) {
-        return refuse(device, op, "needs a GPU device");
-    }
-    return to_status(static_cast<cudaError_t>(use_device(ordinal)),
-                     device.id() + ": cudaSetDevice");
-}
-
-Q4View view_of(const Q4Weights& w) {
-    int shift = 31;  // one group: every column is in group 0
-    if (w.group < w.k) {
-        shift = w.group == 32 ? 5 : w.group == 64 ? 6 : 7;
-    }
-    return {.codes = w.codes,
-            .scales = w.scales,
-            .zeros = w.zeros,
-            .row_bytes = w.stride / 2,
-            .groups = w.groups(),
-            .n = static_cast<int>(w.n),
-            .k = static_cast<int>(w.k),
-            .group_shift = shift,
-            .bf16 = w.scale_type == DType::kBF16};
 }
 
 // Queues the product for the rows [first, first + rows) of A in tiles of kRows x kOutputs.

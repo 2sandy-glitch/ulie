@@ -17,6 +17,9 @@ namespace ulie::ops {
 inline constexpr std::string_view kQ4Direct = "q4_direct";  // reads the packed weights: few rows
 inline constexpr std::string_view kQ4Widen = "q4_widen";    // widens them for the FP32 GEMM: many
 
+// Adds the INT4 kernels of a GPU backend to `registry`, the one for many rows first.
+void add_q4_kernels(OpsRegistry& registry, DeviceKind device);
+
 // The INT4 kernels of one device.
 struct Q4Choice {
     std::size_t direct_rows = 0;  // up to this many rows of activations use q4_direct

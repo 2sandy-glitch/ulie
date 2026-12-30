@@ -22,6 +22,12 @@ constexpr std::size_t kDirectRows = 32;
 
 }  // namespace
 
+void add_q4_kernels(OpsRegistry& registry, DeviceKind device) {
+    for (const std::string_view name : {kQ4Widen, kQ4Direct}) {
+        registry.add({.op = OpKind::kGemm, .device = device, .dtype = DType::kI4, .name = name});
+    }
+}
+
 Result<Q4Choice> choose_q4(const OpsRegistry& registry, const DeviceCaps& caps,
                            std::string_view device_id, const SelectOptions& options) {
     ULIE_ASSIGN_OR_RETURN(const Selection s,
