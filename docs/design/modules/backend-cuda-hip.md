@@ -169,7 +169,7 @@ Checked on the RTX A4000 (cuBLAS):
 | Planted bugs | gate/up swap caught by the goldens. Dropping the q bias is caught only by the twin test, because the tiny-qwen2.5 biases are all zero |
 
 There is no GPU activation tolerance yet (the owner sets it), so logit errors are reported for
-information only. FP32 weights only; BF16 and INT4 on the GPU come later (T38, T49).
+information only. FP32 weights only; 16-bit, INT8 and INT4 weights came later (ST8, T39, T47; see [models](models.md)).
 
 ## As built (ST8, branch feat/ST8-bf16-weights)
 

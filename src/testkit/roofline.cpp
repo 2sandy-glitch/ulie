@@ -27,13 +27,19 @@ double layer_linear_params(const ModelShape& s) {
     return q + kv + o + mlp;
 }
 
-double decode_bytes_per_token(const ModelShape& s, double context, double weight_bytes,
+double int4_weight_bytes(double group, bool symmetric) {
+    return 0.5 + ((symmetric ? 2.0 : 3.0) / group);
+}
+
+double decode_bytes_per_token(const ModelShape& s, double context, const WeightBytes& weights,
                               double kv_bytes) {
-    const double linear = (s.layers * layer_linear_params(s)) + (s.vocab * s.hidden);
+    const double projections = s.layers * layer_linear_params(s);
+    const double lm_head = s.vocab * s.hidden;
     const double norms = ((2.0 * s.layers) + 1.0) * s.hidden;
     const double embedding_row = s.hidden;
     const double kv_per_token = 2.0 * s.layers * s.kv_heads * s.head_dim;  // K and V, all layers
-    return (weight_bytes * (linear + norms + embedding_row)) +
+    return (weights.projections * projections) +
+           (weights.tables * (lm_head + norms + embedding_row)) +
            (kv_bytes * kv_per_token * (context + 1.0));
 }
 

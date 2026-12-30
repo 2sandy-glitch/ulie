@@ -216,6 +216,25 @@ Checked on the RTX A4000:
 `ctest -LE golden` 900 of 900 (20 skipped) and `ulie_gpu_golden_tests` 94 of 94 (4 skipped, no extra model)
 pass with CUDA. HIP compiles for gfx90a and gfx1100 with `-Werror`; no AMD GPU run.
 
+## As built (T47, branch feat/T47-int4-direct)
+
+INT4 weights of GPTQ and AWQ checkpoints on the GPU, without tensor cores. A local draft of RFC-0008, which is
+still in review. `kernels/weights_q4.cu`, one source for CUDA and HIP.
+
+| Op | Used | What |
+|---|---|---|
+| `gemm_q4_direct` | Up to 32 rows | Multiplies straight from the packed weights, read once per 8 rows; sums in FP32 |
+| `gemm_q4_widen` | More rows | Widens rows into a 32 MB buffer (`dequant_q4`), then runs the FP32 GEMM |
+
+| Rule | Value |
+|---|---|
+| Layout | `ops/gemm_q4_args.h`: two codes per byte, one FP16 or BF16 scale and one zero point per group |
+| Groups | 32, 64, 128 columns or the whole row |
+| Choice | `ops/q4_pick.h`, from the number of rows. 32 is the INT8 value, not a measured one |
+| Override | `force-impl gemm:q4_direct` or `gemm:q4_widen` serves every number of rows |
+
+Not measured yet: the switch point, model speed, and any run on the RTX A4000. No AMD card has run it.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md). Built into [backend-cpu](backend-cpu.md) and

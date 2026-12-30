@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,6 +14,8 @@
 
 #include "common/strict_json.h"
 #include "config_fields.h"
+#include "int4_checkpoint.h"
+#include "int4_config_reader.h"
 #include "llama_layout_normaliser.h"
 #include "ulie/log.h"
 #include "ulie/model_registry.h"
@@ -69,14 +72,23 @@ std::span<const int64_t> ModelConfig::stop_token_ids() const noexcept {
     return eos_token_ids;
 }
 
-Result<ModelConfig> parse_model_config(std::string_view config_json) {
+namespace {
+
+// With `int4`, a quantization_config is read into it and taken out of the JSON,
+// and the rest is a normal config. Without it, the normaliser refuses the key.
+Result<ModelConfig> parse_config(std::string_view config_json, std::optional<Int4Config>* int4) {
     auto parsed = loader::detail::parse_strict_json(config_json, kMaxConfigBytes, kMaxConfigDepth);
     if (!parsed.ok()) {
         return Status::parse_error("config.json: " + std::string(parsed.status().message()));
     }
-    const nlohmann::json& root = *parsed;
+    nlohmann::json& root = *parsed;
     if (!root.is_object()) {
         return Status::parse_error("config.json: the top level must be a JSON object");
+    }
+    if (const auto q = root.find("quantization_config");
+        int4 != nullptr && q != root.end() && !q->is_null()) {
+        ULIE_ASSIGN_OR_RETURN(*int4, read_int4_config(*q));
+        root.erase(q);
     }
     detail::ConfigFields fields(root, "config.json");
     ULIE_ASSIGN_OR_RETURN(const std::string architecture, read_architecture(fields));
@@ -92,6 +104,18 @@ Result<ModelConfig> parse_model_config(std::string_view config_json) {
         fields.log_unused();
     }
     return config;
+}
+
+}  // namespace
+
+Result<ModelConfig> parse_model_config(std::string_view config_json) {
+    return parse_config(config_json, nullptr);
+}
+
+Result<CheckpointConfig> parse_checkpoint_config(std::string_view config_json) {
+    CheckpointConfig c;
+    ULIE_ASSIGN_OR_RETURN(c.model, parse_config(config_json, &c.int4));
+    return c;
 }
 
 }  // namespace ulie::models

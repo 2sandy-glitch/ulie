@@ -46,7 +46,7 @@ struct Config {
     std::string cpu_simd;        // "auto", "scalar", "avx2", "avx512" or "neon" (ULIE_CPU_SIMD)
     std::string force_impl;  // "op:impl[,op:impl]" (ULIE_FORCE_IMPL); checked by the ops registry
     std::string device;      // "auto", "cpu", "cuda:N" or "hip:N" (T25)
-    std::string gpu_weight_dtype;  // "auto", "f32", "bf16" or "f16" (#59, ST8)
+    std::string gpu_weight_dtype;  // "auto", "f32", "bf16", "f16", "int8" or "int4" (#59, T47)
     int64_t max_num_seqs = 0;
     int64_t max_num_batched_tokens = 0;
     std::string decode_graphs;      // "auto", "on" or "off": GPU decode steps as graphs (ST1)

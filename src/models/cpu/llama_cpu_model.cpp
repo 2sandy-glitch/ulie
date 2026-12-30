@@ -27,10 +27,13 @@
 #include "models/cpu/linear.h"
 #include "models/cpu/weight_store.h"
 #include "models/gguf_model.h"
+#include "models/int4_checkpoint.h"
+#include "models/int4_config.h"
 #include "ulie/gguf.h"
 #include "ulie/loader.h"
 #include "ulie/log.h"
 #include "ulie/model_config.h"
+#include "ulie/model_weights.h"
 #include "ulie/status.h"
 
 namespace ulie::models::cpu {
@@ -105,17 +108,22 @@ Result<LlamaCpuModel> LlamaCpuModel::load(const std::filesystem::path& model_dir
 Result<LlamaCpuModel> LlamaCpuModel::load(const std::filesystem::path& model_dir, Logger* logger,
                                           const ulie::cpu::CpuKernels& kernels) {
     const auto start = std::chrono::steady_clock::now();
-    ULIE_ASSIGN_OR_RETURN(ModelConfig config, load_model_config(model_dir));
+    ULIE_ASSIGN_OR_RETURN(CheckpointConfig checkpoint, load_checkpoint_config(model_dir));
+    ModelConfig& config = checkpoint.model;
+    const Int4Config* int4 = checkpoint.int4 ? &*checkpoint.int4 : nullptr;
     ULIE_ASSIGN_OR_RETURN(const std::unique_ptr<loader::WeightSource> source,
                           loader::WeightSource::open_safetensors(model_dir));
     // Out of memory while widening the weights to FP32 is a typed error, not a crash: the
     // partly loaded store is freed by the unwind before the error is built.
     const auto load_weights = [&]() -> Result<WeightStore> {
         try {
-            return WeightStore::load(config, *source);
+            return WeightStore::load(config, *source, int4);
         } catch (const std::bad_alloc&) {
             std::size_t floats = 0;
-            for (const loader::TensorInfo& t : source->tensors()) {
+            for (const ExpectedTensor& t : expected_weights(config)) {
+                if (config.tie_word_embeddings && t.name == "lm_head.weight") {
+                    continue;  // not loaded
+                }
                 floats += static_cast<std::size_t>(std::accumulate(
                     t.shape.begin(), t.shape.end(), int64_t{1}, std::multiplies<>()));
             }
@@ -131,12 +139,14 @@ Result<LlamaCpuModel> LlamaCpuModel::load(const std::filesystem::path& model_dir
     if (logger != nullptr) {
         const std::chrono::duration<double, std::milli> ms =
             std::chrono::steady_clock::now() - start;
-        logger->info("models", "model loaded",
-                     {{"architecture", model.config().architecture},
-                      {"layers", model.config().num_hidden_layers},
-                      {"dtype", std::string("f32")},
-                      {"weights_bytes", static_cast<int64_t>(bytes)},
-                      {"load_ms", ms.count()}});
+        logger->info(
+            "models", "model loaded",
+            {{"architecture", model.config().architecture},
+             {"layers", model.config().num_hidden_layers},
+             {"dtype", std::string("f32")},
+             {"stored", std::string(int4 != nullptr ? int4_format_name(int4->format) : "float")},
+             {"weights_bytes", static_cast<int64_t>(bytes)},
+             {"load_ms", ms.count()}});
     }
     return model;
 }

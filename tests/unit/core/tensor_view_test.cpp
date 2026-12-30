@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <numeric>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -146,6 +147,14 @@ TEST(TensorView, OverflowDetected) {
     // numel = 2^60 with i8: 2^60 bytes is a valid description (nothing is allocated).
     auto ok = TensorView::make_contiguous(&x, DType::kI8, {int64_t{1} << 30, int64_t{1} << 30});
     EXPECT_TRUE(ok.ok());
+}
+
+TEST(TensorView, RefusesPackedInt4) {
+    uint8_t x = 0;
+    const auto r = TensorView::make_contiguous(&x, DType::kI4, {2});
+    ASSERT_FALSE(r.ok());
+    EXPECT_EQ(r.status().code(), ErrorCode::kInvalidArgument);
+    EXPECT_NE(r.status().message().find("i4"), std::string_view::npos) << r.status().to_string();
 }
 
 TEST(TensorView, StridedFactoryValidates) {

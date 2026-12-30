@@ -137,6 +137,12 @@ equals dense bit for bit and the double oracle within 1e-4/1e-5; a window over t
 equals full attention; nulled blocks before the window give the same output; a window of 1
 returns the token's own value. An off-by-one window fails them.
 
+## As built (T47, branch feat/T47-int4-direct)
+
+`gemm/gemm_q4_ref.cpp` is the CPU reference of the INT4 GEMM: it reads the packed layout of
+[kernels](kernels.md) and is the twin of `q4_direct` and `q4_widen`. The CPU model does not use it; it
+widens INT4 weights to FP32 at load.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md), [kernels](kernels.md) (CPU kernels), a BLAS

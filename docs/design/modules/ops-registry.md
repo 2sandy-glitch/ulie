@@ -162,6 +162,12 @@ vendor entry once with a 1x1x1 product, as for FP32; if it fails, the generic ke
 `warn` line. A BLAS library without `GemmEx` still loads and serves FP32. The FP32 entries are
 unchanged. Weight-type choice: [models](models.md#as-built-st8-branch-featst8-bf16-weights).
 
+## As built (T47, branch feat/T47-int4-direct)
+
+GEMM has two entries for `I4` weights, `q4_direct` and `q4_widen`. `choose_q4` (`src/ops/q4_pick.h`) takes
+`q4_direct` up to 32 rows and `q4_widen` above. The 32 is the INT8 value, not a measurement. Forcing
+`gemm:q4_direct` or `gemm:q4_widen` uses that kernel for every row count.
+
 ## Depends on
 
 [core](core.md), the `DeviceCaps` type from the device layer. No vendor headers.

@@ -34,13 +34,22 @@ TEST(Roofline, LayerLinearParamsCountEveryProjection) {
 TEST(Roofline, DecodeBytesAreWeightsPlusTheKvCache) {
     // Weights: (2 x 144 + LM head 10x4) + norms (2x2+1)x4 + one embedding row 4 = 352, x 4 bytes.
     // KV: 2 (K,V) x 2 layers x 1 head x 2 dims = 8 floats per token, 3 cached + 1 new, x 4 bytes.
-    EXPECT_DOUBLE_EQ(ulie::testkit::decode_bytes_per_token(small_shape(), 3.0, 4.0),
+    EXPECT_DOUBLE_EQ(ulie::testkit::decode_bytes_per_token(small_shape(), 3.0, {4.0, 4.0}),
                      (352.0 * 4.0) + (8.0 * 4.0 * 4.0));
-    EXPECT_DOUBLE_EQ(ulie::testkit::decode_bytes_per_token(small_shape(), 0.0, 2.0),
+    EXPECT_DOUBLE_EQ(ulie::testkit::decode_bytes_per_token(small_shape(), 0.0, {2.0, 2.0}),
                      (352.0 * 2.0) + (8.0 * 4.0));
     // int8 KV (ST2) with head_dim 2: keys 2 bytes, values 1 plus 4 / 2 for the row's scale.
-    EXPECT_DOUBLE_EQ(ulie::testkit::decode_bytes_per_token(small_shape(), 3.0, 4.0, 2.5),
+    EXPECT_DOUBLE_EQ(ulie::testkit::decode_bytes_per_token(small_shape(), 3.0, {4.0, 4.0}, 2.5),
                      (352.0 * 4.0) + (8.0 * 4.0 * 2.5));
+    // INT4 projections (T47), everything else in 16 bits: 288 projection weights, 64 others.
+    EXPECT_DOUBLE_EQ(ulie::testkit::decode_bytes_per_token(small_shape(), 0.0, {0.5, 2.0}),
+                     (288.0 * 0.5) + (64.0 * 2.0) + (8.0 * 4.0));
+}
+
+TEST(Roofline, Int4WeightBytesCountTheScaleAndTheZeroPoint) {
+    // Groups of 128: 64 bytes of codes, 2 of the scale, 1 of the zero point.
+    EXPECT_DOUBLE_EQ(ulie::testkit::int4_weight_bytes(128.0, false), 67.0 / 128.0);
+    EXPECT_DOUBLE_EQ(ulie::testkit::int4_weight_bytes(32.0, true), 18.0 / 32.0);
 }
 
 TEST(Roofline, PrefillFlopsAreLinearAttentionAndOneLmHead) {

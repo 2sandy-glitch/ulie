@@ -15,6 +15,7 @@
 #include "ulie/model_config.h"
 #include "ulie/model_weights.h"
 #include "ulie/status.h"
+#include "weight_check.h"
 
 namespace ulie::models {
 
@@ -45,12 +46,15 @@ void append_section(std::string& msg, std::string_view title,
 
 }  // namespace
 
-WeightReport check_weights(const ModelConfig& config, const loader::WeightSource& weights) {
+namespace detail {
+
+WeightReport check_tensor_rules(std::span<const TensorRule> rules,
+                                const loader::WeightSource& weights) {
     WeightReport report;
-    const std::vector<ExpectedTensor> expected = expected_weights(config);
     std::unordered_set<std::string_view> known;
-    known.reserve(expected.size());
-    for (const ExpectedTensor& e : expected) {
+    known.reserve(rules.size());
+    for (const TensorRule& rule : rules) {
+        const ExpectedTensor& e = rule.tensor;
         known.insert(e.name);
         const loader::TensorInfo* t = weights.find(e.name);
         if (t == nullptr) {
@@ -63,9 +67,10 @@ WeightReport check_weights(const ModelConfig& config, const loader::WeightSource
             report.wrong_shape.push_back(e.name + ": shape " + shape_text(t->shape) +
                                          ", expected " + shape_text(e.shape));
         }
-        if (!is_float_weight(t->dtype)) {
+        if (rule.integer ? t->dtype != DType::kI32 : !is_float_weight(t->dtype)) {
             report.wrong_dtype.push_back(e.name + ": " + std::string(dtype_name(t->dtype)) +
-                                         ", expected f32, f16 or bf16");
+                                         ", expected " +
+                                         (rule.integer ? "i32" : "f32, f16 or bf16"));
         }
     }
     // tensors() is sorted by name, so the unexpected list is sorted too.
@@ -77,14 +82,13 @@ WeightReport check_weights(const ModelConfig& config, const loader::WeightSource
     return report;
 }
 
-Status validate_weights(const ModelConfig& config, const loader::WeightSource& weights) {
-    const WeightReport r = check_weights(config, weights);
+Status report_status(const WeightReport& r, std::string_view architecture) {
     if (r.ok()) {
         return {};
     }
     const size_t count =
         r.missing.size() + r.wrong_shape.size() + r.wrong_dtype.size() + r.unexpected.size();
-    std::string msg = "weights do not match " + config.architecture +
+    std::string msg = "weights do not match " + std::string(architecture) +
                       " config.json: " + std::to_string(count) +
                       (count == 1 ? " problem" : " problems");
     append_section(msg, "missing", r.missing);
@@ -92,6 +96,20 @@ Status validate_weights(const ModelConfig& config, const loader::WeightSource& w
     append_section(msg, "wrong dtype", r.wrong_dtype);
     append_section(msg, "unexpected (not used by this architecture)", r.unexpected);
     return Status::invalid_argument(std::move(msg));
+}
+
+}  // namespace detail
+
+WeightReport check_weights(const ModelConfig& config, const loader::WeightSource& weights) {
+    std::vector<detail::TensorRule> rules;
+    for (ExpectedTensor& e : expected_weights(config)) {
+        rules.push_back({.tensor = std::move(e)});
+    }
+    return detail::check_tensor_rules(rules, weights);
+}
+
+Status validate_weights(const ModelConfig& config, const loader::WeightSource& weights) {
+    return detail::report_status(check_weights(config, weights), config.architecture);
 }
 
 }  // namespace ulie::models

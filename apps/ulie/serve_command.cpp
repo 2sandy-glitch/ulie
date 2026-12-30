@@ -27,6 +27,7 @@
 #include "engine/engine.h"
 #include "kv_cache/blocks/block_pool.h"
 #include "models/cpu/llama_cpu_model.h"
+#include "models/int4_checkpoint.h"
 #include "ops/device.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
@@ -89,6 +90,7 @@ struct Backend {
     std::unique_ptr<models::gpu::GpuLlamaModel> gpu_model;
 #endif
     models::ModelConfig config;  // of the real model
+    bool int4_weights = false;   // a GPTQ or AWQ checkpoint; read for a GPU only (T47)
     server::ModelCard card;
     int64_t model_max_len = 0;
 
@@ -200,11 +202,12 @@ int load_backend(const Config& config, const ServeArgs& args, Backend& backend, 
     on_gpu = backend.device != nullptr;  // run_serve loads the weights onto the device
 #endif
     if (on_gpu) {
-        auto model_config = models::load_model_config(dir);
-        if (!model_config.ok()) {
-            return fail(err, kExitModelLoad, model_config.status().to_string());
+        auto checkpoint = models::load_checkpoint_config(dir);
+        if (!checkpoint.ok()) {
+            return fail(err, kExitModelLoad, checkpoint.status().to_string());
         }
-        backend.config = std::move(model_config).value();
+        backend.config = std::move(checkpoint->model);
+        backend.int4_weights = checkpoint->int4.has_value();
     } else {
         auto model = models::cpu::LlamaCpuModel::load(dir, &log, *backend.kernels);
         if (!model.ok()) {
@@ -376,8 +379,8 @@ int run_serve(const Config& config, const ServeArgs& args, std::ostream& out, st
             if (!forced.ok()) {
                 return fail(err, kExitUsage, std::string(forced.status().message()));
             }
-            const Result<DType> weight_dtype =
-                models::gpu::pick_weight_dtype(config.gpu_weight_dtype, *backend.device, &log);
+            const Result<DType> weight_dtype = models::gpu::pick_weight_dtype(
+                config.gpu_weight_dtype, backend.int4_weights, *backend.device, &log);
             if (!weight_dtype.ok()) {
                 return fail(err, kExitUsage, std::string(weight_dtype.status().message()));
             }

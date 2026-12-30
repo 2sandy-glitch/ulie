@@ -10,6 +10,10 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ### Added
 
+- GPTQ and AWQ INT4 checkpoints on the GPU, task T47: the projections stay in 4 bits. New value `int4` for
+  `gpu-weight-dtype`; `auto` picks it for such a checkpoint. Checkpoints with an activation order are refused.
+- GPTQ and AWQ INT4 checkpoints on the CPU, task T46: `ulie generate` and `ulie serve` load them and
+  widen the weights to FP32. Packings that are not built are refused by name. GPU kernels follow.
 - GGUF header parser in safe Rust (RFC-0004, D41, #92): a std-only crate with no `unsafe`
   (`src/loader/gguf/rust/`), called through the Rust shim. Selected with `-DULIE_GGUF_RUST=ON`
   (default OFF while both parsers exist); every GGUF reader test runs against both parsers, and the
@@ -61,6 +65,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   before, they were accepted and failed with 500 (T40).
 - `ulie serve` starts one HTTP thread per running and waiting request, so clients over the limits get
   their 503 instead of waiting for a thread (T40).
+- INT8 weights on the GPU, task T39 (#50): `gpu-weight-dtype int8` quantises the layer projections while
+  a BF16, FP16 or FP32 checkpoint loads. About half the memory of BF16; lossy, never picked by `auto`.
 - 16-bit weights on the GPU, task ST8 (#59): new setting `gpu-weight-dtype` (`auto`, `f32`, `bf16`,
   `f16`; default `auto`, `ULIE_GPU_WEIGHT_DTYPE`, `--gpu-weight-dtype`) for `ulie serve` and
   `ulie bench`. `auto` stores the projection, embedding and LM-head weights in BF16 when the GPU

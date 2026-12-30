@@ -10,6 +10,7 @@
 
 #include "ops/device.h"
 #include "ops/gemm_args.h"
+#include "ops/gemm_q4_args.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
 #include "ulie/dtype.h"
@@ -61,6 +62,65 @@ Status gemm_w16_generic(ops::Device& device, const GemmW16Args& g, ops::Stream& 
 Status embedding_w16(ops::Device& device, const uint16_t* table, DType w_dtype, size_t vocab,
                      size_t dim, const int32_t* ids, size_t n_ids, float* out, unsigned* bad_ids,
                      ops::Stream& stream);
+
+// ---- INT8 weights (#50, T39, RFC-0007; kernels/weights_q8.cu) ----------
+
+// Values per scale: models/quantize_q8.h makes the weights.
+inline constexpr size_t kQ8Group = 32;
+
+// C [m, n] = A [m, k] * W^T + beta * C, A and C in FP32. W is packed INT8: n rows of k values
+// rounded up to whole groups of kQ8Group, value = w * scale of its group (FP16 bits).
+struct GemmQ8Args {
+    size_t m = 0;
+    size_t n = 0;
+    size_t k = 0;
+    const float* a = nullptr;
+    size_t lda = 0;  // >= k
+    const int8_t* w = nullptr;
+    const uint16_t* scale = nullptr;
+    float beta = 0.0F;  // 0: C is only written
+    float* c = nullptr;
+    size_t ldc = 0;  // >= n
+};
+
+// Reads the packed weights directly, once per 8 rows of A, and sums in FP32: for decode and small
+// batches. kInvalidArgument for null buffers and bad sizes.
+Status gemm_q8(ops::Device& device, const GemmQ8Args& g, ops::Stream& stream);
+
+// out [rows, k] = w * scale in FP32, packed: large batches widen some rows, then use an FP32 GEMM.
+Status dequant_q8(ops::Device& device, const int8_t* w, const uint16_t* scale, size_t rows,
+                  size_t k, float* out, ops::Stream& stream);
+
+// ---- INT4 weights (T47, RFC-0008; kernels/weights_q4.cu) ----------
+
+using Q4Weights = ops::Q4Weights;
+using GemmQ4Args = ops::GemmQ4Args;
+
+// "q4_direct": C = A * W^T + beta * C straight from the packed weights, which are read once per 8
+// rows of A, summed in FP32: for decode and small batches. kInvalidArgument for null buffers, bad
+// sizes and weights that ops::q4_problem refuses.
+Status gemm_q4_direct(ops::Device& device, const GemmQ4Args& g, ops::Stream& stream);
+
+// The FP32 values that a model widens at a time (32 MB of scratch memory).
+inline constexpr size_t kWidenFloats = size_t{1} << 23;
+
+// Scratch memory and the FP32 GEMM for gemm_q4_widen.
+struct Q4WidenWork {
+    float* rows = nullptr;  // device memory for `floats` values, at least one row of W
+    size_t floats = 0;
+    bool vendor = false;  // gemm_vendor, else gemm_generic
+};
+
+// "q4_widen": the same product for large batches. Widens as many rows of W as fit into the scratch
+// memory, multiplies them with the FP32 GEMM, and goes on with the next rows. Errors: those of
+// gemm_q4_direct and of the GEMM; kInvalidArgument when the scratch holds less than a row.
+Status gemm_q4_widen(ops::Device& device, const GemmQ4Args& g, const Q4WidenWork& work,
+                     ops::Stream& stream);
+
+// out [rows, k] = rows first_row to first_row + rows - 1 of W in FP32, exactly as
+// cpu::dequant_q4_ref.
+Status dequant_q4(ops::Device& device, const Q4Weights& w, size_t first_row, size_t rows,
+                  float* out, ops::Stream& stream);
 
 // ---- Kernels of T22 (kernels/basic_ops.cu), FP32, each the GPU form of its CPU twin -------------
 
@@ -244,7 +304,8 @@ Status sample(ops::Device& device, const float* logits, size_t n_rows, size_t vo
 
 // Adds this backend's entries to `registry`: gemm "cublas" / "hipblas" at rank 1 when the vendor
 // BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope, all
-// FP32; plus bf16 and f16 entries for gemm (vendor when it has GemmEx, and generic) and embedding.
+// FP32; plus bf16 and f16 entries for gemm (vendor when it has GemmEx, and generic) and embedding,
+// an i8 gemm, and the i4 gemms "q4_widen" and "q4_direct" (ops/q4_pick.h chooses between them).
 void register_gpu_ops(ops::OpsRegistry& registry);
 
 // The ops the GPU forward (models/gpu) selects from the registry. Attention and its softmax run in

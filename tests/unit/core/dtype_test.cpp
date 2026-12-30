@@ -38,6 +38,24 @@ TEST(DType, UnknownValueHasSizeZeroAndIsInvalid) {
     }
 }
 
+TEST(DType, Bits) {
+    EXPECT_EQ(ulie::dtype_bits(DType::kI4), 4U);
+    for (const DType d : kAll) {
+        EXPECT_EQ(ulie::dtype_bits(d), 8 * ulie::dtype_size(d)) << ulie::dtype_name(d);
+    }
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): outside the enum on purpose
+    EXPECT_EQ(ulie::dtype_bits(static_cast<DType>(99)), 0U);
+}
+
+// INT4 weights share bytes, so an element has no address and no tensor, file or setting can name
+// the type.
+TEST(DType, I4IsNotATensorType) {
+    EXPECT_EQ(ulie::dtype_name(DType::kI4), "i4");
+    EXPECT_EQ(ulie::dtype_size(DType::kI4), 0U);
+    EXPECT_FALSE(ulie::is_valid_dtype(DType::kI4));
+    EXPECT_FALSE(ulie::parse_dtype("i4").ok());
+}
+
 TEST(DType, Names) {
     EXPECT_EQ(ulie::dtype_name(DType::kF32), "f32");
     EXPECT_EQ(ulie::dtype_name(DType::kF16), "f16");

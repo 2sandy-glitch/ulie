@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "models/cpu/aligned_floats.h"
+#include "models/int4_config.h"
 #include "ulie/gguf.h"
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
@@ -48,11 +49,14 @@ struct LlamaWeights {
 // Owns the FP32 copies. Movable; the pointers in weights() stay valid across moves.
 class WeightStore {
 public:
-    // Validates `source` against `config` (models::validate_weights: names, shapes, dtypes), then
-    // converts every tensor the forward pass reads to FP32: F32 is copied, BF16 and F16 are widened
-    // exactly. A tied model reads its embedding table as lm_head; a stored lm_head.weight is then
-    // not loaded. Errors: kInvalidArgument listing every weight problem.
-    static Result<WeightStore> load(const ModelConfig& config, const loader::WeightSource& source);
+    // Validates `source` against `config` (models::validate_weights: names,
+    // shapes, dtypes), then converts every tensor the forward pass reads to FP32:
+    // F32 is copied, BF16 and F16 are widened exactly. A tied model reads its
+    // embedding table as lm_head; a stored lm_head.weight is then not loaded.
+    // Errors: kInvalidArgument listing every weight problem. With `int4`,
+    // projections may be packed INT4 tensors (T46); they are widened to FP32 too.
+    static Result<WeightStore> load(const ModelConfig& config, const loader::WeightSource& source,
+                                    const Int4Config* int4 = nullptr);
 
     // The same store from a llama.cpp GGUF file (T44): each tensor of expected_weights(config),
     // found under its GGUF name (gguf_tensor_name), is dequantised to FP32 once

@@ -80,6 +80,7 @@ Options: `--golden DIR` (required: the model's correctness gate and its id), `--
 | Scenario id | What it measures | Roofline % against |
 |---|---|---|
 | `kernel.add`, `kernel.silu_mul`, `kernel.rms_norm` | The op's bandwidth on 64 Mi FP32 elements | Measured bandwidth |
+| `kernel.gemm_q4` (GPU) | The two INT4 kernels for 1 to 512 rows, and `crossing_rows`: from where widening is faster | Packed weight bytes of one row / bandwidth |
 | `decode-b1` | One request: 128-token prompt, then 128 new tokens: tokens/s, time per token, TTFT | Bandwidth / bytes per token |
 | `prefill-512` | One request with a 512-token prompt: tokens/s, TTFT | FP32 GEMM peak |
 | `serve-8` | 8 requests submitted together (128-token prompts, 128 new tokens): throughput, TTFT and inter-token latency p50/p95/p99 | Not computed (mixed prefill and decode) |
@@ -162,6 +163,7 @@ lands with the code at `src/testkit/results.schema.json`.
 |---|---|
 | `model` | string (id and revision) |
 | `dtype` | string |
+| `weight_bytes_per_param` | number: bytes per projection weight, 0.523 for INT4 in groups of 128 with zero points |
 | `environment` | object: `gpu_clocks_mhz` (int or null), `temperature_c` (number or null), `throttle_reasons` (array of string), `power_limit_w` (number or null), `other_load` (bool) |
 | `device_limits` | object: `measured_bandwidth_gbps` (number), `measured_tflops` (number), `method` (string) |
 | `scenarios` | array of `{ "id": string, "device": string, "repetitions": int, "metrics": { "<name>": { "median": number, "min": number, "max": number, "unit": string } }, "roofline_pct": number or null, "correctness_gate": "pass"\|"fail" }` |

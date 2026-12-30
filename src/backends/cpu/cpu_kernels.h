@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "ops/gemm_args.h"
+#include "ops/gemm_q4_args.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
 #include "ulie/env.h"
@@ -101,6 +102,17 @@ GemmFn blas_gemm() noexcept;
 
 // Name of the linked BLAS for logs (the CMake BLA_VENDOR it matched, e.g. "OpenBLAS"), or "none".
 std::string_view blas_name() noexcept;
+
+// ---- INT4 weights (RFC-0008) ------------------------------------------------------------------
+
+// References for the GPU kernels; the CPU model widens INT4 weights once, when it loads.
+//
+// Rows [first_row, first_row + rows) of w in FP32, packed [rows, w.k]. Exact.
+void dequant_q4_ref(const ops::Q4Weights& w, size_t first_row, size_t rows, float* out);
+
+// C = A * W^T + beta * C straight from the packed weights, summed in double in column order: equal
+// to dequant_q4_ref() and then gemm_ref(), bit for bit.
+void gemm_q4_ref(const ops::GemmQ4Args& g);
 
 // ---- RoPE frequencies -------------------------------------------------------------------------
 

@@ -152,10 +152,12 @@ constexpr std::array<ConfigKeySpec, 33> kKeys{{
      .type = ConfigValueType::kString,
      .default_value = "auto",
      .help = "How a GPU stores the model's large weights: auto (bf16 where the GPU has bf16 maths, "
-             "else f16, else f32), f32, bf16 or f16. Activations and the KV cache stay f32",
+             "else f16, else f32; a GPTQ or AWQ checkpoint stays int4), f32, bf16, f16, int8 "
+             "(quantised at load time, never picked by auto) or int4 (GPTQ and AWQ checkpoints "
+             "only). Activations and the KV cache stay f32",
      .apply = [](Config& c, std::string_view t) -> Status {
-         if (t != "auto" && t != "f32" && t != "bf16" && t != "f16") {
-             return Status::invalid_argument("must be auto, f32, bf16 or f16; got \"" +
+         if (t != "auto" && t != "f32" && t != "bf16" && t != "f16" && t != "int8" && t != "int4") {
+             return Status::invalid_argument("must be auto, f32, bf16, f16, int8 or int4; got \"" +
                                              std::string(t) + "\"");
          }
          c.gpu_weight_dtype = t;

@@ -13,7 +13,7 @@ and the command line and config.
 
 | Area | What it provides |
 |---|---|
-| dtypes | `DType` enum (F32, F16, BF16, I32, I8, later FP8/INT4), sizes, FP16/BF16 conversions on the host |
+| dtypes | `DType` enum (F32, F16, BF16, I32, I8, I4 for packed weights only, later FP8), sizes, FP16/BF16 conversions on the host |
 | Tensor view | `TensorView`: pointer, dtype, shape, strides, device id. A view, never an owner |
 | Errors | `Status` and `Result<T>` with an error code and message. No exceptions across module or C ABI borders |
 | Logging | JSON lines (one object per line), levels, a request id field. No prompt text by default |
@@ -24,7 +24,7 @@ and the command line and config.
 ## Interface sketch
 
 ```cpp
-enum class DType : uint8_t { F32, F16, BF16, I32, I8 };
+enum class DType : uint8_t { F32, F16, BF16, I32, I8, I4 };
 size_t dtype_size(DType);
 
 struct TensorView {
@@ -110,7 +110,7 @@ Every module.
 
 ## Not in v0.1.0
 
-YAML config file (ADR-0013 keeps it for later; TOML works now), FP8/INT4 dtypes, a stable C ABI version promise.
+YAML config file (ADR-0013 keeps it for later; TOML works now), an FP8 dtype, a stable C ABI version promise.
 
 ## Decisions
 

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -28,6 +29,7 @@
 #include "ulie/dtype.h"
 
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+#include "ops/q4_pick.h"
 #include "testkit/bench_gpu.h"
 #include "testkit/gpu_checks.h"
 #endif
@@ -82,6 +84,55 @@ bool kernel_gate(const std::vector<Check>& checks, const std::string& op, std::s
     }
     return seen;
 }
+
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+// kernel.gemm_q4: the time of the two INT4 kernels for 1 to 512 rows, and the number of rows from
+// which widening the weights first is faster (0: never here). That is the switch point of
+// ops/q4_pick.cpp. Roofline: the packed weights of a one-row product over the bandwidth.
+json q4_scenario(ops::Device& device, const std::vector<Check>& checks, double bandwidth,
+                 int reps) {
+    constexpr std::size_t kRows[] = {1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64, 128, 256, 512};
+    constexpr std::size_t kCount = std::size(kRows);
+    std::string why;
+    std::vector<double> crossing;
+    std::vector<std::vector<double>> direct(kCount);  // microseconds, by index of kRows
+    std::vector<std::vector<double>> widen(kCount);
+    const auto measure = [&]() -> Status {
+        ULIE_ASSIGN_OR_RETURN(Q4GemmBench bench, Q4GemmBench::create(device, kRows[kCount - 1]));
+        for (int r = 0; r < reps; ++r) {
+            std::size_t from = 0;
+            for (std::size_t i = kCount; i-- > 0;) {
+                ULIE_ASSIGN_OR_RETURN(const double d, bench.seconds(ops::kQ4Direct, kRows[i]));
+                ULIE_ASSIGN_OR_RETURN(const double w, bench.seconds(ops::kQ4Widen, kRows[i]));
+                direct[i].push_back(d * 1e6);
+                widen[i].push_back(w * 1e6);
+                if (w < d && (i + 1 == kCount || from == kRows[i + 1])) {
+                    from = kRows[i];
+                }
+            }
+            crossing.push_back(static_cast<double>(from));
+        }
+        return {};
+    };
+    bool ok = kernel_gate(checks, "gemm_q4", &why);
+    if (ok) {
+        const Status s = measure();
+        ok = s.ok();
+        why = ok ? "" : s.to_string();
+    }
+    json metrics = {{"crossing_rows", metric(crossing, "rows")}};
+    for (std::size_t i = 0; i < kCount; ++i) {
+        const std::string rows = "_rows_" + std::to_string(kRows[i]);
+        metrics["direct" + rows] = metric(direct[i], "us");
+        metrics["widen" + rows] = metric(widen[i], "us");
+    }
+    const double one_row_bytes = static_cast<double>(Q4GemmBench::kOutputs * Q4GemmBench::kInputs) *
+                                 int4_weight_bytes(Q4GemmBench::kGroup, false);
+    const double pct =
+        ok ? one_row_bytes / (summarize(direct[0]).median * 1e-6) / (bandwidth * 1e9) * 100.0 : 0.0;
+    return scenario("kernel.gemm_q4", device.id(), reps, std::move(metrics), pct, ok, why);
+}
+#endif
 
 bool other_cpu_load() {
     std::ifstream in("/proc/loadavg");
@@ -213,6 +264,12 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
                      ok, ok ? "" : why));
     }
 
+#if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+    if (gpu) {
+        add(q4_scenario(device, kernel_checks, bandwidth, reps));
+    }
+#endif
+
     // ---- the model gate: golden prompts on this device, as selftest checks them -------------
     std::vector<Check> golden;
     constexpr std::size_t kGatePrompts = 2;
@@ -267,8 +324,8 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
         return engine::Engine::create(ec, *host, std::move(sink), options.logger);
     };
     // Bytes per weight in the decode roofline, and the dtype recorded: FP32 unless the GPU model
-    // stores its weights in 16 bits (#59).
-    double weight_bytes_per_param = 4.0;
+    // stores its weights in fewer bits (#59, T39, T47).
+    WeightBytes weight_bytes;
     double kv_bytes_per_number = 4.0;
     std::string weights_dtype = "f32";
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
@@ -283,7 +340,7 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
         }
         gpu_model = std::move(m).value();
         weights_dtype = std::string(dtype_name(gpu_model.model->weight_dtype()));
-        weight_bytes_per_param = static_cast<double>(dtype_size(gpu_model.model->weight_dtype()));
+        weight_bytes = gpu_model.weight_bytes;
         if (gpu_model.model->kv_dtype() == DType::kI8) {
             // FP16 keys, one-byte values and 4 bytes per value row for its scale.
             kv_bytes_per_number = 1.5 + (2.0 / static_cast<double>(config.head_dim));
@@ -344,7 +401,7 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
                 &why);
         const double limit = bandwidth * 1e9 /
                              decode_bytes_per_token(shape, kPromptTokens + (decode / 2.0),
-                                                    weight_bytes_per_param, kv_bytes_per_number);
+                                                    weight_bytes, kv_bytes_per_number);
         add(scenario("decode-b1", device.id(), reps,
                      {{"decode_tokens_per_s", metric(tps, "tokens/s")},
                       {"time_per_token", metric(itl, "ms")},
@@ -422,6 +479,7 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
     out.section = {
         {"model", set->repo + "@" + set->revision},
         {"dtype", weights_dtype},
+        {"weight_bytes_per_param", weight_bytes.projections},
         {"environment", environment},
         {"device_limits",
          {{"measured_bandwidth_gbps", bandwidth}, {"measured_tflops", tflops}, {"method", method}}},

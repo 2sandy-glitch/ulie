@@ -72,6 +72,10 @@ ulie_add_gtest(ulie_models_tests
     unit/models/arch_registry_test.cpp
     unit/models/weight_validator_test.cpp
     unit/models/weight_dtype_test.cpp
+    unit/models/quantize_q8_test.cpp
+    unit/models/int4_config_test.cpp
+    unit/models/int4_weights_test.cpp
+    unit/models/pack_q4_test.cpp
   LINK ulie::models nlohmann_json::nlohmann_json
   LABELS unit)
 # Config samples live in tests/data/configs; the safetensors builders come from the loader tests.
@@ -87,6 +91,17 @@ ulie_add_gtest(ulie_models_integration_tests
   LINK ulie::models
   LABELS integration)
 
+# Real GPTQ and AWQ INT4 checkpoints (T46), skipped like the models above. The weight comparison
+# also needs ULIE_TEST_INT4_REFERENCE (tools/int4/README.md).
+ulie_add_gtest(ulie_int4_integration_tests
+  SOURCES integration/models/int4_checkpoint_test.cpp
+  LINK ulie::models nlohmann_json::nlohmann_json
+  LABELS integration)
+target_include_directories(ulie_int4_integration_tests PRIVATE "${PROJECT_SOURCE_DIR}/src"
+                                                               "${PROJECT_SOURCE_DIR}/src/loader")
+target_compile_definitions(ulie_int4_integration_tests
+  PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+
 # CPU forward pieces (T11): FP32 weight store, contiguous KV cache, one decoder layer vs a naive
 # double loop, greedy generation on a tiny random model.
 ulie_add_gtest(ulie_models_cpu_tests
@@ -99,7 +114,8 @@ ulie_add_gtest(ulie_models_cpu_tests
     unit/models_cpu/sample_generate_test.cpp
     unit/models_cpu/out_of_memory_test.cpp
     unit/models_cpu/gguf_model_test.cpp
-  LINK ulie::models_cpu ulie::engine
+    unit/models_cpu/int4_model_test.cpp
+  LINK ulie::models_cpu ulie::engine nlohmann_json::nlohmann_json
   LABELS unit)
 target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
 
@@ -190,6 +206,7 @@ ulie_add_gtest(ulie_ops_tests
     unit/ops/impl_select_test.cpp
     unit/ops/gpu_arch_caps_test.cpp
     unit/ops/ops_registry_test.cpp
+    unit/ops/q4_pick_test.cpp
     unit/ops/device_registry_test.cpp
   LINK ulie::ops nlohmann_json::nlohmann_json
   LABELS unit)
@@ -201,6 +218,7 @@ ulie_add_gtest(ulie_backend_cpu_tests
     unit/backend_cpu/simd_variants_test.cpp
     unit/backend_cpu/reference_kernels_test.cpp
     unit/backend_cpu/gemm_test.cpp
+    unit/backend_cpu/gemm_q4_test.cpp
     unit/backend_cpu/attention_test.cpp
     unit/backend_cpu/paged_attention_test.cpp
     unit/backend_cpu/paged_kv_int8_test.cpp
@@ -228,7 +246,8 @@ if(ULIE_BACKEND_CUDA)
   ulie_add_gtest(ulie_backend_gpu_tests
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
-            unit/backend_gpu/gpu_gemm_w16_test.cpp
+            unit/backend_gpu/gpu_gemm_w16_test.cpp unit/backend_gpu/gpu_q8_test.cpp
+            unit/backend_gpu/gpu_q4_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
             unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
@@ -241,7 +260,8 @@ elseif(ULIE_BACKEND_HIP)
   ulie_add_gtest(ulie_backend_gpu_tests
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
-            unit/backend_gpu/gpu_gemm_w16_test.cpp
+            unit/backend_gpu/gpu_gemm_w16_test.cpp unit/backend_gpu/gpu_q8_test.cpp
+            unit/backend_gpu/gpu_q4_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
             unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
@@ -260,8 +280,8 @@ if(TARGET ulie_engine_gpu)
   # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
   ulie_add_gtest(ulie_models_gpu_tests
     SOURCES unit/models_gpu/gpu_llama_model_test.cpp unit/models_gpu/gpu_windowed_engine_test.cpp
-            unit/models_gpu/gpu_engine_kv_test.cpp
-    LINK ulie::engine_gpu ulie::models_gpu
+            unit/models_gpu/gpu_engine_kv_test.cpp unit/models_gpu/gpu_int4_model_test.cpp
+    LINK ulie::engine_gpu ulie::models_gpu nlohmann_json::nlohmann_json
     LABELS unit)
   target_include_directories(ulie_models_gpu_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
@@ -270,6 +290,13 @@ if(TARGET ulie_engine_gpu)
     LINK ulie::engine_gpu ulie::models_gpu nlohmann_json::nlohmann_json
     LABELS golden integration)
   target_compile_definitions(ulie_gpu_golden_tests PRIVATE
+    ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+  # Real INT4 checkpoints (T47) against the CPU model, skipped when they are not on this machine.
+  ulie_add_gtest(ulie_gpu_int4_tests
+    SOURCES integration/models/gpu_int4_forward_test.cpp
+    LINK ulie::testkit ulie::models_gpu
+    LABELS integration)
+  target_compile_definitions(ulie_gpu_int4_tests PRIVATE
     ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 endif()
 

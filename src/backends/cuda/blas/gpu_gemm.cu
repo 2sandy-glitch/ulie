@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include "blas/blas_loader.h"
@@ -15,6 +16,7 @@
 #include "ops/device.h"
 #include "ops/gemm_args.h"
 #include "ops/ops_registry.h"
+#include "ops/q4_pick.h"
 #include "ulie/dtype.h"
 #include "ulie/status.h"
 #include "vendor.h"
@@ -187,6 +189,22 @@ void register_gpu_ops(ops::OpsRegistry& registry) {
                           .rank = ops::kRankGeneric,
                           .needs = {}});
         }
+    }
+    // INT8 weights (T39): ULIE's own kernel only.
+    registry.add({.op = ops::OpKind::kGemm,
+                  .device = kKind,
+                  .dtype = DType::kI8,
+                  .name = "generic",
+                  .rank = ops::kRankGeneric,
+                  .needs = {}});
+    // INT4 weights (T47): the kernel for many rows of A comes first (ops/q4_pick.h).
+    for (const std::string_view name : {ops::kQ4Widen, ops::kQ4Direct}) {
+        registry.add({.op = ops::OpKind::kGemm,
+                      .device = kKind,
+                      .dtype = DType::kI4,
+                      .name = name,
+                      .rank = ops::kRankGeneric,
+                      .needs = {}});
     }
     for (const ops::OpKind op : {ops::OpKind::kGemm, ops::OpKind::kEmbedding, ops::OpKind::kRmsNorm,
                                  ops::OpKind::kAdd, ops::OpKind::kSiluMul, ops::OpKind::kRope}) {
