@@ -10,6 +10,7 @@ ulie_add_module(models SOURCES
   arch_registry.cpp
   weight_map.cpp
   weight_validator.cpp
+  weight_dtype.cpp
   DEPENDS ulie::core ulie::loader)
 # nlohmann/json reads config.json; the strict parse (size, depth, duplicate keys) and the file
 # reader are the loader's private helpers, reached through a private include path.

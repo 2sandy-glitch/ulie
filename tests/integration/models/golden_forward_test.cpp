@@ -142,10 +142,23 @@ protected:
         }
         std::cout << "[golden] gemm "
                   << (kernels_.gemm == ulie::cpu::gemm_blocked ? "blocked" : "blas") << "\n";
-        auto model = LlamaCpuModel::load(snapshot, nullptr, kernels_);
+        const fs::path scratch = fs::temp_directory_path() / ("ulie_golden_" + GetParam());
+        const fs::path model_dir = ulie_golden::golden_model_dir(manifest_, snapshot, scratch);
+        if (model_dir == scratch) {
+            overridden_ = scratch;
+        }
+        auto model = LlamaCpuModel::load(model_dir, nullptr, kernels_);
         ASSERT_TRUE(model.ok()) << model.status().to_string();
         model_ = std::make_unique<LlamaCpuModel>(std::move(model).value());
     }
+
+    void TearDown() override {
+        if (!overridden_.empty()) {
+            fs::remove_all(overridden_);
+        }
+    }
+
+    fs::path overridden_;
 
     json manifest_;
     Tolerance logits_tol_;
@@ -357,6 +370,7 @@ TEST_P(GoldenForward, GreedyIdsLogitsAndLayersMatchHuggingFace) {
 
 INSTANTIATE_TEST_SUITE_P(Models, GoldenForward,
                          ::testing::Values("qwen3-0.6b", "tiny-qwen3", "tiny-qwen2.5",
+                                           "tiny-qwen2.5-swa", "tiny-mistral", "tiny-mistral-swa",
                                            "tiny-llama3.2"),
                          [](const ::testing::TestParamInfo<std::string>& param) {
                              std::string name = param.param;

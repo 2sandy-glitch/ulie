@@ -46,8 +46,12 @@ struct Config {
     std::string cpu_simd;        // "auto", "scalar", "avx2", "avx512" or "neon" (ULIE_CPU_SIMD)
     std::string force_impl;  // "op:impl[,op:impl]" (ULIE_FORCE_IMPL); checked by the ops registry
     std::string device;      // "auto", "cpu", "cuda:N" or "hip:N" (T25)
+    std::string gpu_weight_dtype;  // "auto", "f32", "bf16" or "f16" (#59, ST8)
     int64_t max_num_seqs = 0;
     int64_t max_num_batched_tokens = 0;
+    std::string decode_graphs;      // "auto", "on" or "off": GPU decode steps as graphs (ST1)
+    int64_t split_kv_chunk = 0;     // GPU split-KV decode attention range in keys; 0: off (ST7)
+    std::string gpu_kv_dtype;       // "f32" or "int8": GPU KV cache storage (ST2)
     int64_t kv_cache_mib = 0;       // KV cache budget in MiB (the engine's block pool, CPU or GPU)
     bool chunked_prefill = true;    // split long prompts across steps (T30)
     bool prefix_caching = true;     // reuse cached KV blocks of shared prefixes (T31)
@@ -56,12 +60,15 @@ struct Config {
     std::string served_model_name;  // empty: the model's repo id or folder name
     int64_t max_model_len = 0;      // 0: the model's max_position_embeddings
     int64_t max_body_bytes = 0;
-    int64_t max_queue = 0;          // 0: max_num_seqs
-    int64_t max_prompt_tokens = 0;  // 0: max_model_len
-    int64_t max_output_tokens = 0;  // 0: max_model_len
+    int64_t max_queue = 0;             // 0: max_num_seqs
+    int64_t admission_kv_percent = 0;  // KV budget of accepted requests; 0: off (T40)
+    int64_t max_prompt_tokens = 0;     // 0: max_model_len
+    int64_t max_output_tokens = 0;     // 0: max_model_len
     int64_t max_stop_strings = 0;
     int64_t max_stop_len = 0;
     int64_t max_messages = 0;
+    int64_t max_n = 0;     // most answers per request; 1: n > 1 is off (ST3)
+    bool logprobs = true;  // answer requests for log-probabilities (ST4)
     int64_t drain_timeout_s = 0;
 
     std::string config_file;           // the file that was read; empty: none

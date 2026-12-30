@@ -15,6 +15,7 @@
 #include "kv_cache/blocks/block_table_diff.h"
 #include "models/cpu/llama_cpu_model.h"
 #include "sampler/philox.h"
+#include "sampler/token_logprobs.h"
 #include "scheduler/request.h"
 #include "ulie/status.h"
 
@@ -92,13 +93,34 @@ Result<scheduler::StepResult> StepBatch::sample(const scheduler::StepPlan& plan,
     for (std::size_t r = 0; r < logit_slots_.size(); ++r) {
         const auto slot = static_cast<std::size_t>(logit_slots_[r]);
         const scheduler::ScheduledItem& item = plan.items[slot];
-        const RowState& state = rows.at(slot_rows_[slot]);
         const scheduler::Request* req = scheduler.find(item.id);
-        const sampler::DrawKey key{
-            .seed = state.seed, .stream = 0, .position = static_cast<uint64_t>(req->num_tokens())};
         const std::span<const float> row = logits.subspan(r * vocab, vocab);
-        ULIE_ASSIGN_OR_RETURN(const int32_t token, sampler.sample(row, state.params, key));
-        result.sampled.emplace_back(item.id, token);
+        const auto sample_one = [&](RequestId id, int32_t state_row) -> Status {
+            const RowState& state = rows.at(state_row);
+            const sampler::DrawKey key{.seed = state.seed,
+                                       .stream = 0,
+                                       .position = static_cast<uint64_t>(req->num_tokens())};
+            ULIE_ASSIGN_OR_RETURN(const int32_t token, sampler.sample(row, state.params, key));
+            result.sampled.emplace_back(id, token);
+            if (state.params.logprobs.has_value()) {
+                result.logprobs.resize(result.sampled.size());
+                result.logprobs.back() =
+                    sampler::token_logprobs(row, token, *state.params.logprobs);
+            }
+            return {};
+        };
+        ULIE_RETURN_IF_ERROR(sample_one(item.id, slot_rows_[slot]));
+        for (const RequestId choice : req->choices) {
+            const int32_t choice_row = rows.find(choice);
+            if (choice_row < 0) {
+                return Status::internal("engine: choice " + std::to_string(choice) +
+                                        " holds no state row");
+            }
+            ULIE_RETURN_IF_ERROR(sample_one(choice, choice_row));
+        }
+    }
+    if (!result.logprobs.empty()) {
+        result.logprobs.resize(result.sampled.size());
     }
     return result;
 }
@@ -106,8 +128,8 @@ Result<scheduler::StepResult> StepBatch::sample(const scheduler::StepPlan& plan,
 Result<scheduler::StepResult> CpuModelRunner::execute(const scheduler::StepPlan& plan,
                                                       const scheduler::Scheduler& scheduler,
                                                       const kv::KvManager& /*kv*/) {
-    if (!plan.copies.empty()) {
-        return Status::unsupported("engine: copy-on-write block copies need forked requests");
+    for (const kv::BlockCopy& c : plan.copies) {
+        ULIE_RETURN_IF_ERROR(cache_.copy_block(c.src, c.dst));
     }
     ULIE_RETURN_IF_ERROR(step_.build(plan, scheduler, *rows_, mirror_));
     if (step_.tokens() == 0) {

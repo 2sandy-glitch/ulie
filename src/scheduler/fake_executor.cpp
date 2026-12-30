@@ -3,6 +3,8 @@
 
 #include "scheduler/fake_executor.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <string>
 
 #include "kv_cache/kv_manager.h"
@@ -22,12 +24,12 @@ TokenId fake_next_token(std::span<const TokenId> prefix, int32_t vocab) {
     return static_cast<TokenId>(crc32(data) % static_cast<uint32_t>(vocab));
 }
 
-std::vector<TokenId> fake_reference(std::span<const TokenId> prompt, int64_t max_new,
-                                    int32_t vocab) {
+std::vector<TokenId> fake_reference(std::span<const TokenId> prompt, int64_t max_new, int32_t vocab,
+                                    int32_t choice) {
     std::vector<TokenId> seq(prompt.begin(), prompt.end());
     std::vector<TokenId> out;
     for (int64_t i = 0; i < max_new; ++i) {
-        const TokenId t = fake_next_token(seq, vocab);
+        const TokenId t = (fake_next_token(seq, vocab) + (i == 0 ? choice : 0)) % vocab;
         out.push_back(t);
         seq.push_back(t);
     }
@@ -43,6 +45,11 @@ Result<StepResult> FakeExecutor::execute(const StepPlan& plan, const Scheduler& 
     const auto slots = static_cast<size_t>(kv.pool().num_blocks()) * static_cast<size_t>(bs);
     if (pool_.size() != slots) {
         pool_.assign(slots, -1);
+    }
+    for (const kv::BlockCopy& c : plan.copies) {
+        const auto block = static_cast<size_t>(bs);
+        std::copy_n(pool_.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(c.src) * block), bs,
+                    pool_.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(c.dst) * block));
     }
     StepResult result;
     for (const ScheduledItem& it : plan.items) {
@@ -71,7 +78,12 @@ Result<StepResult> FakeExecutor::execute(const StepPlan& plan, const Scheduler& 
             for (int64_t p = 0; p < end; ++p) {
                 prefix.push_back(pool_[slot(p)]);
             }
-            result.sampled.emplace_back(it.id, fake_next_token(prefix, vocab_));
+            const TokenId first = fake_next_token(prefix, vocab_);
+            result.sampled.emplace_back(it.id, first);
+            for (size_t c = 0; c < req->choices.size(); ++c) {
+                result.sampled.emplace_back(req->choices[c],
+                                            (first + static_cast<TokenId>(c) + 1) % vocab_);
+            }
         }
     }
     return result;

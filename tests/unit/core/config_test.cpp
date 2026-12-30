@@ -58,9 +58,13 @@ const std::map<std::string, std::array<std::string, 3>>& sample_values() {
         {"dtype", {"f32", "f16", "bf16"}},
         {"cpu-simd", {"scalar", "avx2", "neon"}},
         {"force-impl", {"gemm:blocked", "rms_norm:scalar", "gemm:blas,add:scalar"}},
+        {"gpu-weight-dtype", {"f32", "bf16", "f16"}},
         {"device", {"cpu", "cuda:0", "hip:1"}},
         {"max-num-seqs", {"1", "2", "3"}},
         {"max-num-batched-tokens", {"100", "200", "300"}},
+        {"split-kv-chunk", {"0", "128", "1024"}},
+        {"decode-graphs", {"off", "on", "auto"}},
+        {"gpu-kv-dtype", {"int8", "f32", "int8"}},
         {"kv-cache-mib", {"64", "512", "4096"}},
         {"chunked-prefill", {"off", "on", "off"}},
         {"prefix-caching", {"off", "on", "off"}},
@@ -76,6 +80,9 @@ const std::map<std::string, std::array<std::string, 3>>& sample_values() {
         {"max-stop-len", {"1", "32", "1024"}},
         {"max-messages", {"1", "64", "4096"}},
         {"drain-timeout-s", {"0", "5", "120"}},
+        {"logprobs", {"off", "on", "off"}},
+        {"max-n", {"1", "4", "16"}},
+        {"admission-kv-percent", {"0", "100", "800"}},
     };
     return samples;
 }
@@ -326,6 +333,8 @@ TEST(LoadConfig, TypeErrorsNameKeyAndSource) {
          {"max-num-batched-tokens", "integer"}},
         {{.config_file = "", .env = {}, .flags = {{"dtype", "i8"}}}, {"dtype", "auto, f32"}},
         {{.config_file = "", .env = {}, .flags = {{"log-format", "xml"}}}, {"log-format", "xml"}},
+        {{.config_file = "", .env = {}, .flags = {{"gpu-weight-dtype", "int4"}}},
+         {"gpu-weight-dtype", "auto, f32, bf16 or f16", "int4"}},
         {{.config_file = bad_file.path(), .env = {}, .flags = {}},
          {"log-level", "config file", bad_file.path(), "loud"}},
     };
@@ -381,8 +390,15 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
         "max-stop-len = 64\n"
         "max-messages = 100\n"
         "drain-timeout-s = 10\n"
+        "logprobs = \"off\"\n"
+        "max-n = 2\n"
+        "admission-kv-percent = 150\n"
         "kv-cache-mib = 512\n"
         "device = \"cuda:1\"\n"
+        "gpu-weight-dtype = \"f16\"\n"
+        "split-kv-chunk = 64\n"
+        "decode-graphs = \"off\"\n"
+        "gpu-kv-dtype = \"int8\"\n"
         "chunked-prefill = \"off\"\n"
         "prefix-caching = \"off\"\n"
         "\n");
@@ -395,6 +411,10 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_EQ(config.dtype, ulie::DType::kBF16);
     EXPECT_EQ(config.cpu_simd, "scalar");
     EXPECT_EQ(config.force_impl, "gemm:blocked");
+    EXPECT_EQ(config.gpu_weight_dtype, "f16");
+    EXPECT_EQ(config.split_kv_chunk, 64);
+    EXPECT_EQ(config.decode_graphs, "off");
+    EXPECT_EQ(config.gpu_kv_dtype, "int8");
     EXPECT_EQ(config.max_num_seqs, 16);
     EXPECT_EQ(config.max_num_batched_tokens, 4096);
     EXPECT_EQ(config.api_key_file, "/run/secrets/ulie.key");
@@ -412,6 +432,9 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_EQ(config.device, "cuda:1");
     EXPECT_FALSE(config.chunked_prefill);
     EXPECT_FALSE(config.prefix_caching);
+    EXPECT_FALSE(config.logprobs);
+    EXPECT_EQ(config.max_n, 2);
+    EXPECT_EQ(config.admission_kv_percent, 150);
     // Every key except the env-only secret can come from the file.
     for (const ulie::ConfigEntry& entry : config.entries) {
         const ulie::ConfigKeySpec* spec = ulie::find_config_key(entry.key);

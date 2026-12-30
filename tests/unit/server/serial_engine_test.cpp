@@ -167,4 +167,35 @@ TEST(SerialEngine, ShutdownTimeoutCancelsTheRest) {
     EXPECT_EQ(drain(**b).second.finish, FinishReason::kAbort);
 }
 
+TEST(SerialEngine, ChoicesRunOneAfterTheOther) {
+    // ST3: every choice ends once; cancelling one choice leaves the next one alone.
+    Fixture f({.reply = "xy", .token_delay = 1ms, .eos_after = -1, .fail_after = -1});
+    EngineRequest r = request(1, 50);
+    r.n = 3;
+    auto stream = f.engine->submit(std::move(r));
+    ASSERT_TRUE(stream.ok());
+    std::vector<std::int64_t> tokens(3);
+    std::vector<FinishReason> finish(3, FinishReason::kNone);
+    for (int ended = 0; ended < 3;) {
+        const auto event = (*stream)->next(5s);
+        ASSERT_TRUE(event.has_value());
+        const auto c = static_cast<std::size_t>(event->choice);
+        ASSERT_LT(c, 3U);
+        tokens[c] += static_cast<std::int64_t>(event->tokens.size());
+        if (c == 1 && tokens[c] == 3) {
+            f.engine->cancel_choice(1, 1);
+        }
+        if (event->finish != FinishReason::kNone) {
+            EXPECT_EQ(finish[c], FinishReason::kNone);
+            finish[c] = event->finish;
+            ++ended;
+        }
+    }
+    EXPECT_EQ(finish, (std::vector<FinishReason>{FinishReason::kLength, FinishReason::kAbort,
+                                                 FinishReason::kLength}));
+    EXPECT_EQ(tokens[0], 50);
+    EXPECT_LT(tokens[1], 50);
+    EXPECT_EQ(tokens[2], 50);
+}
+
 }  // namespace

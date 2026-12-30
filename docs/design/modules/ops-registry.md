@@ -146,6 +146,22 @@ Not done: the RTX 3050 half of the done-check (Santhosh's PC-2, testing days 202
 On a GPU serve the CPU kernels are still chosen once while the host model loads, so a forced
 name the CPU lacks (the CPU's GEMMs are `blas` and `blocked`) also logs a CPU `warn`.
 
+## As built (ST8, branch feat/ST8-bf16-weights)
+
+The GPU registry gains 16-bit weight entries (#59). The `dtype` of an entry is now the weight
+format; activations stay FP32.
+
+| Op | dtype | Entries (rank) | Needs |
+|---|---|---|---|
+| GEMM | `bf16` | `cublas`/`hipblas` (1), only when the loaded library has `GemmEx`; `generic` (3) always | vendor: BF16 maths on the device |
+| GEMM | `f16` | same | vendor: FP16 maths on the device |
+| Embedding | `bf16`, `f16` | `generic` (3) | nothing: the kernel only widens bits |
+
+`GpuLlamaModel` selects the 16-bit chain for its weight type with `force-impl`, then probes the
+vendor entry once with a 1x1x1 product, as for FP32; if it fails, the generic kernel runs with a
+`warn` line. A BLAS library without `GemmEx` still loads and serves FP32. The FP32 entries are
+unchanged. Weight-type choice: [models](models.md#as-built-st8-branch-featst8-bf16-weights).
+
 ## Depends on
 
 [core](core.md), the `DeviceCaps` type from the device layer. No vendor headers.

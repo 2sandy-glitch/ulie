@@ -45,7 +45,9 @@ public:
 
 // The host side of one step, the same for every runner: flattens a plan into one PagedBatch
 // (positions, token -> slot, the CSR page table from the mirror) and samples one token for each
-// item whose chunk reached the end of its known tokens, with DrawKey{seed, 0, position}.
+// item whose chunk reached the end of its known tokens, with DrawKey{seed, 0, position}. An item
+// that ends the prompt of a request with choices (ST3) gives one token per choice from the same
+// logits, each with its own row's seed and settings.
 class StepBatch {
 public:
     // Fills the batch from `plan`. Every item's request must be running in `scheduler`, hold a
@@ -61,7 +63,8 @@ public:
 
     [[nodiscard]] std::size_t logit_rows() const noexcept { return logit_tokens_.size(); }
 
-    // Samples every logit row ([logit_rows, vocab]) for its item. Sampler errors pass on.
+    // Samples every logit row ([logit_rows, vocab]) for its item, with log-probabilities for the
+    // requests that asked. Sampler errors pass on.
     Result<scheduler::StepResult> sample(const scheduler::StepPlan& plan,
                                          const scheduler::Scheduler& scheduler,
                                          const RowTable& rows, std::span<const float> logits,
@@ -92,8 +95,8 @@ public:
 
     Status apply_diffs(std::span<const kv::BlockTableDiff> diffs) override;
 
-    // Runs the plan (StepBatch::build, forward_paged, StepBatch::sample). Copy-on-write copies
-    // are kUnsupported until requests are forked (n > 1, T31). Forward and sampler errors pass on.
+    // Runs the plan's copy-on-write copies in order, then StepBatch::build, forward_paged and
+    // StepBatch::sample. Forward and sampler errors pass on.
     Result<scheduler::StepResult> execute(const scheduler::StepPlan& plan,
                                           const scheduler::Scheduler& scheduler,
                                           const kv::KvManager& kv) override;

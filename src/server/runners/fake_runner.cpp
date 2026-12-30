@@ -6,8 +6,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <optional>
+#include <string>
 #include <thread>
 
+#include "sampler/token_logprobs.h"
 #include "server/runners/engine_channel.h"
 #include "ulie/status.h"
 
@@ -45,7 +48,15 @@ Result<FinishReason> FakeRunner::run(const EngineRequest& request, const EmitFn&
         }
         const auto byte =
             static_cast<unsigned char>(reply[static_cast<std::size_t>(i) % reply.size()]);
-        if (!emit(static_cast<TokenId>(byte))) {
+        std::optional<sampler::TokenLogprobs> logprobs;
+        if (request.sampling.logprobs.has_value()) {
+            logprobs.emplace();
+            logprobs->logprob = -0.25;
+            for (std::int32_t t = 0; t < *request.sampling.logprobs; ++t) {
+                logprobs->top.push_back({.id = (byte + t) % 256, .logprob = -0.25 - t});
+            }
+        }
+        if (!emit(static_cast<TokenId>(byte), logprobs.has_value() ? &*logprobs : nullptr)) {
             aborted_.fetch_add(1);
             return FinishReason::kAbort;
         }

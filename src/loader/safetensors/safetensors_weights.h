@@ -30,6 +30,7 @@ public:
 
     [[nodiscard]] const TensorInfo* find(std::string_view name) const noexcept override;
     [[nodiscard]] std::span<const std::byte> bytes(const TensorInfo& info) const noexcept override;
+    void release(const TensorInfo& info) const noexcept override;
     [[nodiscard]] Result<TensorView> view(std::string_view name) const override;
 
     [[nodiscard]] std::span<const std::filesystem::path> files() const noexcept override {

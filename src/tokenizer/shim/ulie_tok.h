@@ -37,6 +37,8 @@ typedef int32_t ulie_tok_status;
 #define ULIE_TOK_ERR_LIMIT_OUTPUT 8     /* template output passed max_output_bytes */
 #define ULIE_TOK_ERR_LIMIT_TIME 9       /* template render passed max_millis */
 #define ULIE_TOK_ERR_PANIC 10           /* a Rust panic was caught; a shim bug */
+#define ULIE_TOK_ERR_OUT_OF_RANGE 11    /* a size or count is over a cap or overflows (GGUF) */
+#define ULIE_TOK_ERR_UNSUPPORTED 12     /* valid but unsupported input (GGUF version, type id) */
 
 typedef struct UlieTok UlieTok;
 typedef struct UlieChatTemplate UlieChatTemplate;

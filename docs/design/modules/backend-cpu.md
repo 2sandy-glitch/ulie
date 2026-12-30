@@ -127,6 +127,16 @@ add with masked SIMD tails on x86; on NEON the exp tails go through a padded 4-l
 add tail is exact), and attention's `dot` and `axpy` run per head row at the same offsets alone or
 batched, so they do not mix tokens. Batch invariance has been run on x86 (AVX2 and scalar) only.
 
+## As built (T37, 2026-12-11, branch feat/T37-sliding-window)
+
+`AttentionShape::window` and `PagedAttentionArgs::window` (0: full causal). A query at position p
+sees keys `max(0, p - window + 1) .. p`, the transformers rule (`kv_idx > q_idx - window`). The
+per-token routine starts at the first visible key, so dense and paged stay bit-identical. Block
+ids before the window are neither read nor checked, so they may be `-1`. Tests: windowed paged
+equals dense bit for bit and the double oracle within 1e-4/1e-5; a window over the whole context
+equals full attention; nulled blocks before the window give the same output; a window of 1
+returns the token's own value. An off-by-one window fails them.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md), [kernels](kernels.md) (CPU kernels), a BLAS

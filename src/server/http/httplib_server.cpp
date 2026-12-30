@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // httplib_server.cpp: HttpServer over cpp-httplib (the only file that includes httplib.h).
 
+#include <algorithm>
 #include <cstddef>
 #include <ctime>
 #include <memory>
@@ -161,6 +162,12 @@ std::string_view HttpRequest::header(std::string_view name) const noexcept {
         }
     }
     return {};
+}
+
+std::size_t http_threads(std::size_t max_running, std::size_t max_waiting) noexcept {
+    constexpr std::size_t kSpare = 16;
+    constexpr std::size_t kMax = 1024;
+    return std::min(kMax, std::min(kMax, max_running) + std::min(kMax, max_waiting) + kSpare);
 }
 
 std::unique_ptr<HttpServer> HttpServer::create(const HttpServerOptions& options) {

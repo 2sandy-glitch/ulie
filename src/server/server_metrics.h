@@ -73,6 +73,8 @@ private:
     obs::Counter& finished_length_;
     obs::Counter& finished_abort_;
     obs::Counter& failed_;
+    obs::Counter& rejected_queue_;
+    obs::Counter& rejected_kv_;
     obs::Histogram& queue_;
     obs::Histogram& prefill_;
     obs::Histogram& ttft_;

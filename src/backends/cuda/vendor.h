@@ -62,6 +62,17 @@
 #define cudaErrorIllegalAddress hipErrorIllegalAddress
 #define cudaErrorLaunchFailure hipErrorLaunchFailure
 #define cudaErrorECCUncorrectable hipErrorECCNotCorrectable
+// Graphs (ST1, gpu_graph.cu).
+#define cudaGraph_t hipGraph_t
+#define cudaGraphExec_t hipGraphExec_t
+#define cudaStreamBeginCapture hipStreamBeginCapture
+#define cudaStreamEndCapture hipStreamEndCapture
+#define cudaStreamCaptureModeThreadLocal hipStreamCaptureModeThreadLocal
+#define cudaGraphInstantiateWithFlags hipGraphInstantiateWithFlags
+#define cudaGraphLaunch hipGraphLaunch
+#define cudaGraphGetNodes hipGraphGetNodes
+#define cudaGraphExecDestroy hipGraphExecDestroy
+#define cudaGraphDestroy hipGraphDestroy
 // Error classes (T20, gpu_errors.h).
 #define cudaErrorInvalidDevice hipErrorInvalidDevice
 #define cudaErrorNoKernelImageForDevice hipErrorNoBinaryForGpu
