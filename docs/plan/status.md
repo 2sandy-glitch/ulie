@@ -84,7 +84,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T47 | INT4 dequant GEMV | v0.3 | B | 12 | in progress | Local draft on `feat/T47-int4-direct` of RFC-0008, which is in review: packing, `q4_direct` and `q4_widen`, model wiring, bench scenario. Builds with `nvcc` and `hipcc`. Open: every GPU run (RTX A4000 and 3050), model speed, the measured switch point |
 | T48 | Marlin-style INT4 GEMM | v0.3 | B | 14 | not started | |
 | T49 | INT4 end to end on the A4000 and the 3050 | v0.3 | B | 14 | in progress | `feat/T49-memory-fit` (on T46), not merged: memory plan before loading, refusal with settings that fit, exit code 5, INT4 size formula (off). Open: run it on a GPU, INT4 runs (after T47, T48), the plan in the results JSON (needs an RFC) |
-| T50 | Quality report vs FP16 | v0.3 | B | 15 | in progress | `feat/T50-quality-report`: the tool `ulie-quality` works on the CPU; one short run on the 3050; first subject INT8 weights (T39). Open: the full GPU run, the INT4 models (T49), GGUF Q4_K_M (T44), the pass bar (#58) |
+| T50 | Quality report vs FP16 | v0.3 | B | 15 | in progress | `feat/T50-quality-report`: the tool `ulie-quality` (KL divergence, perplexity) works on the CPU; one short run on the 3050; first subject INT8 weights (T39). `feat/T50-task-scores`: GSM8K and HumanEval scores; no model has been compared with them yet. Open: the full GPU run, the INT4 models (T49), GGUF Q4_K_M (T44), the pass bar (#58) |
 | T51 | FP8 KV cache (experimental) | v0.3 | A | 15 | not started | |
 | T52 | RFC: FlashInfer fast path | v0.4 | A | 13 | not started | |
 | T53 | FlashInfer fast path | v0.4 | A | 15 | not started | |

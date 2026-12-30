@@ -155,6 +155,14 @@ RTX 3050. The reference file takes about 13 KB per scored position and lowers th
 Still open for T50: the INT4 models (T49) and the GGUF Q4_K_M model (T44), a home for the numbers in
 the results JSON (schema 1 has no section for them), and the pass bar, which Santhosh sets (#58).
 
+## As built: T50, the task scores (branch feat/T50-task-scores)
+
+[tools/quality/tasks/](../../../tools/quality/tasks/README.md) compares a quantised model with its
+original on 40 GSM8K and 164 HumanEval problems (#58). `generate` saves the greedy answers of a running
+server, `score` judges them without a model: it reads the number, or runs the code in a container
+that a probe has checked, and gives the exact McNemar test. It is a Python development tool; `ulie`
+does not use it, and the results JSON has no section for its scores.
+
 ## Decisions
 
 D27, D33, ADR-0024, [ADR-0021](../../adr/0021-testing-and-benchmarking-approach.md) (amended).
