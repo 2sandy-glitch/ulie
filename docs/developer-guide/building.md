@@ -1,6 +1,6 @@
 # Building ULIE
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-29 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 How to build ULIE from source on Linux, macOS and Windows. This page describes the build as it
 is after tasks T01 and T02 ([plan/tasks.md](../plan/tasks.md)): CMake presets, a Makefile, a
@@ -100,7 +100,7 @@ ctest --preset cpu-debug
 | `ULIE_BUILD_FUZZERS` | OFF | Build the libFuzzer targets in `tests/fuzz/` (Clang only). Adds `-fsanitize=fuzzer-no-link,address,undefined` to every target; leave `ULIE_SANITIZE` empty. Example: `cmake -S . -B build/fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DULIE_BUILD_FUZZERS=ON -DULIE_BUILD_TESTS=OFF`, then `build/fuzz/tests/fuzz/safetensors_fuzz <scratch dir> tests/fuzz/corpus/safetensors -max_total_time=60` (new inputs go to the scratch dir, not the repo) |
 | `ULIE_GPU_RESOURCE_REMARKS` | OFF | Print each GPU kernel's registers, spills and shared memory while compiling (`-Xptxas=-v` for CUDA, `-Rpass-analysis=kernel-resource-usage` for HIP); the input of the resource report (T26) |
 | `ULIE_USE_BLAS` | ON | Use a BLAS library for the CPU GEMM when one is found (T10). Not found, or OFF: the built-in blocked C++ GEMM is used. Never a configure error |
-| `ULIE_GGUF_RUST` | OFF | Parse GGUF headers with the safe-Rust parser (`src/loader/gguf/rust/`, RFC-0004) instead of the C++ one. Both are always built for the tests and the `gguf_diff_fuzz` target; the default flips to ON once the differential checks pass (issue #92) |
+| `ULIE_GGUF_RUST` | OFF | Parse GGUF headers with the safe-Rust parser (`src/loader/gguf/rust/`, RFC-0004) instead of the C++ one. Both are always built for the tests and the `gguf_diff_fuzz` target; the default flips to ON once the checks of issue #151 have passed ([state](../design/modules/loader.md#as-built-gguf-reader-t41)) |
 
 Set an option on top of a preset:
 
@@ -144,6 +144,8 @@ The Makefile wraps the presets. `make` with no target prints the help.
 | `make test` | Build, then `ctest` |
 | `make format` | Run clang-format in place on tracked and new C++/CUDA files (`spikes/` opts out) |
 | `make format-check` | Fail if any of those files is not clang-format clean |
+| `make rust-lint` | `cargo fmt --check` and `cargo clippy -D warnings` on every Rust crate (section 9a) |
+| `make fuzz-rust` | `cargo fuzz` on the Rust GGUF parser for `FUZZ_SECONDS` (default 60); needs a nightly toolchain (section 9b) |
 | `make asan` | Build and test with the `cpu-asan` preset |
 | `make tsan` | Build and test with the `cpu-tsan` preset |
 | `make guards` | Vendor-isolation (D31) and golden-lock (D27) checks; host only, needs bash and git (T05) |
@@ -248,7 +250,7 @@ CI does not run on every push. The workflow `.github/workflows/ci.yml` runs:
 
 | Job | What it checks |
 |---|---|
-| lint | clang-format diff |
+| lint | clang-format diff; `make rust-lint` (rustfmt and clippy on every Rust crate; added 2026-12-29, not yet run in CI) |
 | guards | `scripts/check_vendor_isolation.sh` (no CUDA/HIP outside `src/backends/`, D31); on pull requests also `scripts/check_golden_lock.sh` (no change under `tests/golden/` without the `golden-approved` label, D27) |
 | CPU Linux x64 | GCC and Clang, `-DULIE_WERROR=ON`, build and `ctest` |
 | Sanitizers | `cpu-asan` (ASan + UBSan) and `cpu-tsan`; any report fails the test (`halt_on_error=1`, `-fno-sanitize-recover=all`) |
@@ -323,17 +325,36 @@ needed at build time only; the `ulie` binary links the shim statically.
 | Offline | Run `cargo fetch --locked --manifest-path src/tokenizer/shim/Cargo.toml` once online, then set `CARGO_NET_OFFLINE=true` for configure and build (CMake then adds `--offline`) |
 | Sanitizers | The Rust code is not instrumented; ASan, UBSan and TSan builds link it as is and pass (2026-12-01, laptop) |
 
-Rust unit tests and lint of the shim (Python-style `tojson` floats, `strftime`,
-`{% generation %}` rewrite). `rustfmt.toml` uses the same 100 columns as `.clang-format`;
-`rustfmt` and `clippy` need `rustup component add rustfmt clippy` on a minimal install. Not run in
-CI yet.
+Rust unit tests of the shim (Python-style `tojson` floats, `strftime`, `{% generation %}`
+rewrite), not run in CI yet:
 
 ```sh
 cd src/tokenizer/shim
 cargo test --release --locked --target-dir ../../../build/cpu/cargo
-cargo fmt -- --check
-cargo clippy --release --locked --all-targets --target-dir ../../../build/cpu/cargo -- -D warnings
 ```
+
+Format and lints of all three crates (the shim, the GGUF parser `src/loader/gguf/rust/` and its fuzz
+target): `make rust-lint`, also a step of CI's lint job. `rustfmt.toml` uses the same 100 columns as
+`.clang-format`; `rustfmt` and `clippy` need `rustup component add rustfmt clippy` on a minimal
+install.
+
+## 9b. Fuzzing the Rust GGUF parser (cargo fuzz, #151)
+
+libFuzzer sees no coverage inside Rust code from a normal build, so the safe-Rust GGUF parser
+(RFC-0004) also has a target of its own, `src/loader/gguf/rust/fuzz/`. It is a development tool: a
+separate Cargo workspace that no ULIE build uses. It needs a C++ compiler,
+[cargo-fuzz](https://rust-fuzz.github.io/book/cargo-fuzz.html) and a nightly toolchain, which the
+Makefile pins by date (`RUST_FUZZ_TOOLCHAIN`):
+
+```sh
+rustup toolchain install nightly-2026-12-20 --profile minimal
+cargo install cargo-fuzz --version 0.13.2 --locked
+make fuzz-rust FUZZ_SECONDS=3600      # new inputs and crashes go to build/fuzz-rust/
+```
+
+To keep both out of your normal Rust installation, set `RUSTUP_HOME` and `CARGO_HOME` to a folder of
+their own for these three commands. The other fuzz targets need only Clang: `make fuzz`,
+[tests/fuzz/README.md](../../tests/fuzz/README.md).
 
 ## 10. Later tasks
 

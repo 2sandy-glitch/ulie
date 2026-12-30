@@ -39,6 +39,7 @@ ulie_add_gtest(ulie_loader_tests
     unit/loader/weight_source_test.cpp
     unit/loader/integrity_test.cpp
     unit/loader/gguf_reader_test.cpp
+    unit/loader/gguf_seed_corpus_test.cpp
   LINK ulie::loader ulie::tok_shim
   LABELS unit)
 # The parser, SHA-256 and test helpers are private to src/loader; the tests reach them directly.

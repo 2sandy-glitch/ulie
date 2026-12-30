@@ -4,8 +4,13 @@
 // truncation of a valid file is refused. Every case runs against both header parsers, the C++ one
 // and the safe-Rust one (RFC-0004), and the two must agree on tables, error codes and messages.
 
+#include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 #include <span>
 #include <string>
 #include <utility>
@@ -14,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include "gguf/gguf_parser.h"
+#include "gguf_parser_compare.h"
 #include "gguf_test_util.h"
 #include "loader_test_util.h"
 #include "ulie/gguf.h"
@@ -31,6 +37,7 @@ using Tensor = GgufBuilder::Tensor;
 constexpr uint32_t kF32 = 0;
 constexpr uint32_t kQ8_0 = 8;
 constexpr uint32_t kQ4_K = 12;
+constexpr uint32_t kI8 = 24;
 
 // Two tensors and one of each common metadata kind.
 GgufBuilder valid() {
@@ -269,6 +276,103 @@ TEST_P(GgufReader, RefusesBadOffsets) {
     EXPECT_EQ(code_of(b), ErrorCode::kOutOfRange);
 }
 
+// Bytes of a metadata entry with a 2-byte key and a 16 MiB string.
+constexpr uint64_t kStringCap = ulie::loader::detail::kGgufMaxStringBytes;
+constexpr uint64_t kLongEntry = 8 + 2 + 4 + 8 + kStringCap;
+
+// A file without tensors whose header is exactly `header_bytes` long: long entries, the last one
+// shorter. The strings are NUL bytes.
+std::vector<std::byte> file_with_header_of(uint64_t header_bytes) {
+    std::vector<std::byte> file((header_bytes + 31) / 32 * 32);
+    size_t pos = 0;
+    const auto put = [&](auto v) {
+        std::memcpy(file.data() + pos, &v, sizeof(v));
+        pos += sizeof(v);
+    };
+    const uint64_t n_kv = (header_bytes - 24 + kLongEntry - 1) / kLongEntry;
+    put(uint32_t{0x46554747U});
+    put(uint32_t{3});
+    put(uint64_t{0});
+    put(n_kv);
+    for (uint64_t i = 0; i < n_kv; ++i) {
+        put(uint64_t{2});
+        put('s');
+        put(static_cast<char>('0' + i));
+        put(uint32_t{8});
+        const uint64_t text = std::min(kStringCap, header_bytes - pos - 8);
+        put(text);
+        pos += text;
+    }
+    return file;
+}
+
+TEST_P(GgufReader, HeaderMayFillTheCapExactly) {
+    constexpr uint64_t kCap = ulie::loader::detail::kGgufMaxHeaderBytes;
+    const auto fits = parse_gguf(file_with_header_of(kCap));
+    ASSERT_TRUE(fits.ok()) << fits.status().to_string();
+    EXPECT_EQ(fits->data_offset, kCap);
+    EXPECT_EQ(parse_gguf(file_with_header_of(kCap + 1)).status().code(), ErrorCode::kOutOfRange);
+}
+
+TEST_P(GgufReader, StopsReadingAtTheHeaderCap) {
+    // The parsed header takes several times the memory of its bytes in the file, so a header over
+    // the cap must be refused at the cap, not after all of it is read. Here the seventh entry
+    // crosses the cap; the bad key of the eighth is never seen.
+    std::vector<std::byte> file = file_with_header_of(24 + 8 * kLongEntry);
+    file[24 + 7 * kLongEntry + 8] = std::byte{1};
+    const ulie::Status s = parse_gguf(file).status();
+    EXPECT_EQ(s.code(), ErrorCode::kOutOfRange) << s.to_string();
+}
+
+// `n` different names with one std::hash value in libstdc++: its hash (MurmurHash64A, fixed seed)
+// can be undone step by step, so the second half of a name cancels the first. In other standard
+// libraries they are only names.
+std::vector<std::string> names_with_one_hash(size_t n) {
+    constexpr uint64_t kMul = 0xC6A4A7935BD1E995U;
+    constexpr uint64_t kInverse = 0x5F7A0EA7E59B19BDU;
+    static_assert(kMul * kInverse == 1);
+    const auto mix = [](uint64_t k, uint64_t m) {
+        k *= m;
+        k ^= k >> 47U;
+        return k * m;
+    };
+    std::vector<std::string> names;
+    for (uint64_t i = 0; i < n; ++i) {
+        const uint64_t state = (0xC70F6907U ^ (16 * kMul) ^ mix(i, kMul)) * kMul;
+        const std::array<uint64_t, 2> halves{i, mix(state, kInverse)};
+        std::string name(16, '\0');
+        std::memcpy(name.data(), halves.data(), 16);
+        names.push_back(std::move(name));
+    }
+    return names;
+}
+
+// A valid file with one 1-byte tensor for each name.
+std::vector<std::byte> file_with_names(const std::vector<std::string>& names) {
+    GgufBuilder b;
+    b.alignment = 1;
+    b.kv_u32("general.alignment", 1);
+    for (const std::string& name : names) {
+        b.tensor({.name = name, .ne = {1}, .type = kI8, .nbytes = 1});
+    }
+    return b.build();
+}
+
+// Tensor names come from the file, so nobody may choose them to make the reader slow: in a hash
+// table, names with one hash value turn every lookup into a walk over all of them. The time limit
+// is far above what a sorted container needs and far below that walk.
+constexpr size_t kManyNames = 60000;
+constexpr std::chrono::seconds kNamesLimit{5};
+
+TEST_P(GgufReader, NamesWithOneHashDoNotSlowTheParser) {
+    const auto bytes = file_with_names(names_with_one_hash(kManyNames));
+    const auto start = std::chrono::steady_clock::now();
+    const auto h = parse_gguf(bytes);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, kNamesLimit);
+    ASSERT_TRUE(h.ok()) << h.status().to_string();
+    EXPECT_EQ(h->tensors.size(), kManyNames);
+}
+
 TEST_P(GgufReader, KnowsTheBlockLayouts) {
     EXPECT_EQ(ulie::loader::ggml_block(12).elements, 256U);
     EXPECT_EQ(ulie::loader::ggml_block(12).bytes, 144U);
@@ -277,6 +381,19 @@ TEST_P(GgufReader, KnowsTheBlockLayouts) {
     EXPECT_EQ(ulie::loader::ggml_block(4).elements, 0U);  // removed from ggml
     EXPECT_EQ(ulie::loader::ggml_type_name(13), "Q5_K");
     EXPECT_EQ(ulie::loader::ggml_type_name(99), "unknown");
+}
+
+TEST(GgufFileOpen, NamesWithOneHashDoNotSlowTheLookups) {
+    const ulie::loader::testing::TempDir dir;
+    const auto names = names_with_one_hash(kManyNames);
+    ulie::loader::testing::write_file(dir / "names.gguf", file_with_names(names));
+    const auto start = std::chrono::steady_clock::now();
+    auto f = GgufFile::open(dir / "names.gguf");
+    ASSERT_TRUE(f.ok()) << f.status().to_string();
+    for (size_t i = 0; i < names.size(); ++i) {
+        ASSERT_EQ((*f)->find(names[i]), &(*f)->tensors()[i]);
+    }
+    EXPECT_LT(std::chrono::steady_clock::now() - start, kNamesLimit);
 }
 
 TEST_P(GgufReader, OpenNamesTheFile) {
@@ -296,36 +413,12 @@ INSTANTIATE_TEST_SUITE_P(
                       ParserCase{"rust", &ulie::loader::detail::parse_gguf_rust}),
     [](const ::testing::TestParamInfo<ParserCase>& p) { return std::string(p.param.name); });
 
-// Both parsers on the same input: the same accept/reject, error code and message, and on success
-// the same header, field by field.
+// Both parsers on the same input: the same error code and message, or the same header.
 void expect_same(std::span<const std::byte> file, const std::string& what) {
-    const auto a = ulie::loader::detail::parse_gguf_cpp(file);
-    const auto b = ulie::loader::detail::parse_gguf_rust(file);
-    ASSERT_EQ(a.ok(), b.ok()) << what << ": cpp " << a.status().to_string() << " / rust "
-                              << b.status().to_string();
-    if (!a.ok()) {
-        EXPECT_EQ(a.status().code(), b.status().code()) << what;
-        EXPECT_EQ(a.status().message(), b.status().message()) << what;
-        return;
-    }
-    EXPECT_EQ(a->version, b->version) << what;
-    EXPECT_EQ(a->alignment, b->alignment) << what;
-    EXPECT_EQ(a->data_offset, b->data_offset) << what;
-    ASSERT_EQ(a->metadata.size(), b->metadata.size()) << what;
-    for (size_t i = 0; i < a->metadata.size(); ++i) {
-        EXPECT_EQ(a->metadata[i].key, b->metadata[i].key) << what;
-        EXPECT_EQ(a->metadata[i].value, b->metadata[i].value) << what << ": " << a->metadata[i].key;
-    }
-    ASSERT_EQ(a->tensors.size(), b->tensors.size()) << what;
-    for (size_t i = 0; i < a->tensors.size(); ++i) {
-        const auto& x = a->tensors[i];
-        const auto& y = b->tensors[i];
-        EXPECT_EQ(x.name, y.name) << what;
-        EXPECT_EQ(x.type, y.type) << what;
-        EXPECT_EQ(x.shape, y.shape) << what;
-        EXPECT_EQ(x.offset, y.offset) << what;
-        EXPECT_EQ(x.nbytes, y.nbytes) << what;
-    }
+    EXPECT_EQ(ulie::loader::testing::parser_difference(ulie::loader::detail::parse_gguf_cpp(file),
+                                                       ulie::loader::detail::parse_gguf_rust(file)),
+              "")
+        << what;
 }
 
 TEST(GgufParserAgreement, SameTablesErrorsAndMessages) {
@@ -369,6 +462,18 @@ TEST(GgufParserAgreement, SameTablesErrorsAndMessages) {
         b.tensor({.name = "last", .ne = {8}, .type = kF32, .offset = off, .nbytes = 32});
         cases.emplace_back("offset " + std::to_string(off), b);
     }
+    b = valid();
+    b.kv_f32("test.nan", std::numeric_limits<float>::quiet_NaN());
+    cases.emplace_back("a NaN value", b);
+    b = {};
+    for (int i = 0; i < 40; ++i) {  // enough for std::sort to reorder equal keys
+        b.tensor({.name = "t" + std::to_string(i),
+                  .ne = {1},
+                  .type = kF32,
+                  .offset = i % 2 == 0 ? 0U : 32U,
+                  .nbytes = 4});
+    }
+    cases.emplace_back("many tensors at two offsets", b);
     for (const auto& [what, builder] : cases) {
         expect_same(builder.build(), what);
     }
@@ -376,6 +481,49 @@ TEST(GgufParserAgreement, SameTablesErrorsAndMessages) {
     for (size_t n = 0; n < bytes.size(); n += 7) {
         expect_same(std::span(bytes).first(n), "prefix " + std::to_string(n));
     }
+}
+
+// A comparison that misses a field would make every agreement check, and the differential fuzz
+// target, pass without checking it.
+TEST(GgufParserAgreement, TheComparisonSeesEveryField) {
+    using Header = ulie::loader::detail::GgufHeader;
+    using ulie::Status;
+    const auto difference = ulie::loader::testing::parser_difference;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    Header h;
+    h.metadata = {{"number", 0.0}, {"list", std::vector<double>{1.0, nan}}, {"nan", nan}};
+    h.tensors = {{.name = "w", .shape = {2, 3}, .offset = 64, .nbytes = 24}};
+    EXPECT_EQ(difference(h, h), "");
+
+    const std::vector<std::pair<std::string, void (*)(Header&)>> changes = {
+        {"version", [](Header& x) { ++x.version; }},
+        {"alignment", [](Header& x) { x.alignment *= 2; }},
+        {"data offset", [](Header& x) { ++x.data_offset; }},
+        {"one key less", [](Header& x) { x.metadata.pop_back(); }},
+        {"key", [](Header& x) { x.metadata[0].key = "other"; }},
+        {"type of a value", [](Header& x) { x.metadata[0].value = uint64_t{0}; }},
+        {"sign of zero", [](Header& x) { x.metadata[0].value = -0.0; }},
+        {"list item", [](Header& x) { x.metadata[1].value = std::vector<double>{1.0, 2.0}; }},
+        {"list length", [](Header& x) { x.metadata[1].value = std::vector<double>{1.0}; }},
+        {"one tensor less", [](Header& x) { x.tensors.pop_back(); }},
+        {"name", [](Header& x) { x.tensors[0].name = "v"; }},
+        {"type", [](Header& x) { x.tensors[0].type = ulie::loader::GgmlType::kI32; }},
+        {"shape", [](Header& x) { x.tensors[0].shape = {3, 2}; }},
+        {"offset", [](Header& x) { x.tensors[0].offset = 32; }},
+        {"nbytes", [](Header& x) { x.tensors[0].nbytes = 12; }},
+    };
+    for (const auto& [what, change] : changes) {
+        Header changed = h;
+        change(changed);
+        EXPECT_NE(difference(h, changed), "") << what;
+    }
+
+    const Status error = Status::parse_error("text");
+    EXPECT_EQ(difference(error, error), "");
+    EXPECT_NE(difference(error, h), "");
+    EXPECT_NE(difference(h, error), "");
+    EXPECT_NE(difference(error, Status::out_of_range("text")), "");
+    EXPECT_NE(difference(error, Status::parse_error("other")), "");
 }
 
 TEST(GgufParserAgreement, RustCapsMatchCpp) {

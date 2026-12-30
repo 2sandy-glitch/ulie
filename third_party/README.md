@@ -1,6 +1,6 @@
 # third_party/
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-01 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-29 · **Applies to:** v0.1.0 (December 2026)
 
 Dependency policy. No vendored source lives here: CMake fetches and pins every dependency.
 
@@ -47,6 +47,12 @@ The crate graph has 78 crates (build-time proc-macros included; checked 2026-12-
 offers MIT or Apache-2.0 (some also Zlib, BSL-1.0, BSD-2-Clause or Unlicense as alternatives);
 unicode-ident adds Unicode-3.0. None is GPL. `cargo tree --manifest-path
 src/tokenizer/shim/Cargo.toml` lists them.
+
+Development only, never linked into ULIE or shipped: the `cargo fuzz` target of the GGUF parser
+(`src/loader/gguf/rust/fuzz/`, [RFC-0004](../docs/rfcs/0004-gguf-reader-in-safe-rust.md)) uses
+`libfuzzer-sys` =0.4.13, which is (MIT OR Apache-2.0) AND NCSA: NCSA, a permissive licence, covers its
+copy of LLVM's libFuzzer. Its own committed `Cargo.lock` pins it and the 9 crates below it, all of which
+offer MIT or Apache-2.0 (checked 2026-12-29).
 
 ## Planned dependencies
 

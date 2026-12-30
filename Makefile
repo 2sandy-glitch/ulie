@@ -44,6 +44,8 @@ help:
 	@echo "  invariance    build, then only the invariance tests (batch, chunking, prefix cache,"
 	@echo "                preemption: output must not change, bit for bit; T32)"
 	@echo "  fuzz          Clang fuzz build in build/fuzz, then FUZZ_SECONDS per target (T32)"
+	@echo "  fuzz-rust     cargo fuzz on the Rust GGUF parser for FUZZ_SECONDS (nightly Rust, #151)"
+	@echo "  rust-lint     rustfmt and clippy on every crate; any finding fails"
 	@echo "  format        clang-format every tracked C++/CUDA file in place"
 	@echo "  format-check  fail if any tracked C++/CUDA file is not clang-format clean"
 	@echo "  guards        vendor isolation (D31) and golden lock (D27) checks"
@@ -77,6 +79,32 @@ images:
 
 image-test:
 	set -e; for i in $(IMAGES); do docker/test_image.sh ulie:$$i '$(MODEL_DIR)' $(RUN_ARGS); done
+
+# Rust format and lints (#151). The fuzz crate is a development tool, but a target that no longer
+# compiles should show here. Needs `rustup component add clippy rustfmt`.
+RUST_CRATES = src/loader/gguf/rust src/loader/gguf/rust/fuzz src/tokenizer/shim
+
+.PHONY: rust-lint
+rust-lint:
+	set -e; for crate in $(RUST_CRATES); do echo "== $$crate"; \
+	  cargo fmt --manifest-path $$crate/Cargo.toml -- --check; \
+	  cargo clippy --locked --all-targets --manifest-path $$crate/Cargo.toml \
+	    --target-dir build/rust-lint -- -D warnings; \
+	done
+
+# libFuzzer on the safe-Rust GGUF parser alone (#151): cargo-fuzz needs a nightly toolchain, pinned
+# here by date; the normal build does not. New inputs and crashes stay in build/fuzz-rust.
+RUST_FUZZ_TOOLCHAIN ?= nightly-2026-12-20
+RUST_FUZZ_DIR = $(CURDIR)/build/fuzz-rust
+
+.PHONY: fuzz-rust
+fuzz-rust:
+	mkdir -p $(RUST_FUZZ_DIR)/corpus $(RUST_FUZZ_DIR)/artifacts
+	cd src/loader/gguf/rust && cargo +$(RUST_FUZZ_TOOLCHAIN) fuzz run parse \
+	  --target-dir $(RUST_FUZZ_DIR)/target $(RUST_FUZZ_DIR)/corpus $(CURDIR)/tests/fuzz/corpus/gguf -- \
+	  -artifact_prefix=$(RUST_FUZZ_DIR)/artifacts/ -dict=$(CURDIR)/tests/fuzz/gguf.dict \
+	  -use_value_profile=1 -timeout=10 -rss_limit_mb=1024 -print_final_stats=1 \
+	  -max_total_time=$(FUZZ_SECONDS)
 
 # Guards run on the host in every mode: they need only bash and git.
 guards:
@@ -187,7 +215,8 @@ invariance: build
 	  -R '$(INVARIANCE_TESTS)'
 
 FUZZ_SECONDS ?= 60
-FUZZ_TARGETS = safetensors_fuzz kv_ops_fuzz model_config_fuzz request_json_fuzz chat_template_fuzz gguf_fuzz
+FUZZ_TARGETS = safetensors_fuzz kv_ops_fuzz model_config_fuzz request_json_fuzz chat_template_fuzz \
+               gguf_fuzz gguf_diff_fuzz
 
 fuzz:
 	CC=clang CXX=clang++ cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
