@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // quality_test.cpp: the reference and comparison passes on a tiny random model (T50): a model
-// against itself, a damaged one, INT8 weights, other batch sizes, and what must be refused.
+// against itself, a damaged one, INT8 weights, a GPTQ checkpoint and a GGUF file against their
+// float twins, other batch sizes, and what must be refused.
 
 #include "quality.h"
 
@@ -12,17 +13,23 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "gguf_test_util.h"
+#include "int4_test_util.h"
 #include "loader_test_util.h"
+#include "models/gguf_model.h"
 #include "tiny_model_util.h"
 #include "ulie/dtype.h"
+#include "ulie/gguf.h"
 #include "ulie/loader.h"
 #include "ulie/model_config.h"
+#include "ulie/model_weights.h"
 
 #if defined(ULIE_WITH_CUDA)
 #define ULIE_TEST_GPU "cuda:0"  // NOLINT(cppcoreguidelines-macro-usage)
@@ -49,19 +56,25 @@ using ulie::quality::Summary;
 
 constexpr std::size_t kVocab = 64;
 
-std::string config_text(int layers) {
+std::string config_text(int layers, const std::string& more = "") {
     return R"({"architectures": ["Qwen3ForCausalLM"], "model_type": "qwen3",
   "vocab_size": 64, "hidden_size": 32, "intermediate_size": 48, "num_hidden_layers": )" +
            std::to_string(layers) + R"(,
   "num_attention_heads": 4, "num_key_value_heads": 2, "head_dim": 8,
   "max_position_embeddings": 64, "rms_norm_eps": 1e-6, "rope_theta": 10000.0,
-  "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2})";
+  "tie_word_embeddings": false, "torch_dtype": "float32", "eos_token_id": 2)" +
+           more + "}";
 }
+
+constexpr const char* kGptq =
+    R"(, "quantization_config": {"quant_method": "gptq", "bits": 4, "group_size": 32,
+  "sym": false, "desc_act": false})";
 
 class QualityPasses : public ::testing::Test {
 protected:
     void SetUp() override {
         make_model("model", 2);
+        make_int4_and_twin();
         std::vector<int32_t> text(400);
         for (std::size_t i = 0; i < text.size(); ++i) {
             text[i] = static_cast<int32_t>((i * i + 7 * i) % kVocab);
@@ -79,11 +92,79 @@ protected:
         ulie::models::cpu::testing::write_model(*config, dir_ / name / "model.safetensors", true);
     }
 
-    [[nodiscard]] Result<std::unique_ptr<DeviceModel>> load(DType weights, std::size_t batch,
+    // "int4", a GPTQ checkpoint, and "twin", the FP32 values of the same codes. Everything else in
+    // them is the same, and exact in 16 bits.
+    void make_int4_and_twin() {
+        const auto config = ulie::models::parse_model_config(config_text(2));
+        ASSERT_TRUE(config.ok());
+        std::vector<ulie::models::testing::StTensor> packed;
+        std::vector<ulie::models::testing::StTensor> floats;
+        uint32_t seed = 1;
+        for (const auto& t : ulie::models::expected_weights(*config)) {
+            ++seed;
+            const auto rows = static_cast<std::size_t>(t.shape[0]);
+            const std::size_t cols = t.shape.size() > 1 ? static_cast<std::size_t>(t.shape[1]) : 1;
+            if (!t.name.ends_with("_proj.weight")) {
+                packed.push_back(ulie::models::testing::f16(
+                    t.name, t.shape, ulie::models::cpu::testing::values(rows * cols, seed)));
+                floats.push_back(packed.back());
+                continue;
+            }
+            const auto p = ulie::models::testing::random_int4(rows, cols, 32, seed, 1, false);
+            const std::string module = t.name.substr(0, t.name.size() - 7);
+            const auto parts = ulie::models::testing::gptq_tensors(module, p, 1);
+            packed.insert(packed.end(), parts.begin(), parts.end());
+            floats.push_back(ulie::models::testing::f32(t.name, t.shape, p.weight()));
+        }
+        const auto write = [&](const char* name, const std::string& text, const auto& tensors) {
+            std::filesystem::create_directory(dir_ / name);
+            write_text(dir_ / name / "config.json", text);
+            ulie::models::testing::write_st(dir_ / name / "model.safetensors", tensors);
+        };
+        write("int4", config_text(2, kGptq), packed);
+        write("twin", config_text(2), floats);
+    }
+
+    // `name`.gguf with the tensors of the model folder `name`, each in the type it has there.
+    void make_gguf(const std::string& name) {
+        ulie::loader::testing::GgufBuilder b;
+        b.kv_string("general.architecture", "qwen3");
+        b.kv_u32("qwen3.block_count", 2);
+        b.kv_u32("qwen3.context_length", 64);
+        b.kv_u32("qwen3.embedding_length", 32);
+        b.kv_u32("qwen3.feed_forward_length", 48);
+        b.kv_u32("qwen3.attention.head_count", 4);
+        b.kv_u32("qwen3.attention.head_count_kv", 2);
+        b.kv_u32("qwen3.attention.key_length", 8);
+        b.kv_u32("qwen3.attention.value_length", 8);
+        b.kv_f32("qwen3.rope.freq_base", 10000.0F);
+        b.kv_f32("qwen3.attention.layer_norm_rms_epsilon", 1e-6F);
+        b.kv_u32("tokenizer.ggml.eos_token_id", 2);
+        const auto file = WeightSource::open_safetensors(dir_ / name);
+        ASSERT_TRUE(file.ok()) << file.status().to_string();
+        for (const auto& t : (*file)->tensors()) {
+            const auto bytes = (*file)->bytes(t);
+            const auto type = t.dtype == DType::kF32   ? ulie::loader::GgmlType::kF32
+                              : t.dtype == DType::kF16 ? ulie::loader::GgmlType::kF16
+                                                       : ulie::loader::GgmlType::kBF16;
+            b.tensor({.name = ulie::models::gguf_tensor_name(t.name),
+                      .ne = {t.shape.rbegin(), t.shape.rend()},
+                      .type = static_cast<uint32_t>(type),
+                      .nbytes = bytes.size(),
+                      .data = {bytes.begin(), bytes.end()}});
+        }
+        ulie::loader::testing::write_file(dir_ / (name + ".gguf"), b.build());
+    }
+
+    // The folder that holds a model for this weight type.
+    static std::string folder(DType weights) { return weights == DType::kI4 ? "int4" : "model"; }
+
+    [[nodiscard]] Result<std::unique_ptr<DeviceModel>> load(std::optional<DType> weights,
+                                                            std::size_t batch,
                                                             const std::string& name = "model",
                                                             const std::string& device = "cpu",
                                                             const std::string& impl = "") {
-        return DeviceModel::load({.model_dir = dir_ / name,
+        return DeviceModel::load({.model = dir_ / name,
                                   .model_id = {},
                                   .device = device,
                                   .weights = weights,
@@ -94,8 +175,10 @@ protected:
 
     Result<ReferenceFile> reference(double rest_mass = 1e-3, std::size_t batch = 16,
                                     DType weights = DType::kF32, const std::string& device = "cpu",
-                                    const std::string& impl = "") {
-        ULIE_ASSIGN_OR_RETURN(const auto model, load(weights, batch, "model", device, impl));
+                                    const std::string& impl = "", const std::string& name = "") {
+        ULIE_ASSIGN_OR_RETURN(
+            const auto model,
+            load(weights, batch, name.empty() ? folder(weights) : name, device, impl));
         ULIE_RETURN_IF_ERROR(write_reference(*model, plan_, batch, rest_mass, {{"name", "t"}},
                                              "test", dir_ / "ref.safetensors"));
         return ReferenceFile::open(dir_ / "ref.safetensors");
@@ -106,10 +189,10 @@ protected:
 };
 
 TEST_F(QualityPasses, AModelAgainstItselfIsZero) {
-    for (const DType weights : {DType::kF32, DType::kBF16, DType::kI8}) {
+    for (const DType weights : {DType::kF32, DType::kBF16, DType::kI8, DType::kI4}) {
         const auto ref = reference(1e-3, 16, weights);
         ASSERT_TRUE(ref.ok()) << ref.status().to_string();
-        const auto model = load(weights, 16);
+        const auto model = load(weights, 16, folder(weights));
         ASSERT_TRUE(model.ok());
         const auto scores = compare(**model, *ref, 16);
         ASSERT_TRUE(scores.ok()) << scores.status().to_string();
@@ -120,6 +203,38 @@ TEST_F(QualityPasses, AModelAgainstItselfIsZero) {
         EXPECT_EQ(s.nll_change.mean, 0.0);
         EXPECT_EQ(s.reference_perplexity, s.candidate_perplexity);
     }
+}
+
+// A code minus its zero point, times an FP16 scale, is exact in FP32.
+TEST_F(QualityPasses, AGptqCheckpointEqualsItsFloatTwin) {
+    const auto ref = reference(1e-3, 16, DType::kF32, "cpu", "", "twin");
+    ASSERT_TRUE(ref.ok()) << ref.status().to_string();
+    const auto model = load(DType::kI4, 16, "int4");
+    ASSERT_TRUE(model.ok()) << model.status().to_string();
+    EXPECT_EQ((*model)->about()["weights"], "int4");
+    const auto scores = compare(**model, *ref, 16);
+    ASSERT_TRUE(scores.ok()) << scores.status().to_string();
+    const Summary s = summarize(*scores, plan_.chunks());
+    EXPECT_EQ(s.kl_max, 0.0);
+    EXPECT_EQ(s.agreement(), 1.0);
+}
+
+// The file says how each tensor is stored; the report repeats it and names the file.
+TEST_F(QualityPasses, AGgufFileEqualsItsSafetensorsTwin) {
+    make_gguf("model");
+    const auto ref = reference();
+    ASSERT_TRUE(ref.ok()) << ref.status().to_string();
+    const auto model = load(std::nullopt, 16, "model.gguf");
+    ASSERT_TRUE(model.ok()) << model.status().to_string();
+    const auto scores = compare(**model, *ref, 16);
+    ASSERT_TRUE(scores.ok()) << scores.status().to_string();
+    EXPECT_EQ(summarize(*scores, plan_.chunks()).kl_max, 0.0);
+
+    const nlohmann::json about = (*model)->about();
+    EXPECT_EQ(about["weights"], "gguf (8 F32, 8 F16, 9 BF16)");
+    EXPECT_EQ(about["model"]["id"], "model.gguf");
+    EXPECT_EQ(about["model"]["file_sha256"], *ulie::loader::sha256_file(dir_ / "model.gguf"));
+    EXPECT_EQ(about.dump().find(dir_.path().string()), std::string::npos) << "a local path leaked";
 }
 
 // The scored rows are the model's own: the logits of each prefix run alone.
@@ -236,7 +351,7 @@ TEST_F(QualityPasses, RefusesWhatDoesNotMatch) {
     EXPECT_EQ(load(DType::kF32, 16, "model", "cuda:99").status().code(), ErrorCode::kUnsupported);
     EXPECT_EQ(load(DType::kF32, 16, "model", "cpu", "no-such-op:x").status().code(),
               ErrorCode::kInvalidArgument);
-    const auto too_long = DeviceModel::load({.model_dir = dir_ / "model",
+    const auto too_long = DeviceModel::load({.model = dir_ / "model",
                                              .model_id = {},
                                              .device = "cpu",
                                              .weights = DType::kF32,
@@ -244,6 +359,28 @@ TEST_F(QualityPasses, RefusesWhatDoesNotMatch) {
                                              .batch = 16,
                                              .force_impl = {}});
     EXPECT_EQ(too_long.status().code(), ErrorCode::kInvalidArgument);
+}
+
+// A report must not call a model by a weight type that it does not have.
+TEST_F(QualityPasses, RefusesAWeightTypeThatIsNotInTheModel) {
+    make_gguf("model");
+    const auto expect_refused = [&](std::optional<DType> weights, const std::string& name,
+                                    const std::string& device, ErrorCode code,
+                                    const std::string& says) {
+        const Status s = load(weights, 16, name, device).status();
+        EXPECT_EQ(s.code(), code) << name << ": " << s.to_string();
+        EXPECT_NE(s.message().find(says), std::string_view::npos) << name << ": " << s.to_string();
+    };
+    constexpr ErrorCode kBad = ErrorCode::kInvalidArgument;
+    for (const DType other : {DType::kF32, DType::kBF16, DType::kI8}) {
+        expect_refused(other, "int4", "cpu", kBad, "--weights int4");
+    }
+    expect_refused(DType::kI4, "model", "cpu", kBad, "GPTQ or AWQ");
+    expect_refused(DType::kF16, "model.gguf", "cpu", kBad, "--weights gguf");
+    expect_refused(std::nullopt, "model", "cpu", kBad, "a GGUF file");
+    expect_refused(std::nullopt, "model.gguf", "cuda:0", ErrorCode::kUnsupported, "CPU");
+    write_text(dir_ / "text.gguf", "not a model");
+    EXPECT_FALSE(load(std::nullopt, 16, "text.gguf").ok());
 }
 
 TEST_F(QualityPasses, TheReportSaysHowToRepeatTheRun) {
@@ -279,6 +416,13 @@ TEST_F(QualityPasses, ModelNameAndRevisionComeFromTheCacheFolder) {
     ASSERT_TRUE(m.ok()) << m.status().to_string();
     EXPECT_EQ((*m)["id"], "org/some-model");
     EXPECT_EQ((*m)["revision"], "abc123");
+    // A folder may hold several GGUF files, so the name of the file is a part of the id.
+    make_gguf("model");
+    std::filesystem::copy_file(dir_ / "model.gguf", snapshot / "some-Q8_0.gguf");
+    const auto gguf = ulie::quality::describe_model(snapshot / "some-Q8_0.gguf", "", *config);
+    ASSERT_TRUE(gguf.ok()) << gguf.status().to_string();
+    EXPECT_EQ((*gguf)["id"], "org/some-model/some-Q8_0.gguf");
+    EXPECT_EQ((*gguf)["revision"], "abc123");
 }
 
 TEST(CutText, SpreadsChunksOverTheText) {
@@ -301,17 +445,17 @@ TEST(CutText, SpreadsChunksOverTheText) {
 }
 
 #ifdef ULIE_TEST_GPU
-// The GPU against the CPU model with the same rounded weights, in steps that use the direct INT8
-// kernel (16 tokens) and steps that widen the weights (39). ULIE's own GEMM is forced: a vendor
-// GEMM with 16-bit weights, which INT8 models keep for the LM head, also rounds the activations,
-// and the CPU does not. What is left is FP32 rounding: logits at most d apart give a KL of at most
-// d * d / 2, so the limit allows 1.4e-4. Skips without a GPU.
+// The GPU against the CPU model with the same rounded weights, in steps that use the direct INT8 or
+// INT4 kernel (16 tokens) and steps that widen the weights (39). ULIE's own GEMM is forced: a
+// vendor GEMM with 16-bit weights, which these models keep for the LM head, also rounds the
+// activations, and the CPU does not. What is left is FP32 rounding: logits at most d apart give a
+// KL of at most d * d / 2, so the limit allows 1.4e-4. Skips without a GPU.
 TEST_F(QualityPasses, GpuAgreesWithTheCpu) {
-    for (const DType weights : {DType::kF32, DType::kBF16, DType::kI8}) {
+    for (const DType weights : {DType::kF32, DType::kBF16, DType::kI8, DType::kI4}) {
         const auto ref = reference(1e-3, 16, weights);
         ASSERT_TRUE(ref.ok());
         for (const std::size_t batch : {16U, 64U}) {
-            const auto model = load(weights, batch, "model", ULIE_TEST_GPU, "gemm:generic");
+            const auto model = load(weights, batch, folder(weights), ULIE_TEST_GPU, "gemm:generic");
             if (!model.ok() && model.status().code() == ErrorCode::kUnsupported) {
                 GTEST_SKIP() << model.status().to_string();
             }
@@ -326,13 +470,13 @@ TEST_F(QualityPasses, GpuAgreesWithTheCpu) {
 
 // The usual kernels, as in a real run.
 TEST_F(QualityPasses, AGpuModelAgainstItselfIsZero) {
-    for (const DType weights : {DType::kF32, DType::kBF16, DType::kI8}) {
+    for (const DType weights : {DType::kF32, DType::kBF16, DType::kI8, DType::kI4}) {
         const auto ref = reference(1e-3, 16, weights, ULIE_TEST_GPU);
         if (!ref.ok() && ref.status().code() == ErrorCode::kUnsupported) {
             GTEST_SKIP() << ref.status().to_string();
         }
         ASSERT_TRUE(ref.ok()) << ref.status().to_string();
-        const auto model = load(weights, 16, "model", ULIE_TEST_GPU);
+        const auto model = load(weights, 16, folder(weights), ULIE_TEST_GPU);
         ASSERT_TRUE(model.ok()) << model.status().to_string();
         const auto scores = compare(**model, *ref, 16);
         ASSERT_TRUE(scores.ok()) << scores.status().to_string();

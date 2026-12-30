@@ -79,6 +79,16 @@ if(NOT n_rows EQUAL 33)
   message(FATAL_ERROR "the CSV has ${n_rows} lines, expected a header and 32 positions")
 endif()
 
+# A report must not name a weight type that the model does not have, and the original is never a
+# GGUF file.
+run_quality(1 "GPTQ or AWQ" compare --model "${model}" --weights int4
+  --reference "${WORK_DIR}/f32.ref")
+file(WRITE "${WORK_DIR}/text.gguf" "not a model")
+run_quality(1 "GGUF" compare --model "${WORK_DIR}/text.gguf" --weights gguf
+  --reference "${WORK_DIR}/f32.ref")
+run_quality(1 "original safetensors model" reference --model "${WORK_DIR}/text.gguf" --weights gguf
+  --text "${WORK_DIR}/text.txt" --output "${WORK_DIR}/gguf.ref")
+
 file(SIZE "${WORK_DIR}/f32.ref" size)
 math(EXPR cut "${size} - 1")
 execute_process(COMMAND head -c ${cut} "${WORK_DIR}/f32.ref" OUTPUT_FILE "${WORK_DIR}/cut.ref"

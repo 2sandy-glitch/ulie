@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// rounded_weights_test.cpp: the FP32 view of BF16, FP16 and INT8 weights holds what a GPU would
-// hold (T50).
+// rounded_weights_test.cpp: the FP32 view of BF16, FP16, INT8 and INT4 weights holds what a GPU
+// would hold (T50).
 
 #include "rounded_weights.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -12,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include "int4_test_util.h"
 #include "loader_test_util.h"
 #include "tiny_model_util.h"
 #include "ulie/dtype.h"
@@ -64,6 +66,42 @@ TEST(RoundedWeights, HoldsWhatTheGpuTypesHold) {
     // INT8 leaves the embedding in BF16.
     EXPECT_EQ(floats(DType::kI8, "model.embed_tokens.weight"),
               floats(DType::kBF16, "model.embed_tokens.weight"));
+}
+
+// A GPTQ or AWQ checkpoint: the packed projections stay as they are; the embedding, the LM head and
+// a projection that the file left as floats are held in BF16.
+TEST(RoundedWeights, LeavesPackedWeightsAlone) {
+    namespace st = ulie::models::testing;
+    const TempDir dir;
+    const std::vector<float> thirds(64, 1.0F / 3.0F);
+    std::vector<st::StTensor> tensors =
+        st::gptq_tensors("model.layers.0.mlp.up_proj", st::random_int4(8, 8, 8, 1, 1, false), 1);
+    for (const char* name : {"model.embed_tokens.weight", "model.layers.0.mlp.down_proj.weight"}) {
+        tensors.push_back(st::f16(name, {8, 8}, thirds));
+    }
+    st::write_st(dir / "model.safetensors", tensors);
+    const auto open = [&] {
+        return WeightSource::open_safetensors(dir / "model.safetensors").value();
+    };
+    const auto file = open();
+    const auto w = RoundedWeights::create(open(), DType::kI4);
+    ASSERT_TRUE(w.ok()) << w.status().to_string();
+    for (const auto& stored : file->tensors()) {
+        SCOPED_TRACE(stored.name);
+        const auto* t = (*w)->find(stored.name);
+        ASSERT_NE(t, nullptr);
+        const auto got = (*w)->bytes(*t);
+        if (stored.name.find("up_proj") != std::string::npos) {
+            const auto want = file->bytes(stored);
+            EXPECT_EQ(t->dtype, stored.dtype);
+            EXPECT_TRUE(std::ranges::equal(got, want));
+            continue;
+        }
+        ASSERT_EQ(got.size(), 64 * sizeof(float));
+        float first = 0.0F;
+        std::memcpy(&first, got.data(), sizeof(first));
+        EXPECT_EQ(first, 171.0F / 512.0F);  // 1/3 in the 8 significant bits of BF16
+    }
 }
 
 }  // namespace

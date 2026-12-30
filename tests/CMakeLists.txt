@@ -406,7 +406,8 @@ target_compile_definitions(ulie_testkit_tests PRIVATE
   ULIE_RESULTS_SCHEMA="${PROJECT_SOURCE_DIR}/src/testkit/results.schema.json")
 
 # The quality report tool (T50, tools/quality/): KL divergence against hand-worked values, reference
-# files and their refusals, a tiny model against itself, damaged and with INT8 weights.
+# files and their refusals, a tiny model against itself, damaged, and with INT8, INT4 and GGUF
+# weights.
 ulie_add_gtest(ulie_quality_tests
   SOURCES unit/quality/divergence_test.cpp unit/quality/reference_file_test.cpp
           unit/quality/rounded_weights_test.cpp unit/quality/quality_test.cpp
