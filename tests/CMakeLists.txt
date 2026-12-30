@@ -76,6 +76,9 @@ ulie_add_gtest(ulie_models_tests
     unit/models/int4_config_test.cpp
     unit/models/int4_weights_test.cpp
     unit/models/pack_q4_test.cpp
+    unit/models/memory_plan_test.cpp
+    unit/models/memory_plan_int4_test.cpp
+    unit/models/memory_fit_test.cpp
   LINK ulie::models nlohmann_json::nlohmann_json
   LABELS unit)
 # Config samples live in tests/data/configs; the safetensors builders come from the loader tests.
@@ -281,6 +284,7 @@ if(TARGET ulie_engine_gpu)
   ulie_add_gtest(ulie_models_gpu_tests
     SOURCES unit/models_gpu/gpu_llama_model_test.cpp unit/models_gpu/gpu_windowed_engine_test.cpp
             unit/models_gpu/gpu_engine_kv_test.cpp unit/models_gpu/gpu_int4_model_test.cpp
+            unit/models_gpu/gpu_memory_plan_test.cpp
     LINK ulie::engine_gpu ulie::models_gpu nlohmann_json::nlohmann_json
     LABELS unit)
   target_include_directories(ulie_models_gpu_tests PRIVATE
@@ -352,6 +356,7 @@ ulie_add_gtest(ulie_server_tests
     unit/server/request_parser_test.cpp
     unit/server/server_parts_test.cpp
     unit/server/serial_engine_test.cpp
+    unit/server/batch_engine_test.cpp
     unit/server/http_api_test.cpp
     unit/server/server_metrics_test.cpp
     unit/server/http_disconnect_test.cpp
@@ -382,6 +387,7 @@ target_include_directories(ulie_observability_tests PRIVATE
 # ulie doctor through run_cli (T19): the --json output parses and holds the documented sections.
 ulie_add_gtest(ulie_app_tests
   SOURCES unit/app/doctor_test.cpp unit/app/selftest_test.cpp unit/app/bench_test.cpp
+          unit/app/exit_code_test.cpp
   LINK ulie_cli ulie::testkit nlohmann_json::nlohmann_json
   LABELS unit)
 target_compile_definitions(ulie_app_tests PRIVATE
