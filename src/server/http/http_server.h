@@ -55,8 +55,10 @@ struct HttpResponse {
     std::string content_type = "application/json";
     HttpHeaders headers;
     std::string body;
-    // When set, the body is streamed (chunked): called once on the connection's thread after the
-    // status and headers are sent, and runs until the response is complete.
+    // When set, the body is streamed (chunked): called on the connection's thread after the status
+    // and headers are sent, and runs until the response is complete. It is never called when the
+    // client is gone by then or the server stops, so clean-up belongs in the destructor of
+    // something the function owns.
     std::function<void(StreamSink&)> stream;
 };
 
@@ -99,7 +101,7 @@ public:
     // Binds `host:port`; port 0 picks a free port. Returns the bound port.
     [[nodiscard]] virtual Result<int> bind(const std::string& host, int port) = 0;
 
-    // Serves until stop(); returns after in-flight requests finish.
+    // Serves until stop(); returns after in-flight requests finish and their responses are gone.
     [[nodiscard]] virtual Status serve() = 0;
 
     // Stops accepting and wakes serve(). Safe from any thread, more than once.

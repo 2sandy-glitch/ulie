@@ -71,7 +71,8 @@ public:
     // `engine`, `codec` and `log` must outlive the server; `log` may be null.
     ApiServer(ApiServerOptions options, EngineChannel& engine, const TextCodec& codec, Logger* log);
 
-    // The one HTTP handler: auth, routing, the endpoint. Never throws.
+    // The one HTTP handler: auth, routing, the endpoint. Never throws. A streamed response uses the
+    // server until it is destroyed, so it must not outlive it: destroy the HttpServer first.
     [[nodiscard]] HttpResponse handle(const HttpRequest& request) noexcept;
 
     // The JSON body for a status the HTTP library produced by itself (413, 400 framing, ...).
@@ -97,10 +98,22 @@ private:
         EngineTimes engine_times;
     };
 
-    // One running generation, shared by the stream callback.
+    // One running generation, owned by the response that delivers it. A response may be dropped
+    // before its body ran (the client left before the headers, or the server stops); the
+    // destructor then cancels the request and records its end.
     struct Generation {
+        explicit Generation(ApiServer& api) : server(api) {}
+
+        Generation(const Generation&) = delete;
+        Generation& operator=(const Generation&) = delete;
+        Generation(Generation&&) = delete;
+        Generation& operator=(Generation&&) = delete;
+        ~Generation();
+
+        ApiServer& server;
         RequestId id = 0;
-        std::shared_ptr<RequestStream> events;
+        std::shared_ptr<RequestStream> events;  // null until the engine has taken the request
+        bool ended = false;                     // log_finish() ran
         std::vector<Choice> choices;
         std::int64_t prompt_tokens = 0;
         std::int64_t cached_tokens = 0;
@@ -157,8 +170,10 @@ private:
     [[nodiscard]] std::optional<ApiError> check_model(
         const std::optional<std::string>& model) const;
     [[nodiscard]] HttpResponse error_response(const ApiError& error) const;
-    // Records the request's metrics and writes its one finish line (T18).
-    void log_finish(const Generation& gen, std::string_view finish);
+    // Records the request's metrics and writes its one finish line (T18). Call it once.
+    void log_finish(Generation& gen, std::string_view finish);
+    // Ends a request whose response is dropped before log_finish() ran.
+    void abandon(Generation& gen) noexcept;
 
     ApiServerOptions options_;
     EngineChannel& engine_;

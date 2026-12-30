@@ -125,7 +125,7 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
         return error_response(ApiError::unavailable("draining", "the server is shutting down"));
     }
 
-    auto gen = std::make_shared<Generation>();
+    auto gen = std::make_shared<Generation>(*this);
     gen->id = next_id_.fetch_add(1);
     gen->prompt_tokens = static_cast<std::int64_t>(prompt.size());
     for (std::int64_t c = 0; c < params.n; ++c) {
@@ -189,6 +189,24 @@ HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,
         stream_body(*gen, sink);
     };
     return res;
+}
+
+ApiServer::Generation::~Generation() {
+    if (events != nullptr && !ended) {
+        server.abandon(*this);
+    }
+}
+
+void ApiServer::abandon(Generation& gen) noexcept {
+    try {
+        engine_.cancel(gen.id);
+        log_finish(gen, "abort");
+    } catch (...) {
+        // Out of memory. A destructor must not throw, and nobody waits for this answer.
+        if (log_ != nullptr) {
+            log_->error("server", "a dropped request could not be recorded");
+        }
+    }
 }
 
 Usage ApiServer::Generation::usage() const {
@@ -434,7 +452,8 @@ std::optional<ApiServer::Outcome> ApiServer::handle_event(Generation& gen, const
     return std::nullopt;
 }
 
-void ApiServer::log_finish(const Generation& gen, std::string_view finish) {
+void ApiServer::log_finish(Generation& gen, std::string_view finish) {
+    gen.ended = true;
     // One request, whatever n is: first token of any choice, last token of all, and the tokens of
     // the longest choice for the mean gap between tokens.
     Clock::time_point first{};
