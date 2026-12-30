@@ -24,7 +24,7 @@ int files_exit_code(const Status& status) noexcept;
 struct ModelStart {
     models::ModelFiles files;
     models::ModelConfig config;
-    std::unique_ptr<loader::GgufFile> gguf{};  // the open file; empty for a safetensors folder
+    std::unique_ptr<loader::GgufFile> gguf;  // the open file; empty for a safetensors folder
 };
 
 // Reads the config: config.json, or the metadata of a GGUF file, which must have its text files in

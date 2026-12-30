@@ -3,30 +3,126 @@
 
 #include "model_start.h"
 
+#include <cstdint>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <system_error>
+#include <utility>
+
 #include "commands.h"
+#include "models/cpu/llama_cpu_model.h"
+#include "models/cpu/weight_store.h"
+#include "models/gguf_model.h"
+#include "models/gguf_text.h"
 #include "models/model_files.h"
+#include "ulie/chat_template.h"
+#include "ulie/gguf.h"
 #include "ulie/log.h"
+#include "ulie/model_config.h"
 #include "ulie/status.h"
 #include "ulie/tokenizer.h"
 
 namespace ulie::app {
 
-int files_exit_code(const Status& /*status*/) noexcept {
-    return kExitModelLoad;
+namespace {
+
+// "151645, 151643".
+std::string id_list(std::span<const int64_t> ids) {
+    std::string out;
+    for (const int64_t id : ids) {
+        out += (out.empty() ? "" : ", ") + std::to_string(id);
+    }
+    return out.empty() ? "none" : out;
 }
 
-Result<ModelStart> open_model(const models::ModelFiles& /*files*/) {
-    return Status::internal("open_model: not built yet");
+// "F32: 113, Q8_0: 197".
+std::string type_list(const loader::GgufFile& file) {
+    std::string out;
+    for (const auto& [type, tensors] : models::count_tensor_types(file)) {
+        out += (out.empty() ? "" : ", ") + type + ": " + std::to_string(tensors);
+    }
+    return out;
 }
 
-Status check_text(ModelStart& /*model*/, const tokenizer::Tokenizer& /*tok*/, Logger& /*log*/) {
-    return Status::internal("check_text: not built yet");
+// Only the folder's chat template is ever used, so a user who expects the one in the file is told.
+void compare_templates(const loader::GgufFile& file, const std::filesystem::path& text_dir,
+                       Logger& log) {
+    const Result<std::string> own = file.get_string("tokenizer.chat_template");
+    if (!own.ok()) {
+        return;
+    }
+    const Result<tokenizer::ChatTemplate> used = tokenizer::ChatTemplate::from_model_dir(text_dir);
+    if (used.ok() && used->source() != *own) {
+        log.info("models", "the GGUF file's own chat template differs and is not used",
+                 {{"used_from", text_dir.string()}});
+    } else if (!used.ok() && used.status().code() == ErrorCode::kNotFound) {
+        log.warn("models", "no chat template: the GGUF file has one, which is not used",
+                 {{"tokenizer", text_dir.string()},
+                  {"hint", "add the model's tokenizer_config.json or chat_template.jinja"}});
+    }
 }
 
-Result<models::cpu::LlamaCpuModel> load_cpu_model(const ModelStart& /*model*/,
-                                                  const cpu::CpuKernels& /*kernels*/,
-                                                  Logger& /*log*/) {
-    return Status::internal("load_cpu_model: not built yet");
+}  // namespace
+
+int files_exit_code(const Status& status) noexcept {
+    return status.code() == ErrorCode::kInvalidArgument ? kExitUsage : kExitModelLoad;
+}
+
+Result<ModelStart> open_model(const models::ModelFiles& files) {
+    ModelStart model;
+    model.files = files;
+    if (files.format == models::WeightFormat::kSafetensors) {
+        ULIE_ASSIGN_OR_RETURN(model.config, models::load_model_config(files.weights));
+        return model;
+    }
+    ULIE_RETURN_IF_ERROR(models::check_text_files(files));
+    ULIE_ASSIGN_OR_RETURN(models::cpu::OpenGguf gguf, models::cpu::open_gguf_model(files.weights));
+    model.config = std::move(gguf.config);
+    model.gguf = std::move(gguf.file);
+    return model;
+}
+
+Status check_text(ModelStart& model, const tokenizer::Tokenizer& tok, Logger& log) {
+    if (!model.gguf) {
+        return {};
+    }
+    const loader::GgufFile& file = *model.gguf;
+    const std::filesystem::path& text_dir = model.files.text_dir;
+    ULIE_RETURN_IF_ERROR(
+        models::check_token_list(file, model.config.vocab_size, tok.vocab_size(),
+                                 [&tok](int32_t id) { return tok.id_to_token(id); }));
+    ULIE_ASSIGN_OR_RETURN(const models::StopIds stop,
+                          models::read_stop_ids(file, text_dir, model.config));
+    const std::string stop_ids = id_list(model.config.stop_token_ids());
+    std::error_code ec;
+    const auto file_bytes = static_cast<int64_t>(std::filesystem::file_size(file.path(), ec));
+    log.info(
+        "models", "gguf model",
+        {{"file", file.path().string()},
+         {"tensor_types", type_list(file)},
+         {"tokenizer", text_dir.string()},
+         {"stop_ids", stop_ids},
+         {"stop_ids_from", std::string(stop.source)},
+         {"file_bytes", file_bytes},
+         {"f32_weights_bytes", static_cast<int64_t>(models::cpu::f32_weight_bytes(model.config))},
+         {"note", "runs as f32 on the CPU: exact, but large and slow"}});
+    if (stop.missing_eos) {
+        log.warn("models", "the GGUF file's eos id does not stop the text",
+                 {{"eos", *stop.missing_eos},
+                  {"stop_ids", stop_ids},
+                  {"stop_ids_from", std::string(stop.source)}});
+    }
+    compare_templates(file, text_dir, log);
+    return {};
+}
+
+Result<models::cpu::LlamaCpuModel> load_cpu_model(const ModelStart& model,
+                                                  const cpu::CpuKernels& kernels, Logger& log) {
+    if (model.gguf) {
+        return models::cpu::LlamaCpuModel::load_gguf(*model.gguf, model.config, &log, kernels);
+    }
+    return models::cpu::LlamaCpuModel::load(model.files.weights, &log, kernels);
 }
 
 }  // namespace ulie::app

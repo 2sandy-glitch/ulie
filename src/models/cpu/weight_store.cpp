@@ -62,6 +62,21 @@ std::string supported_gguf_types() {
     return names;
 }
 
+uint64_t f32_weight_bytes(const ModelConfig& config) {
+    uint64_t bytes = 0;
+    for (const ExpectedTensor& t : expected_weights(config)) {
+        if (config.tie_word_embeddings && t.name == "lm_head.weight") {
+            continue;  // tied: the embedding table is the LM head
+        }
+        uint64_t values = 1;  // the config's caps keep the sum below 2^61
+        for (const int64_t d : t.shape) {
+            values *= static_cast<uint64_t>(d);
+        }
+        bytes += values * sizeof(float);
+    }
+    return bytes;
+}
+
 Status convert_tensor_to_f32(const loader::TensorInfo& info, std::span<const std::byte> bytes,
                              std::span<float> out) {
     const std::size_t elem = dtype_size(info.dtype);

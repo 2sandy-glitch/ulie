@@ -20,7 +20,8 @@
 #include "backends/cpu/cpu_kernels.h"
 #include "commands.h"
 #include "engine/generate/sample_generate.h"
-#include "models/cpu/llama_cpu_model.h"
+#include "model_start.h"
+#include "models/model_files.h"
 #include "ops/op_kind.h"
 #include "ops/ops_registry.h"
 #include "sampler/sampling_params.h"
@@ -47,6 +48,7 @@ int fail(std::ostream& err, int code, const std::string& message) {
 
 // The prompt as token ids: plain text with the tokenizer's special tokens (BOS for Llama 3), or
 // the chat template's rendering of one user message encoded without them (as transformers does).
+// `dir` holds the text files of the model.
 Result<std::vector<tokenizer::TokenId>> prompt_ids(const std::filesystem::path& dir,
                                                    const tokenizer::Tokenizer& tok,
                                                    const GenerateArgs& args) {
@@ -80,7 +82,9 @@ sampler::SamplingParams sampling_params(const GenerateArgs& args) {
 int run_generate(const Config& config, const GenerateArgs& args, std::ostream& out,
                  std::ostream& err) {
     if (config.model.empty()) {
-        return fail(err, kExitUsage, "--model DIR is required (or ULIE_MODEL / the model key)");
+        return fail(err, kExitUsage,
+                    "--model DIR is required, a model folder or a GGUF file (or ULIE_MODEL / the "
+                    "model key)");
     }
     if (args.prompt.empty()) {
         return fail(err, kExitUsage, "--prompt TEXT is required");
@@ -120,28 +124,30 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
     if (!dtype.ok()) {
         return fail(err, kExitUnsupported, std::string(dtype.status().message()));
     }
-    const std::filesystem::path dir = config.model;
-
-    // Kernels: the cpu-simd and force-impl settings (flag, env or file) steer the choice.
-    const cpu::CpuKernels kernels = cpu::select_cpu_kernels(
-        features, cpu::CpuKernelOptions{
-                      .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log});
-    auto model = models::cpu::LlamaCpuModel::load(dir, &log, kernels);
-    if (!model.ok()) {
-        return fail(err, start_exit_code(model.status(), kExitModelLoad),
-                    model.status().to_string());
+    // Everything small is read and checked first, the weights last.
+    const Result<models::ModelFiles> files =
+        models::find_model_files(config.model, config.tokenizer);
+    if (!files.ok()) {
+        return fail(err, files_exit_code(files.status()), files.status().to_string());
     }
-    auto tok = tokenizer::Tokenizer::open(dir / "tokenizer.json");
+    Result<ModelStart> start = open_model(*files);
+    if (!start.ok()) {
+        return fail(err, kExitModelLoad, start.status().to_string());
+    }
+    auto tok = tokenizer::Tokenizer::open(files->text_dir / "tokenizer.json");
     if (!tok.ok()) {
         return fail(err, kExitModelLoad, tok.status().to_string());
     }
-    auto ids = prompt_ids(dir, *tok, args);
+    if (const Status s = check_text(*start, *tok, log); !s.ok()) {
+        return fail(err, kExitModelLoad, s.to_string());
+    }
+    auto ids = prompt_ids(files->text_dir, *tok, args);
     if (!ids.ok()) {
         return fail(
             err, ids.status().code() == ErrorCode::kNotFound ? kExitModelLoad : kExitRuntimeError,
             ids.status().to_string());
     }
-    const auto max_positions = model->config().max_position_embeddings;
+    const auto max_positions = start->config.max_position_embeddings;
     const auto total = static_cast<int64_t>(ids->size()) + args.max_new_tokens;
     if (total > max_positions) {
         return fail(err, kExitUsage,
@@ -149,6 +155,16 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
                         std::to_string(args.max_new_tokens) +
                         " exceeds the model's max_position_embeddings " +
                         std::to_string(max_positions));
+    }
+
+    // Kernels: the cpu-simd and force-impl settings (flag, env or file) steer the choice.
+    const cpu::CpuKernels kernels = cpu::select_cpu_kernels(
+        features, cpu::CpuKernelOptions{
+                      .simd_request = config.cpu_simd, .forced_impls = *forced, .logger = &log});
+    auto model = load_cpu_model(*start, kernels, log);
+    if (!model.ok()) {
+        return fail(err, start_exit_code(model.status(), kExitModelLoad),
+                    model.status().to_string());
     }
 
     const uint64_t seed = sampler::resolve_seed(params);

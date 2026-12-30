@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -47,6 +48,9 @@ struct LlamaWeights {
 
 // "F32, F16, ...": the GGUF tensor types that load_gguf widens to FP32 (FR-M80, FR-M84).
 std::string supported_gguf_types();
+
+// Bytes the FP32 copies of the weights of this model take.
+uint64_t f32_weight_bytes(const ModelConfig& config);
 
 // Owns the FP32 copies. Movable; the pointers in weights() stay valid across moves.
 class WeightStore {

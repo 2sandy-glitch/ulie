@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "models/cpu/contiguous_kv_cache.h"
 #include "models/cpu/decoder_layer.h"
 #include "models/cpu/weight_store.h"
+#include "ulie/gguf.h"
 #include "ulie/log.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
@@ -54,6 +56,16 @@ struct PagedBatch {
 LayerShape make_layer_shape(const ModelConfig& config);
 Result<std::vector<float>> make_inv_freq(const ModelConfig& config);
 
+// A GGUF model before any weight is read: the open file and the config from its metadata.
+struct OpenGguf {
+    std::unique_ptr<loader::GgufFile> file;
+    ModelConfig config;
+};
+
+// Opens `path` and reads its config (gguf_model_config, with the errors of both). Every message
+// names the file; one about a kind of GGUF file that ULIE does not run says which kinds it runs.
+Result<OpenGguf> open_gguf_model(const std::filesystem::path& path);
+
 class LlamaCpuModel {
 public:
     // Reads config.json (models::load_model_config), opens the safetensors weights, validates
@@ -71,6 +83,9 @@ public:
     // Face tokenizer.json. Out of memory is kResourceExhausted.
     static Result<LlamaCpuModel> load_gguf(const std::filesystem::path& gguf_path, Logger* logger,
                                            const ulie::cpu::CpuKernels& kernels);
+    // The same for an open file, with the config of open_gguf_model (its stop ids may be changed).
+    static Result<LlamaCpuModel> load_gguf(const loader::GgufFile& file, ModelConfig config,
+                                           Logger* logger, const ulie::cpu::CpuKernels& kernels);
 
     // A model from parts (tests build tiny random models this way). kInvalidArgument for a config
     // the CPU path cannot run (odd head_dim, bad RoPE settings).

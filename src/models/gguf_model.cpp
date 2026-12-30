@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -163,6 +164,18 @@ constexpr std::array<NamePair, 3> kModelNames{{
 }};
 
 }  // namespace
+
+std::vector<std::pair<std::string, int64_t>> count_tensor_types(const loader::GgufFile& file) {
+    std::map<uint32_t, int64_t> counts;
+    for (const loader::GgufTensorInfo& t : file.tensors()) {
+        ++counts[static_cast<uint32_t>(t.type)];
+    }
+    std::vector<std::pair<std::string, int64_t>> out;
+    for (const auto& [type, tensors] : counts) {
+        out.emplace_back(loader::ggml_type_name(type), tensors);
+    }
+    return out;
+}
 
 Result<ModelConfig> gguf_model_config(const loader::GgufFile& file) {
     if (file.version() != 3) {
