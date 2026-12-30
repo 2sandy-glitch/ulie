@@ -99,6 +99,13 @@ Result<std::vector<TokenId>> ByteCodec::encode_chat(const std::vector<ChatTurn>&
     return bytes_to_ids(text);
 }
 
+Result<std::string> ByteCodec::token_bytes(TokenId id) const {
+    if (id < 0 || id > 255) {
+        return Status::invalid_argument("byte token id " + std::to_string(id) + " is over 255");
+    }
+    return std::string(1, static_cast<char>(static_cast<unsigned char>(id)));
+}
+
 std::unique_ptr<TokenDecoder> ByteCodec::make_decoder() const {
     return std::make_unique<ByteDecoder>();
 }

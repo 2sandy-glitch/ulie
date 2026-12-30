@@ -58,7 +58,7 @@ void launch_sample(const TensorView logits, const StateRows& rows,
 
 ## Not in v0.1.0
 
-Repetition and frequency penalties, logprobs and n>1 (v0.2), sort-free top-p on GPU,
+Repetition and frequency penalties (v0.2), sort-free top-p on GPU,
 grammar masks.
 
 ## As built (T16, 2026-12-01, branch feat/T16-sampler)
@@ -87,8 +87,8 @@ unchanged and still serves the golden tests.
 | Counter (4 x 32 bit) | position low, position high, stream low, stream high |
 | Draw | `((word0 << 32 \| word1) >> 11) * 2^-53`, a double in [0, 1) |
 
-- `stream` is the sequence index inside a request (the choice index for `n` > 1; 0 otherwise).
-  It is **not** the server's request id: the interface sketch above said `seed xor request_id`,
+- `stream` is 0. Choice `c` of a request with `n` > 1 uses seed + `c` (ST3,
+  [RFC-0005](../../rfcs/0005-choices-as-sequences.md)), so a single request can repeat it. It is **not** the server's request id: the interface sketch above said `seed xor request_id`,
   but that would make the same seed give different text in two requests, against FR-D04. The
   request id stays out.
 - `position` is the sequence position of the token being sampled (prompt length + step).
@@ -162,6 +162,32 @@ Tests (`tests/unit/backend_gpu/gpu_sampler_test.cpp`, RTX A4000): the GPU picks 
 for every row of 10 settings mixes x 3 logit shapes (normal, heavily tied, one peak) x up to 16
 seeds, over vocab 1, 7, 1000, 32000 and 151936; masks and logit bias; bad rows. Two planted bugs
 (one extra tie kept in top-k, ties not trimmed in top-p) fail the grid.
+
+## As built (ST4): log-probabilities
+
+`sampler/token_logprobs.h`: `token_logprobs(logits, token, top_n)` gives the sampled token's
+log-probability and the `top_n` best tokens (best first, ties to the lower id). Off by default;
+`SamplingParams::logprobs` holds the count (0-20) for a request that asks.
+
+| Point | As built |
+|---|---|
+| Distribution | log-softmax of the raw FP32 logits, before mask, bias, penalties, temperature and filters (FR-D10) |
+| Arithmetic | double, largest logit subtracted first; one pass for the sum, one with a sorted list of `top_n` |
+| Path | `StepBatch::sample` right after the token is drawn, so the CPU and the GPU runner share it; `StepResult::logprobs` -> `EngineOutput::logprobs` -> `EngineEvent::logprobs` |
+| Effect on tokens | none: the draw is done first and reads the same logits |
+
+**Limit against Hugging Face.** No new tolerance and no new golden. The locked FP32 rule lets every
+logit be off by d = atol + rtol * max|golden|. logsumexp then moves by at most d (it is monotone,
+and adding d to every logit adds d to it), so a log-probability, which is a logit minus that sum,
+is off by at most 2 d. The tests use 2 d (`tests/integration/models/logprob_golden.h`): against
+log-softmax of the full golden logits where a golden stores them (the first steps), and as
+differences to the golden top-1 on every step, where the sum cancels.
+Measured worst on the CPU through the engine: 0.071 x the limit (Qwen3-0.6B), 0.011 x (tiny models).
+
+**Cost.** Two passes over the vocabulary per token that asks, on the host. Not measured yet.
+
+**GPU sampler.** The GPU runner still samples on the host over copied logits, so `sampler.cu` has no
+log-probability output. That comes with its wiring into the engine (#43).
 
 ## Decisions
 

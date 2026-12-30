@@ -695,6 +695,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ulie_gguf"
+version = "0.1.0"
+
+[[package]]
 name = "ulie_tok_shim"
 version = "0.1.0"
 dependencies = [
@@ -702,6 +706,7 @@ dependencies = [
  "minijinja-contrib",
  "serde_json",
  "tokenizers",
+ "ulie_gguf",
 ]
 
 [[package]]

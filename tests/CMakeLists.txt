@@ -39,12 +39,20 @@ ulie_add_gtest(ulie_loader_tests
     unit/loader/weight_source_test.cpp
     unit/loader/integrity_test.cpp
     unit/loader/gguf_reader_test.cpp
-  LINK ulie::loader
+  LINK ulie::loader ulie::tok_shim
   LABELS unit)
 # The parser, SHA-256 and test helpers are private to src/loader; the tests reach them directly.
 target_include_directories(ulie_loader_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/loader"
                                                      "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
 target_compile_definitions(ulie_loader_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+# The safe-Rust GGUF parser's own tests (RFC-0004): cargo test on the parser crate. Same cargo and
+# environment as the shim build (cmake/UlieTokShim.cmake), its own target dir.
+add_test(NAME ulie_gguf_cargo_test
+         COMMAND "${CMAKE_COMMAND}" -E env ${_ulie_cargo_env}
+                 "${ULIE_CARGO}" test --locked
+                 --manifest-path "${PROJECT_SOURCE_DIR}/src/loader/gguf/rust/Cargo.toml"
+                 --target-dir "${CMAKE_BINARY_DIR}/cargo-gguf")
+set_tests_properties(ulie_gguf_cargo_test PROPERTIES LABELS unit TIMEOUT 600)
 
 # Loads the real Qwen3-0.6B from the Hugging Face cache or ULIE_TEST_MODEL_DIR; skipped with
 # download instructions when the model is not on the machine.
@@ -63,11 +71,13 @@ ulie_add_gtest(ulie_models_tests
     unit/models/generation_config_test.cpp
     unit/models/arch_registry_test.cpp
     unit/models/weight_validator_test.cpp
+    unit/models/weight_dtype_test.cpp
   LINK ulie::models nlohmann_json::nlohmann_json
   LABELS unit)
 # Config samples live in tests/data/configs; the safetensors builders come from the loader tests.
 target_include_directories(ulie_models_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
-                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/models")
+                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/models"
+                                                     "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(ulie_models_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 
 # Normalises and validates the real Qwen3-0.6B and the tiny random Qwen3, Qwen2.5 and Llama 3.2
@@ -119,6 +129,15 @@ ulie_add_gtest(ulie_mutation_self_tests
   LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
   LABELS golden integration)
 target_compile_definitions(ulie_mutation_self_tests PRIVATE
+  ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
+# Log-probabilities of the engine (ST4) against log_softmax of the golden logits, within the limit
+# derived from the locked FP32 logit rule. Same weights and skip rule as the forward goldens.
+ulie_add_gtest(ulie_logprob_golden_tests
+  SOURCES integration/models/logprob_golden_test.cpp
+  LINK ulie::engine ulie::models_cpu nlohmann_json::nlohmann_json
+  LABELS golden integration)
+target_compile_definitions(ulie_logprob_golden_tests PRIVATE
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
 
 # Batch invariance of the paged CPU forward (T14, D27): the 8 golden prompts of each model run
@@ -173,6 +192,7 @@ ulie_add_gtest(ulie_backend_cpu_tests
     unit/backend_cpu/gemm_test.cpp
     unit/backend_cpu/attention_test.cpp
     unit/backend_cpu/paged_attention_test.cpp
+    unit/backend_cpu/paged_kv_int8_test.cpp
     unit/backend_cpu/dispatch_test.cpp
     unit/backend_cpu/cpu_device_test.cpp
     unit/backend_cpu/gguf_dequant_test.cpp
@@ -197,8 +217,9 @@ if(ULIE_BACKEND_CUDA)
   ulie_add_gtest(ulie_backend_gpu_tests
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
+            unit/backend_gpu/gpu_gemm_w16_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
-            unit/backend_gpu/gpu_sampler_test.cpp
+            unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
             unit/backend_gpu/gpu_compat_test.cu
     LINK ulie::backend_cuda ulie::backend_cpu ulie::sampler nlohmann_json::nlohmann_json
@@ -209,8 +230,9 @@ elseif(ULIE_BACKEND_HIP)
   ulie_add_gtest(ulie_backend_gpu_tests
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
+            unit/backend_gpu/gpu_gemm_w16_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
-            unit/backend_gpu/gpu_sampler_test.cpp
+            unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
             unit/backend_gpu/gpu_compat_test.cu
     LINK ulie::backend_hip ulie::backend_cpu ulie::sampler nlohmann_json::nlohmann_json
@@ -226,8 +248,9 @@ endif()
 if(TARGET ulie_engine_gpu)
   # GpuLlamaModel against the CPU model on tiny random checkpoints with every optional tensor.
   ulie_add_gtest(ulie_models_gpu_tests
-    SOURCES unit/models_gpu/gpu_llama_model_test.cpp
-    LINK ulie::models_gpu
+    SOURCES unit/models_gpu/gpu_llama_model_test.cpp unit/models_gpu/gpu_windowed_engine_test.cpp
+            unit/models_gpu/gpu_engine_kv_test.cpp
+    LINK ulie::engine_gpu ulie::models_gpu
     LABELS unit)
   target_include_directories(ulie_models_gpu_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
@@ -278,12 +301,14 @@ ulie_add_gtest(ulie_sampler_tests
     unit/sampler/logit_filters_test.cpp
     unit/sampler/sampler_test.cpp
     unit/sampler/stop_checker_test.cpp
+    unit/sampler/token_logprobs_test.cpp
   LINK ulie::sampler ulie::backend_cpu
   LABELS unit)
 
 # Server and API (T17): request parsing and limits, JSON and SSE shapes, auth, the serial engine,
 # the whole API through real HTTP on an ephemeral 127.0.0.1 port with the fake engine, and
-# disconnect cancels with the real engine loop (T33).
+# disconnect cancels with the real engine loop (T33); cached_tokens in the usage object (#157);
+# sampled ids that the tokenizer does not have (#178).
 ulie_add_gtest(ulie_server_tests
   SOURCES
     unit/server/request_parser_test.cpp
@@ -292,10 +317,14 @@ ulie_add_gtest(ulie_server_tests
     unit/server/http_api_test.cpp
     unit/server/server_metrics_test.cpp
     unit/server/http_disconnect_test.cpp
+    unit/server/cached_tokens_usage_test.cpp
+    unit/server/http_load_test.cpp
+    unit/server/unknown_token_test.cpp
   LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
   LABELS unit)
 target_include_directories(ulie_server_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability"
-  "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer")
 # T33: client disconnect cancels the request; in GPU builds also with the GPU model runner.
 if(TARGET ulie_engine_gpu)
   target_link_libraries(ulie_server_tests PRIVATE ulie::engine_gpu ulie::models_gpu)

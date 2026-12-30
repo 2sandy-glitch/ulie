@@ -73,8 +73,8 @@ OpenTelemetry export, Grafana dashboard JSON, alert rules, watchdog.
 | Engine times | `engine::RequestTimes`, `server::EngineTimes` | The engine stamps queued (submit), first scheduled and first token; every output carries them |
 | Finish line | `ApiServer::log_finish` | One `request finished` line per request with `queue_ms`, `prefill_ms`, `ttft_ms`, `decode_ms`, `itl_ms` (mean), `e2e_ms`; -1 where the request never got that far |
 
-Labels on every series: `model_name`, `backend`, `device`, `worker` (`0`). `finished_reason` is
-the only other label, from a closed set.
+Labels on every series: `model_name`, `backend`, `device`, `worker` (`0`). `finished_reason` and
+`reason` are the only other labels, from closed sets.
 
 | Metric | Type | Meaning |
 |---|---|---|
@@ -86,6 +86,7 @@ the only other label, from a closed set.
 | `ulie_prompt_tokens_total`, `ulie_generation_tokens_total` | counter | Tokens of ended requests |
 | `ulie_request_success_total{finished_reason}` | counter | stop, length, abort |
 | `ulie_request_failure_total` | counter | Requests that ended with an error |
+| `ulie_request_rejected_total{reason}` | counter | Requests refused with 503 at the door (T40): `queue` (wait queue full) or `kv` (KV budget full) |
 | `ulie_request_queue_time_seconds` | histogram | Engine queued to first scheduled |
 | `ulie_request_prefill_time_seconds` | histogram | First scheduled to first token (all prefill chunks) |
 | `ulie_time_to_first_token_seconds` | histogram | HTTP request received to first token seen by the server |

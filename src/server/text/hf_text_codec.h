@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -30,6 +31,10 @@ public:
     [[nodiscard]] Result<std::vector<TokenId>> encode_chat(
         const std::vector<ChatTurn>& messages, const ChatEncodeOptions& options) const override;
     [[nodiscard]] std::unique_ptr<TokenDecoder> make_decoder() const override;
+
+    [[nodiscard]] Result<std::string> token_bytes(TokenId id) const override {
+        return tok_.token_bytes(id);
+    }
 
     [[nodiscard]] std::int32_t vocab_size() const noexcept override { return tok_.vocab_size(); }
 

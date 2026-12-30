@@ -117,6 +117,16 @@ Qwen2.5-3B is gated by its one-time reference outputs (not a locked golden). Abo
 memory was held outside ULIE during the runs (`other_load: true`). Not built yet: `serve-32`,
 `prefill-4096`, `prefix-hit`, GPU clock, temperature and power capture.
 
+## As built (ST8, branch feat/ST8-bf16-weights)
+
+`ulie bench` reads `gpu-weight-dtype` (#59), resolves it per device and passes it to the GPU
+model. The results JSON records the weight type in `dtype` (was always `f32`), and the decode
+roofline uses the real bytes per weight, so a 16-bit run is judged against its own limit. The
+prefill roofline is still measured with an FP32 GEMM, so a BF16 prefill shows over 100% (136% and
+155% in the first run); that percentage is not meaningful for 16-bit runs until the bench measures
+a 16-bit limit. First FP32 vs BF16 run:
+[results](../../../results/models/2026-12-22-pc-1-bf16-weights/README.md).
+
 ## Decisions
 
 D27, D33, ADR-0024, [ADR-0021](../../adr/0021-testing-and-benchmarking-approach.md) (amended).

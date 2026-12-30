@@ -69,7 +69,8 @@ if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
     "CARGO_TARGET_${_ulie_rust_host}_RUSTFLAGS=-Ctarget-feature=${_ulie_crt_static}")
 endif()
 
-file(GLOB _ulie_tok_sources CONFIGURE_DEPENDS "${ULIE_TOK_SHIM_DIR}/src/*.rs")
+file(GLOB _ulie_tok_sources CONFIGURE_DEPENDS "${ULIE_TOK_SHIM_DIR}/src/*.rs"
+     "${PROJECT_SOURCE_DIR}/src/loader/gguf/rust/src/*.rs")
 add_custom_command(
   OUTPUT "${_ulie_tok_lib}"
   COMMAND "${CMAKE_COMMAND}" -E env ${_ulie_cargo_env}
@@ -77,6 +78,7 @@ add_custom_command(
           --manifest-path "${ULIE_TOK_SHIM_DIR}/Cargo.toml"
           --target-dir "${ULIE_CARGO_TARGET_DIR}"
   DEPENDS ${_ulie_tok_sources} "${ULIE_TOK_SHIM_DIR}/Cargo.toml" "${ULIE_TOK_SHIM_DIR}/Cargo.lock"
+          "${PROJECT_SOURCE_DIR}/src/loader/gguf/rust/Cargo.toml"
   COMMENT "Building the Rust tokenizer shim (cargo build --release --locked)"
   USES_TERMINAL
   VERBATIM)

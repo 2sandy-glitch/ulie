@@ -19,6 +19,9 @@ namespace {
 constexpr std::string_view kFinishedHelp =
     "Requests that ended, by finish reason (stop, length, abort).";
 
+constexpr std::string_view kRejectedHelp =
+    "Requests refused with 503 at the door, by the limit that was full (queue, kv).";
+
 std::optional<double> seconds(Clock::time_point from, Clock::time_point to) {
     if (from == Clock::time_point{} || to == Clock::time_point{} || to < from) {
         return std::nullopt;
@@ -73,6 +76,10 @@ ServerMetrics::ServerMetrics(std::string_view model_name, std::string_view backe
                                         {{"finished_reason", "abort"}})),
       failed_(
           registry_.counter("ulie_request_failure_total", "Requests that ended with an error.")),
+      rejected_queue_(
+          registry_.counter("ulie_request_rejected_total", kRejectedHelp, {{"reason", "queue"}})),
+      rejected_kv_(
+          registry_.counter("ulie_request_rejected_total", kRejectedHelp, {{"reason", "kv"}})),
       queue_(registry_.histogram("ulie_request_queue_time_seconds",
                                  "Time from engine queue to first schedule.",
                                  obs::latency_buckets())),
@@ -146,6 +153,8 @@ std::string ServerMetrics::render(const EngineStats& stats) {
     catch_up(preemptions_, stats.preemptions);
     catch_up(prefix_queries_, stats.prefix_query_tokens);
     catch_up(prefix_hits_, stats.prefix_hit_tokens);
+    catch_up(rejected_queue_, stats.rejected_queue);
+    catch_up(rejected_kv_, stats.rejected_kv);
     return registry_.write_prometheus();
 }
 

@@ -14,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "sampler/sampling_params.h"
 #include "server/http/api_error.h"
 #include "server/openai/request_types.h"
 #include "server/runners/engine_channel.h"
@@ -213,12 +214,10 @@ MaybeError parse_common(const json& body, const RequestLimits& limits, Generatio
     }
 
     std::optional<std::int64_t> n;
-    if (auto e = read_int(body, "n", 1, std::numeric_limits<std::int64_t>::max(), n)) {
+    if (auto e = read_int(body, "n", 1, limits.max_n, n)) {
         return e;
     }
-    if (n.value_or(1) > 1) {
-        return ApiError::unsupported("n", "n > 1 is not supported yet; it arrives in v0.2");
-    }
+    p.n = n.value_or(1);
 
     // Penalties and the other sampling extensions: range-checked, only defaults until T16.
     std::optional<double> value;
@@ -256,14 +255,53 @@ MaybeError parse_common(const json& body, const RequestLimits& limits, Generatio
     if (beam.value_or(false)) {
         return ApiError::unsupported("use_beam_search", "beam search is not supported yet");
     }
-    if (!is_absent(body, "top_logprobs")) {
-        const json& tl = body.at("top_logprobs");
-        const bool zero = tl.is_number_integer() && tl.get<std::int64_t>() == 0;
-        if (!zero) {
-            return ApiError::unsupported("top_logprobs", "logprobs arrive in v0.2");
-        }
+    return std::nullopt;
+}
+
+// Sets p.sampling.logprobs to `count`, unless the server has log-probabilities turned off.
+MaybeError set_logprobs(std::int64_t count, const RequestLimits& limits, GenerationParams& p) {
+    if (!limits.logprobs) {
+        return ApiError::unsupported("logprobs", "logprobs are turned off on this server");
+    }
+    p.sampling.logprobs = static_cast<std::int32_t>(count);
+    return std::nullopt;
+}
+
+// Chat: "logprobs" is a switch and "top_logprobs" (0 to 20) needs it on, as OpenAI documents.
+MaybeError parse_chat_logprobs(const json& body, const RequestLimits& limits, GenerationParams& p) {
+    std::optional<bool> on;
+    if (auto e = read_bool(body, "logprobs", on)) {
+        return e;
+    }
+    std::optional<std::int64_t> top;
+    if (auto e = read_int(body, "top_logprobs", 0, sampler::kMaxLogprobs, top)) {
+        return e;
+    }
+    if (on.value_or(false)) {
+        return set_logprobs(top.value_or(0), limits, p);
+    }
+    if (top.value_or(0) > 0) {
+        return ApiError::bad_request("top_logprobs", "top_logprobs needs logprobs to be true");
     }
     return std::nullopt;
+}
+
+// Completions: "logprobs" is the count itself (0: only the sampled token's).
+MaybeError parse_completion_logprobs(const json& body, const RequestLimits& limits,
+                                     GenerationParams& p) {
+    std::optional<std::int64_t> count;
+    if (auto e = read_int(body, "logprobs", 0, sampler::kMaxLogprobs, count)) {
+        return e;
+    }
+    std::optional<std::int64_t> top;
+    if (auto e = read_int(body, "top_logprobs", 0, sampler::kMaxLogprobs, top)) {
+        return e;
+    }
+    if (top.value_or(0) > 0) {
+        return ApiError::bad_request("top_logprobs",
+                                     "top_logprobs is a chat field; use logprobs: N here");
+    }
+    return count.has_value() ? set_logprobs(*count, limits, p) : std::nullopt;
 }
 
 // Fields not handled by either parser: the deny-list gets 400, the rest is ignored by name.
@@ -405,12 +443,8 @@ MaybeError parse_chat_only(const json& body, const RequestLimits& limits, ChatRe
     if (mct.has_value()) {
         out.params.max_tokens = mct;  // wins over max_tokens
     }
-    std::optional<bool> logprobs;
-    if (auto e = read_bool(body, "logprobs", logprobs)) {
+    if (auto e = parse_chat_logprobs(body, limits, out.params)) {
         return e;
-    }
-    if (logprobs.value_or(false)) {
-        return ApiError::unsupported("logprobs", "logprobs arrive in v0.2");
     }
     if (!is_absent(body, "response_format")) {
         const json& rf = body.at("response_format");
@@ -500,12 +534,8 @@ MaybeError parse_prompt(const json& body, const RequestLimits& limits, Completio
 
 MaybeError parse_completion_only(const json& body, const RequestLimits& limits,
                                  CompletionRequest& out) {
-    if (!is_absent(body, "logprobs")) {
-        const json& lp = body.at("logprobs");
-        if (!lp.is_number_integer()) {
-            return ApiError::bad_request("logprobs", "logprobs must be an integer");
-        }
-        return ApiError::unsupported("logprobs", "logprobs arrive in v0.2");
+    if (auto e = parse_completion_logprobs(body, limits, out.params)) {
+        return e;
     }
     std::optional<bool> echo;
     if (auto e = read_bool(body, "echo", echo)) {
@@ -518,8 +548,11 @@ MaybeError parse_completion_only(const json& body, const RequestLimits& limits,
     if (auto e = read_int(body, "best_of", 1, std::numeric_limits<std::int64_t>::max(), best_of)) {
         return e;
     }
-    if (best_of.value_or(1) > 1) {
-        return ApiError::unsupported("best_of", "best_of is not supported");
+    if (best_of.has_value() && *best_of < out.params.n) {
+        return ApiError::bad_request("best_of", "best_of must be at least n");
+    }
+    if (best_of.value_or(out.params.n) > out.params.n) {
+        return ApiError::unsupported("best_of", "best_of greater than n is not supported");
     }
     if (!is_absent(body, "suffix")) {
         return ApiError::unsupported("suffix", "suffix is not supported");

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted, pending owner review |
+| Status | Accepted (owner review done 2026-12-15, D40: TOML file in v0.1.0, YAML may follow) |
 | Date | 2026-11-24 |
 | Decision record | D18 in [../decisions.md](../decisions.md) (settles R10) |
 | Supersedes / Amends | None |

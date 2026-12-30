@@ -71,9 +71,10 @@ Status attention_causal(const CpuKernels& kernels, const AttentionShape& s, cons
     }
     std::vector<float> scores(s.n_kv);
     for (std::size_t i = 0; i < s.n_q; ++i) {
-        detail::attend_token(kernels, q + (i * q_stride), past + i + 1, k, v, rows.data(),
-                             s.n_heads, s.n_kv_heads, s.head_dim, s.scale, scores.data(),
-                             out + (i * q_stride));
+        const std::size_t first = first_visible_key(past + i, s.window);
+        detail::attend_token(kernels, q + (i * q_stride), past + i + 1 - first, k, v,
+                             rows.data() + first, s.n_heads, s.n_kv_heads, s.head_dim, s.scale,
+                             scores.data(), out + (i * q_stride));
     }
     return {};
 }

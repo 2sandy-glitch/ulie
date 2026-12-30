@@ -8,6 +8,6 @@ ulie_add_module(scheduler SOURCES
   scheduler.cpp
   crc32.cpp
   fake_executor.cpp
-  DEPENDS ulie::kv_cache)
+  DEPENDS ulie::kv_cache ulie::sampler)
 # Other modules include these headers as "scheduler/<name>.h".
 target_include_directories(ulie_scheduler PUBLIC "${PROJECT_SOURCE_DIR}/src")
