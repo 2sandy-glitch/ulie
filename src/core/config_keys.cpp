@@ -29,6 +29,8 @@ constexpr std::array<std::string_view, 2> kLogFormats = {"json", "text"};
 constexpr std::array<std::string_view, 4> kDTypes = {"auto", "f32", "f16", "bf16"};
 constexpr std::array<std::string_view, 5> kCpuSimd = {"auto", "scalar", "avx2", "avx512", "neon"};
 constexpr std::array<std::string_view, 2> kOnOff = {"on", "off"};
+constexpr std::array<std::string_view, 3> kAutoOnOff = {"auto", "on", "off"};
+constexpr std::array<std::string_view, 2> kKvDtypes = {"f32", "int8"};
 
 // Parses all of `text` as a decimal integer. from_chars takes a [first, last) range, so the
 // missing null terminator that bugprone-suspicious-stringview-data-usage warns about is fine.
@@ -50,7 +52,7 @@ int64_t to_int(std::string_view text) noexcept {
 // ---- The table --------------------------------------------------------------------------------
 // One row per key. `apply` receives text that already passed validate_config_value().
 // Help text is shown by `ulie --help`; keep it short.
-constexpr std::array<ConfigKeySpec, 26> kKeys{{
+constexpr std::array<ConfigKeySpec, 33> kKeys{{
     {.name = "log-level",
      .env = "ULIE_LOG_LEVEL",
      .type = ConfigValueType::kEnum,
@@ -145,6 +147,21 @@ constexpr std::array<ConfigKeySpec, 26> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return c.force_impl; }},
+    {.name = "gpu-weight-dtype",
+     .env = "ULIE_GPU_WEIGHT_DTYPE",
+     .type = ConfigValueType::kString,
+     .default_value = "auto",
+     .help = "How a GPU stores the model's large weights: auto (bf16 where the GPU has bf16 maths, "
+             "else f16, else f32), f32, bf16 or f16. Activations and the KV cache stay f32",
+     .apply = [](Config& c, std::string_view t) -> Status {
+         if (t != "auto" && t != "f32" && t != "bf16" && t != "f16") {
+             return Status::invalid_argument("must be auto, f32, bf16 or f16; got \"" +
+                                             std::string(t) + "\"");
+         }
+         c.gpu_weight_dtype = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.gpu_weight_dtype; }},
     {.name = "device",
      .env = "ULIE_DEVICE",
      .type = ConfigValueType::kString,
@@ -192,6 +209,45 @@ constexpr std::array<ConfigKeySpec, 26> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.max_num_batched_tokens); }},
+    {.name = "split-kv-chunk",
+     .env = "ULIE_SPLIT_KV_CHUNK",
+     .type = ConfigValueType::kInt,
+     .default_value = "256",
+     .help = "GPU decode attention: split contexts longer than this many keys into ranges that run "
+             "in parallel and merge exactly; 0 turns split-KV off",
+     .min_value = 0,
+     .max_value = 1 << 20,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.split_kv_chunk = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.split_kv_chunk); }},
+    {.name = "decode-graphs",
+     .env = "ULIE_DECODE_GRAPHS",
+     .type = ConfigValueType::kEnum,
+     .default_value = "auto",
+     .help = "GPU decode steps: record each step shape once as a CUDA/HIP graph and replay it "
+             "with one launch (on), or launch every kernel (off); auto is on with CUDA. Output is "
+             "the same either way",
+     .choices = kAutoOnOff,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.decode_graphs = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.decode_graphs; }},
+    {.name = "gpu-kv-dtype",
+     .env = "ULIE_GPU_KV_DTYPE",
+     .type = ConfigValueType::kEnum,
+     .default_value = "f32",
+     .help = "How a GPU stores the KV cache: f32, or int8 (int8 values and FP16 keys: about 2.6 "
+             "times the tokens in the same memory; can change the output slightly). The CPU always "
+             "uses f32",
+     .choices = kKvDtypes,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.gpu_kv_dtype = t;
+         return {};
+     },
+     .render = [](const Config& c) { return c.gpu_kv_dtype; }},
     {.name = "kv-cache-mib",
      .env = "ULIE_KV_CACHE_MIB",
      .type = ConfigValueType::kInt,
@@ -297,6 +353,19 @@ constexpr std::array<ConfigKeySpec, 26> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.max_queue); }},
+    {.name = "admission-kv-percent",
+     .env = "ULIE_ADMISSION_KV_PERCENT",
+     .type = ConfigValueType::kInt,
+     .default_value = "400",
+     .help = "KV cache that accepted requests may ask for, in percent of the pool; more get 503; "
+             "0 turns the check off",
+     .min_value = 0,
+     .max_value = 100000,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.admission_kv_percent = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.admission_kv_percent); }},
     {.name = "max-prompt-tokens",
      .env = "ULIE_MAX_PROMPT_TOKENS",
      .type = ConfigValueType::kInt,
@@ -357,6 +426,29 @@ constexpr std::array<ConfigKeySpec, 26> kKeys{{
          return {};
      },
      .render = [](const Config& c) { return std::to_string(c.max_messages); }},
+    {.name = "max-n",
+     .env = "ULIE_MAX_N",
+     .type = ConfigValueType::kInt,
+     .default_value = "8",
+     .help = "Most answers (n) per request, also capped by max-num-seqs; 1 turns n > 1 off",
+     .min_value = 1,
+     .max_value = 128,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.max_n = to_int(t);
+         return {};
+     },
+     .render = [](const Config& c) { return std::to_string(c.max_n); }},
+    {.name = "logprobs",
+     .env = "ULIE_LOGPROBS",
+     .type = ConfigValueType::kEnum,
+     .default_value = "on",
+     .help = "Answer requests for log-probabilities (on); off refuses them with 400",
+     .choices = kOnOff,
+     .apply = [](Config& c, std::string_view t) -> Status {
+         c.logprobs = t == "on";
+         return {};
+     },
+     .render = [](const Config& c) { return std::string(c.logprobs ? "on" : "off"); }},
     {.name = "drain-timeout-s",
      .env = "ULIE_DRAIN_TIMEOUT_S",
      .type = ConfigValueType::kInt,

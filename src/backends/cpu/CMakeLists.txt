@@ -8,6 +8,7 @@ ulie_add_module(backend_cpu SOURCES
   cpu_kernels.cpp
   attention/attention.cpp
   attention/paged_kv.cpp
+  attention/paged_kv_int8.cpp
   kernels/embedding/embedding_ref.cpp
   kernels/rms_norm/rms_norm_ref.cpp
   kernels/rms_norm/rms_norm_avx2.cpp

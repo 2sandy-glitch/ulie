@@ -142,6 +142,16 @@ header, metadata and tensor index, checked in full before anything is handed out
 `gguf/gguf_parser.cpp` (tensor index and data section), `gguf/gguf_types.cpp` (ggml block layouts),
 `gguf/gguf_file.cpp` (mapping and lookups).
 
+**Header parser in safe Rust (RFC-0004, D41).** `parse_gguf` has two implementations that give the
+same tables, error classes and messages: `parse_gguf_cpp` (the files above) and `parse_gguf_rust`
+(`gguf/gguf_parser_rust.cpp`, calling the crate `gguf/rust/` through the Rust shim's C ABI,
+`src/tokenizer/shim/ulie_gguf.h`). The crate is `#![forbid(unsafe_code)]`, uses the standard
+library only, and checks every size with checked arithmetic. The build option `ULIE_GGUF_RUST`
+(default OFF) picks the one `GgufFile` uses; the unit tests run every case against both, and
+`gguf_diff_fuzz` compares them on fuzzed input. The default flips to ON after a one-hour
+differential run with no mismatch and green tests on every CI OS; the C++ parser goes one
+release later (issue #92).
+
 | Rule | Value |
 |---|---|
 | Versions | 2 and 3; version 1 (32-bit counts) and anything else is `kUnsupported` |
@@ -155,6 +165,15 @@ header, metadata and tensor index, checked in full before anything is handed out
 Opening a file does not mean ULIE can run it: dequantisation (T42, T43) and the model mapping (T44)
 decide which types load. Verified on Qwen's Qwen3-0.6B Q8_0 and a Qwen3-0.6B Q4_K_M, both pinned by
 revision and SHA-256 in `src/models/manifests/`.
+
+## As built (ST9, 2026-12-24)
+
+`WeightSource::release(info)` ([RFC-0006](../../rfcs/0006-release-read-tensors.md), in review) says that a
+tensor was read and is not needed in memory now. `SafetensorsWeights` drops its mapped pages
+(`madvise(MADV_DONTNEED)` on the read-only mapping); the bytes stay readable, and the call does
+nothing for files read into memory and on Windows. The GPU model uses it while it uploads 16-bit
+weights straight from the file ([models](models.md#as-built-st9-2026-12-24)), so neither an FP32 copy
+nor the checkpoint itself stays in resident memory. The CPU model still widens to FP32.
 
 ## As built: GGUF dequantisation on the CPU (T42)
 

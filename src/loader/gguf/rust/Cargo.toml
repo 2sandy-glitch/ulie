@@ -1,0 +1,16 @@
+# ulie_gguf: the strict GGUF v2/v3 header parser in safe Rust (RFC-0004, D41, issue #92).
+# std only, no dependencies, no unsafe. Linked into ULIE through the Rust shim
+# (src/tokenizer/shim), which holds the C ABI; this crate has no FFI.
+[package]
+name = "ulie_gguf"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
+description = "Strict GGUF header parser for ULIE"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]

@@ -42,6 +42,7 @@ public:
 
     [[nodiscard]] Result<std::shared_ptr<RequestStream>> submit(EngineRequest request) override;
     void cancel(RequestId id) override;
+    void cancel_choice(RequestId id, std::int32_t choice) override;
     [[nodiscard]] EngineState state() const override;
     [[nodiscard]] EngineStats stats() const override;
     void begin_drain() override;
@@ -56,7 +57,13 @@ private:
 
     std::unique_ptr<engine::Engine> engine_;
     mutable std::mutex mutex_;  // guards streams_
-    std::unordered_map<RequestId, std::shared_ptr<RequestStream>> streams_;
+
+    struct Live {
+        std::shared_ptr<RequestStream> stream;
+        std::int32_t open = 0;  // choices that have not ended
+    };
+
+    std::unordered_map<RequestId, Live> streams_;
     std::atomic<EngineState> state_{EngineState::kLoading};
 };
 

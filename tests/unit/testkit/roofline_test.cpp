@@ -38,6 +38,9 @@ TEST(Roofline, DecodeBytesAreWeightsPlusTheKvCache) {
                      (352.0 * 4.0) + (8.0 * 4.0 * 4.0));
     EXPECT_DOUBLE_EQ(ulie::testkit::decode_bytes_per_token(small_shape(), 0.0, 2.0),
                      (352.0 * 2.0) + (8.0 * 4.0));
+    // int8 KV (ST2) with head_dim 2: keys 2 bytes, values 1 plus 4 / 2 for the row's scale.
+    EXPECT_DOUBLE_EQ(ulie::testkit::decode_bytes_per_token(small_shape(), 3.0, 4.0, 2.5),
+                     (352.0 * 4.0) + (8.0 * 4.0 * 2.5));
 }
 
 TEST(Roofline, PrefillFlopsAreLinearAttentionAndOneLmHead) {

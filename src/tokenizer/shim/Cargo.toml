@@ -1,5 +1,6 @@
-# ULIE tokenizer shim: an extern "C" API (ulie_tok.h) over Hugging Face tokenizers and, pending
-# RFC-0001, minijinja for chat templates. Built by CMake (cmake/UlieTokShim.cmake) with
+# ULIE Rust shim: the one Rust static library in ULIE. An extern "C" API (ulie_tok.h) over Hugging
+# Face tokenizers and minijinja for chat templates (RFC-0001), and (ulie_gguf.h) the safe-Rust GGUF
+# header parser (RFC-0004). Built by CMake (cmake/UlieTokShim.cmake) with
 # `cargo build --release --locked`; Cargo.lock is committed. Design: docs/design/modules/tokenizer.md.
 [package]
 name = "ulie_tok_shim"
@@ -33,6 +34,8 @@ minijinja = { version = "=3.1.0", default-features = false, features = [
 ] }
 minijinja-contrib = { version = "=3.1.0", default-features = false, features = ["pycompat"] }
 serde_json = "1"
+# The safe-Rust GGUF header parser (RFC-0004, D41); its C ABI is in src/gguf_ffi.rs.
+ulie_gguf = { path = "../../loader/gguf/rust" }
 
 [profile.release]
 # catch_unwind at the C border needs unwinding panics.

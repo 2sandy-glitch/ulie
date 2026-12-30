@@ -30,6 +30,12 @@ public:
 
     [[nodiscard]] std::span<const std::byte> bytes() const noexcept { return {data_, size_}; }
 
+    // Hint (RFC-0006): bytes [offset, offset + n) are not needed in memory now. Mapped pages leave
+    // the resident set (madvise MADV_DONTNEED; the mapping is read-only, so nothing is lost and a
+    // later read maps them again). Does nothing for the read fallback, out-of-range input and on
+    // Windows.
+    void drop_pages(size_t offset, size_t n) const noexcept;
+
     // True when the bytes come from a mapping, false for the read fallback (and empty files).
     [[nodiscard]] bool is_mapped() const noexcept { return mapping_ != nullptr; }
 

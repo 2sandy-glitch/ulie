@@ -26,12 +26,15 @@ struct RequestLimits {
     std::int64_t max_stop_len = 256;  // bytes
     std::int64_t max_messages = 1024;
     std::int32_t vocab_size = 0;  // prompt token ids must be below this
+    std::int64_t max_n = 8;       // most choices per request
+    bool logprobs = true;         // false: requests for log-probabilities get 400
 };
 
 // Fields shared by chat and completions.
 struct GenerationParams {
     std::optional<std::string> model;        // omitted: the served model
     std::optional<std::int64_t> max_tokens;  // omitted: endpoint default
+    std::int64_t n = 1;                      // choices
     SamplingParams sampling;
     std::vector<std::string> stop;
     bool stream = false;

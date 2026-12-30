@@ -8,7 +8,7 @@
 #     Adding `golden-approved` (Santhosh only, D27) to a CI-labelled PR re-runs it, so the
 #     golden lock check sees the approval.
 #   - Release tags `v*`: full run.
-# "Linux jobs" = lint, guards, CPU Linux, sanitizers, CUDA compile, HIP compile.
+# "Linux jobs" = lint, guards, CPU Linux, sanitizers, CUDA compile, HIP compile, runtime images.
 # "Full"       = Linux jobs + CPU Windows x64.
 #
 # Current focus (Santhosh, 2026-11-30): Linux and Windows x64 only, to keep CI minutes low.
@@ -644,3 +644,41 @@ jobs:
           path: build/hip/CMakeFiles/CMakeConfigureLog.yaml
           if-no-files-found: ignore
           retention-days: 7
+
+  # Runtime images (ST5): build, then docker/test_image.sh (non-root, no weights, doctor, fake-engine
+  # server with the official openai SDK test). Runners have no GPU, so the CUDA image is not run on
+  # one here, and the ROCm image is build only. Nothing is pushed to a registry.
+  images:
+    name: image ${{ matrix.image }}
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [cpu, cuda, rocm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The GPU toolkit images are several GB; the preinstalled Android and .NET SDKs are not used.
+      - name: Free disk space
+        if: matrix.image != 'cpu'
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+
+      - name: Build
+        run: make images IMAGES=${{ matrix.image }}
+
+      - name: Install the pinned openai SDK
+        if: matrix.image != 'rocm'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sdk"
+          "$RUNNER_TEMP/sdk/bin/pip" install --disable-pip-version-check \
+            -r tools/sdk-test/requirements.txt
+
+      - name: Test
+        if: matrix.image != 'rocm'
+        env:
+          SDK_PYTHON: ${{ runner.temp }}/sdk/bin/python
+        run: make image-test IMAGES=${{ matrix.image }}
