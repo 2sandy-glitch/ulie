@@ -1,0 +1,180 @@
+{
+  "candidate": {
+    "batch": 128,
+    "device": {
+      "cpu": {
+        "arch": "x86-64",
+        "cores": 8,
+        "model": "Intel(R) Xeon(R) Gold 6148 CPU @ 2.40GHz",
+        "simd_chosen": "avx512",
+        "simd_detected": [
+          "avx",
+          "avx2",
+          "fma",
+          "f16c",
+          "avx512f"
+        ],
+        "threads": 8
+      },
+      "id": "cpu"
+    },
+    "gemm": "blas",
+    "machine_label": "cpu",
+    "model": {
+      "config_sha256": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd",
+      "id": "Qwen/Qwen3-0.6B",
+      "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "shape": {
+        "architecture": "Qwen3ForCausalLM",
+        "heads": 16,
+        "hidden": 1024,
+        "layers": 28,
+        "vocab": 151936
+      },
+      "tokenizer_sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    "ulie": {
+      "build": {
+        "backends": [
+          "cpu"
+        ],
+        "compiler": "gcc 13.3",
+        "gpu_targets": [],
+        "type": "Release"
+      },
+      "git_commit": "df5edbdb8317e6422adafcc50ab2a7ee7549f2fd",
+      "version": "0.1.0"
+    },
+    "weights": "int8"
+  },
+  "chunk_tokens": 512,
+  "created_at": "2026-12-29T22:40:34Z",
+  "first_scored": 256,
+  "format": 1,
+  "reference": {
+    "batch": 128,
+    "chunk_tokens": 512,
+    "created_at": "2026-12-29T22:35:09Z",
+    "device": {
+      "cpu": {
+        "arch": "x86-64",
+        "cores": 8,
+        "model": "Intel(R) Xeon(R) Gold 6148 CPU @ 2.40GHz",
+        "simd_chosen": "avx512",
+        "simd_detected": [
+          "avx",
+          "avx2",
+          "fma",
+          "f16c",
+          "avx512f"
+        ],
+        "threads": 8
+      },
+      "id": "cpu"
+    },
+    "file_sha256": "0b033e687184b951c7a3e1c19e012b71d7d271df7aed263a68874fef796c9b31",
+    "first_scored": 256,
+    "format": 1,
+    "gemm": "blas",
+    "kept_tokens_per_position": 1532.6676025390625,
+    "machine_label": "cpu",
+    "model": {
+      "config_sha256": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd",
+      "id": "Qwen/Qwen3-0.6B",
+      "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "shape": {
+        "architecture": "Qwen3ForCausalLM",
+        "heads": 16,
+        "hidden": 1024,
+        "layers": 28,
+        "vocab": 151936
+      },
+      "tokenizer_sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    "rest_mass": 0.01,
+    "ulie": {
+      "build": {
+        "backends": [
+          "cpu"
+        ],
+        "compiler": "gcc 13.3",
+        "gpu_targets": [],
+        "type": "Release"
+      },
+      "git_commit": "df5edbdb8317e6422adafcc50ab2a7ee7549f2fd",
+      "version": "0.1.0"
+    },
+    "vocab": 151936,
+    "weights": "bf16"
+  },
+  "report": "ulie-quality",
+  "result": {
+    "chunk_mean_kl": [
+      0.0007407957597596185,
+      0.0008595474748544311,
+      0.0009381103422881832,
+      0.0006831335413244966,
+      0.0008727582497420524,
+      0.0006746946803840964,
+      0.0008264462629476681,
+      0.0010832139407948864,
+      0.0009940136554035075,
+      0.0009618703780365544,
+      0.000950092817905662,
+      0.0008297732212883898,
+      0.0007610684323970919,
+      0.0009174265182248341,
+      0.0012476866574456927,
+      0.0007867396499699253,
+      0.000905229908139321,
+      0.000763295942322574,
+      0.0008555344436547065,
+      0.00095092870503574,
+      0.00116571100373119,
+      0.000853743664739561,
+      0.001107269038908792,
+      0.0005781754279551265,
+      0.0011957087062697137,
+      0.000793172297574901,
+      0.0007610934767064483,
+      0.000995542262637196,
+      0.0008543519065253888,
+      0.0010853293262385558,
+      0.0010485575210431152,
+      0.0011606883797326253
+    ],
+    "chunks": 32,
+    "kl_nats": {
+      "max": 0.07548990632540738,
+      "max_chunk": 14,
+      "max_scored_token": 191,
+      "mean": 0.0009125532373119388,
+      "median": 0.0005577110910616066,
+      "p99": 0.006034440951755057,
+      "standard_error": 2.893662857060215e-05
+    },
+    "nll_change_nats": {
+      "mean": -0.0011643978178176861,
+      "standard_error": 0.0006265992310733781
+    },
+    "perplexity": {
+      "candidate": 19.1687200375621,
+      "reference": 19.191053053078168
+    },
+    "positions": 8192,
+    "top1": {
+      "agreement": 0.9835205078125,
+      "disagreement_gap_max": 0.31645679473876953,
+      "disagreement_gap_median": 0.032741546630859375,
+      "disagreements": 135,
+      "near_tie_gap": 0.001,
+      "near_ties": 6
+    }
+  },
+  "text": {
+    "name": "WikiText-2 raw, test split (wiki.test.raw)",
+    "sha256": "173c87a53759e0201f33e0ccf978e510c2042d7f2cb78229d9a50d79b9e7dd08",
+    "tokens": 299078,
+    "url": "https://huggingface.co/datasets/ggml-org/ci/resolve/927b3642933080f1b0e811e2f916e14c292992f9/wikitext-2-raw-v1.zip"
+  }
+}

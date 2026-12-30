@@ -1,6 +1,6 @@
 # tools/
 
-**Owner:** Santhosh · **Status:** in progress · **Last updated:** 2026-12-14 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress · **Last updated:** 2026-12-29 · **Applies to:** v0.1.0 (December 2026)
 
 Developer tools. Never needed at run time; the `ulie` binary has no Python dependency.
 
@@ -19,5 +19,6 @@ Developer tools. Never needed at run time; the `ulie` binary has no Python depen
 | [int4/](int4/README.md) | Independent FP32 reference for GPTQ and AWQ INT4 weights | T46 |
 | [sdk-test/](sdk-test/README.md) | Official `openai` Python SDK test against `ulie serve` (`make sdk-venv`, `ctest -L sdk`), pinned requirements | T17 |
 | [serve-bench/](serve-bench/README.md) | Same-client speed comparison of `ulie serve` and other OpenAI-compatible servers (1 user and N users) | after T34 |
+| [quality/](quality/README.md) | `ulie-quality`: how far a quantised model is from its original (KL divergence, top-1 agreement, perplexity). C++, built with ULIE | T50 |
 
 Layout: [repository-layout.md](../docs/developer-guide/repository-layout.md)

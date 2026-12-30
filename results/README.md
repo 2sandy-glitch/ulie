@@ -17,5 +17,6 @@ Every measured result kept in the repo. Machine labels only, never host names.
 | [models/2026-12-25-pc-1-decode-graphs/](models/2026-12-25-pc-1-decode-graphs/README.md) | ST1 (#60): decode graphs off vs on, `ulie bench`, RTX A4000. Qwen3-0.6B BF16 decode 88 -> 103 tok/s, serve-8 468 -> 564; Qwen2.5-3B BF16 29.6 -> 31.8; FP32 no clear gain | 2026-12-25 |
 | [models/2026-12-25-pc-1-int8-kv/](models/2026-12-25-pc-1-int8-kv/README.md) | ST2 (#70): int8 KV vs FP32 KV, RTX A4000: quality, ten layouts, memory, speed. Qwen3-0.6B: same token at 1,024 of 1,024 steps, 2.64x smaller, decode 7% slower | 2026-12-25 |
 | [models/2026-12-29-pc-2-batch-effect/](models/2026-12-29-pc-2-batch-effect/README.md) | T69 (#70): the same prompt alone and in a batch, Qwen3-0.6B, RTX 3050. Top-20 log-probabilities change by up to 6e-5 (FP32 weights and KV) and 0.05-0.3 nats (int8 KV or BF16 weights); the vendor GEMM's last bits depend on the number of rows | 2026-12-29 |
+| [models/2026-12-29-int8-weights-quality/](models/2026-12-29-int8-weights-quality/README.md) | T50 (#58): INT8 weights (T39) against BF16, Qwen3-0.6B, WikiText-2: mean KL 0.0009 nats, same best token at 98.4% of 8,192 positions (CPU); short run on the RTX 3050 | 2026-12-29 |
 
 Add a row for every new results folder.

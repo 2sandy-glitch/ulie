@@ -133,6 +133,28 @@ T47 added the scenario `kernel.gemm_q4` and the JSON field `weight_bytes_per_par
 counts the 16-bit embedding and LM head apart from the projections, which also corrects the percentage of
 INT8 runs. Fields: [test kit guide](../../developer-guide/test-kit.md).
 
+## As built: T50, the tool (branch feat/T50-quality-report)
+
+`ulie-quality` in [tools/quality/](../../../tools/quality/README.md) compares a model with quantised
+weights to its original: KL divergence of the full next-token distributions (mean, median, p99, max),
+top-1 agreement with the near-ties counted apart, and both perplexities, on WikiText-2. It is a
+development tool on top of `ulie::testkit` and the model code; `ulie` does not link it.
+
+| Part | File | What it does |
+|---|---|---|
+| Divergence | `divergence.{h,cpp}` | Log-softmax, the kept part of a row, KL with terms that are never negative |
+| Reference file | `reference_file.{h,cpp}` | The original's pass on disk, so the two models never share a card; safetensors layout, digest, strict checks |
+| Models | `device_model.{h,cpp}`, `rounded_weights.{h,cpp}` | One model on the CPU or a GPU; on the CPU, 16-bit and INT8 weights are rounded and widened back to FP32 |
+| Passes and report | `quality.{h,cpp}`, `report.{h,cpp}`, `main.cpp` | Cutting the text, the two passes, the table and the JSON |
+
+First subject, the INT8 weights of T39 against BF16 on Qwen3-0.6B (CPU, 8,192 positions): mean KL
+0.00091 ± 0.00003 nats, p99 0.0060, the same best token at 98.35%, perplexity 19.19 and 19.17.
+[Results](../../../results/models/2026-12-29-int8-weights-quality/README.md), with a short run on the
+RTX 3050. The reference file takes about 13 KB per scored position and lowers the mean KL by 1.7%.
+
+Still open for T50: the INT4 models (T49) and the GGUF Q4_K_M model (T44), a home for the numbers in
+the results JSON (schema 1 has no section for them), and the pass bar, which Santhosh sets (#58).
+
 ## Decisions
 
 D27, D33, ADR-0024, [ADR-0021](../../adr/0021-testing-and-benchmarking-approach.md) (amended).
