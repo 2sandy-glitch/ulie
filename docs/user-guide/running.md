@@ -1,6 +1,6 @@
 # Running ULIE
 
-**Owner:** Santhosh · **Status:** in progress (`ulie generate` built in T11, `ulie serve` in T17) · **Last updated:** 2026-12-02 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (`ulie generate` built in T11, `ulie serve` in T17) · **Last updated:** 2026-12-30 · **Applies to:** v0.1.0 (December 2026)
 
 > **Planned for v0.1.0.** Command names and behaviour below are the design. Flags may change until
 > the code lands; [configuration](configuration.md) is the source of truth for keys.
@@ -36,7 +36,8 @@ ulie generate --model DIR --prompt "List three colours:" --stop $'\n\n' --stop "
 
 | Flag | Meaning | Default |
 |---|---|---|
-| `--model DIR` | Model folder with `config.json`, `*.safetensors`, `tokenizer.json` (the `model` config key, also `ULIE_MODEL`) | required |
+| `--model PATH` | Model folder with `config.json`, `*.safetensors`, `tokenizer.json` (the `model` config key, also `ULIE_MODEL`), or a [GGUF file](#1c-run-a-gguf-file-cpu-rfc-0009) | required |
+| `--tokenizer DIR` | Only with a GGUF file: the folder with its Hugging Face text files | the folder of the file |
 | `--prompt TEXT` | Prompt text. Without `--chat` it is encoded with the tokenizer's special tokens (Llama 3 adds BOS) | required |
 | `--chat` | Render the prompt as one user message with the model's chat template (`chat_template.jinja` or `tokenizer_config.json`), add the generation prompt | off |
 | `--max-new-tokens N` | Tokens to generate at most (1 .. 1048576); prompt + N must fit `max_position_embeddings` | 128 |
@@ -88,9 +89,9 @@ ulie serve --model ~/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/<
 
 | Flag / key | Meaning | Default |
 |---|---|---|
-| `--model DIR` | Model folder (as `ulie generate`) | required |
+| `--model PATH`, `--tokenizer DIR` | Model folder or GGUF file (as `ulie generate`) | required |
 | `--host`, `--port` | Listen address; port `0` picks a free port, printed on stdout | `127.0.0.1`, `8000` |
-| `--served-model-name` | Name in `/v1/models`; requests must use it or omit `model` | `org/name` for a Hugging Face cache snapshot, else the folder name |
+| `--served-model-name` | Name in `/v1/models`; requests must use it or omit `model` | `org/name` for a Hugging Face cache snapshot, else the name of the folder or GGUF file |
 | `--api-key-file FILE` / `ULIE_API_KEY` | API keys (file: one per line). `--api-key` as a flag is refused | none (all routes open, logged at `warn`) |
 | `--max-queue N` | Requests that may wait; one more gets 503 + `Retry-After` | `max-num-seqs` (64) |
 | `--max-body-bytes`, `--max-model-len`, `--max-prompt-tokens`, `--max-output-tokens`, `--max-stop-strings`, `--max-stop-len`, `--max-messages` | Input limits; over a limit is 400 (413 for the body) | see [configuration](configuration.md) |
@@ -102,6 +103,44 @@ a loopback address and no key is set.
 
 `--fake-engine` (hidden from `--help`) serves a deterministic fake engine with a byte tokenizer and
 no model. **It is for tests only** (the SDK ctest uses it); its replies are fixed test text.
+
+## 1c. Run a GGUF file (CPU, RFC-0009)
+
+`generate`, `serve`, `bench` and `selftest` also take a llama.cpp GGUF file in `--model`. The file gives
+the weights. Everything about text comes from a folder with the Hugging Face files of the same model: the
+folder of the GGUF file, or the one that `--tokenizer` names.
+
+```sh
+hf download Qwen/Qwen3-0.6B-GGUF Qwen3-0.6B-Q8_0.gguf --local-dir qwen3
+hf download Qwen/Qwen3-0.6B tokenizer.json tokenizer_config.json generation_config.json --local-dir qwen3
+ulie generate --model qwen3/Qwen3-0.6B-Q8_0.gguf --prompt "The capital of France is" --max-new-tokens 16
+ulie serve --model qwen3/Qwen3-0.6B-Q8_0.gguf
+```
+
+| File in the folder | What it is for |
+|---|---|
+| `tokenizer.json` | Required |
+| `tokenizer_config.json` or `chat_template.jinja` | The chat template (`--chat`, `/v1/chat/completions`). The one inside the GGUF file is never used; the log says when it differs |
+| `generation_config.json` | The ids that end a text. Without it, ULIE takes the end ids of the GGUF file. The log line "gguf model" shows the ids and where they come from |
+
+- **The two must belong together.** Each token of `tokenizer.json` must have the same id in the GGUF file.
+  If not, the command stops with exit code 4 and names the first id that differs.
+- **Which files run:** GGUF version 3, one file (not split), architecture `qwen3` without extra settings
+  such as RoPE scaling, tensor types F32, F16, BF16, Q8_0, Q4_K, Q5_K and Q6_K. For any other file the
+  message names the key or tensor that ULIE does not support (exit code 4).
+- **CPU only for now.** `--device auto` takes the CPU, and warns when it found a GPU. `cuda:N` and `hip:N`
+  stop with exit code 3.
+- **Memory and speed.** ULIE widens the weights to FP32 at load. The text is exact for the file, but the
+  model takes as much memory as from safetensors, and it is as slow: Qwen3-0.6B needs 2,274 MiB for the
+  weights, whether the file has 610 MiB (Q8_0) or 378 MiB (Q4_K_M). Measured peak (2026-12-31, both files): 2,378 MiB for `generate` with 16 new
+  tokens, 2,631 MiB for `serve` with `--kv-cache-mib 256`. Use this to check a file, not for speed.
+
+**Memory check on the CPU, for both formats.** Before ULIE reads the weights, it compares them and the KV
+cache with the free memory, or with the memory limit of the container or service it runs in. When they do
+not fit, the command stops with exit code 5 and names a setting that fits (`kv-cache-mib` for `serve`,
+`max-new-tokens` for `generate`). On macOS the check is skipped, and the log says so.
+
+To compare a GGUF file with the tokens of llama.cpp: [test kit](../developer-guide/test-kit.md#2-ulie-selftest).
 
 ## 2. Start-up sequence (`ulie serve`)
 

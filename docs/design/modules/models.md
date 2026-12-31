@@ -1,6 +1,6 @@
 # Module: models
 
-**Owner:** Santhosh · **Status:** in progress (T08, T11, ST6) · **Last updated:** 2026-12-22 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T08, T11, ST6) · **Last updated:** 2026-12-30 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/models/`. Part of [architecture v2](../README.md).
 
@@ -238,6 +238,39 @@ The golden test runs every prompt on the contiguous cache (all HF checks), then 
 prefill activations. `tests/integration/models/batched_forward_test.cpp` (label `golden`) runs the
 8 prompts of each model together with the blocked GEMM in 3 schedules and requires every prompt's
 logits bit-identical to running it alone; it passes for all 4 models.
+
+## As built (RFC-0009, GGUF files in the `ulie` commands, 2026-12-30)
+
+`generate`, `serve`, `bench` and `selftest` take a GGUF file in `--model` and run it on the CPU. The file
+gives the weights; a folder with the Hugging Face files of the same model gives everything about text.
+For users: [running](../../user-guide/running.md#1c-run-a-gguf-file-cpu-rfc-0009).
+
+| Part | What |
+|---|---|
+| `find_model_files` (`model_files.h`) | What `--model` and `--tokenizer` stand for. A folder is a safetensors model; a file must start with the bytes `GGUF`, whatever its name |
+| `gguf_model_config` (`gguf_model.h`) | Refuses what would give wrong text without an error: a `qwen3.*` key it does not read (a sliding window, RoPE scaling), GGUF version 2, one part of a split model |
+| `check_token_list` (`gguf_text.h`) | Each id of `tokenizer.json` must have the same text in the file, and each further id must be marked unused there. Names the first id that differs |
+| `read_stop_ids` (`gguf_text.h`) | The end ids of `generation_config.json`, as for safetensors; without them the `eos`, `eot` and `eom` ids of the file. An id outside the vocabulary is refused |
+| `open_model`, `load_model` (`cpu/open_model.h`) | The start of a CPU model for all four commands and both formats: read the config, check the memory, then read the weights |
+| `check_host_memory` (`cpu/host_memory_fit.h`) | Weights and KV cache against the free memory: "memory plan" in the log, exit code 5 with a setting that fits |
+| `read_usable_memory` (`backends/cpu/usable_memory.h`) | The free memory of the machine, or less when a cgroup (a container or a service) allows less. cgroup versions 1 and 2 |
+| `apps/ulie/model_start.h` | What a command tells its user: the device rule, the log line "gguf model", the chat template of the file that is not used |
+
+- **Text from the file** (keys, names, tokens) is cut to 100 bytes and escaped before a message shows it
+  (`ulie::printable`).
+- **Memory.** After a tensor is widened, its pages of the mapped file are given back
+  (`WeightSource::release` of RFC-0006, now also `GgufFile::release`). So the peak is about the FP32
+  weights and the KV cache, not also the file. This holds for safetensors models too. Measured with
+  Qwen3-0.6B Q8_0 and `generate`: the plan says 2,281 MiB, the peak was 2,378 MiB.
+- **The memory check** counts the FP32 weights and the KV cache. The settings it names leave 256 MiB for
+  everything else; those 256 MiB are never a reason to refuse. Pages of the file cache count as free. macOS
+  does not tell ULIE how much is free, so the check is skipped there, with a log line. A GPU has a plan of
+  its own, because it takes other buffers (T49); both use exit code 5 and the same words.
+
+**Tests** need no download. The test code writes a tiny Qwen3 with Q8_0 weights as a GGUF file, and its
+twin: the same values as FP32 safetensors. Both must give the same bits, tokens and replies. A random
+test (`GgufRecipe.*`) and the fuzz target `gguf_model_fuzz` change keys, tokens and tensors of a small
+file: each file must be refused with a clean message, or run.
 
 ## As built (ST8, branch feat/ST8-bf16-weights)
 

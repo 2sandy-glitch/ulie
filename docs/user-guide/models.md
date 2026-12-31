@@ -1,6 +1,6 @@
 # Models
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-12-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 > **Planned for v0.1.0 to v0.6.0.** "Supported" will mean: greedy output checked against Hugging Face
 > `transformers` with locked golden tests ([testing](../developer-guide/testing.md)). Until a row
@@ -27,7 +27,7 @@ models (GPTQ, AWQ, GGUF Q4_K) arrive in v0.3. Larger MoE models can keep some ex
 | `config.json`, `generation_config.json` | v0.1 | Normalised into one internal config. Settings ULIE has not built yet (RoPE types other than `default` and `llama3`, activations other than SiLU, quantization) stop loading with a message naming the key. Sampling settings in `generation_config.json` are read but never applied by themselves |
 | `tokenizer.json`, chat template from `tokenizer_config.json` | v0.1 | Through the Hugging Face tokenizers library (Rust C shim) |
 | Pre-quantized INT4 checkpoints (GPTQ, AWQ) | v0.3 | Weight-only INT4 |
-| GGUF | v0.3 | Tensor types F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K |
+| GGUF | v0.3 | On the CPU, in all four model commands: architecture `qwen3`, one file, tensor types F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K, widened to FP32 at load. Needs the model's `tokenizer.json` beside it ([how](running.md#1c-run-a-gguf-file-cpu-rfc-0009)) |
 
 ## 3. Architectures
 

@@ -78,7 +78,7 @@ T01-T36 are tracked through the module table above. Details of every task: [task
 | T41 | GGUF reader | v0.3 | B | 4 | done | Merged 2026-12-15; safe-Rust parser behind `ULIE_GGUF_RUST` (D41, off by default; follow-ups #151) |
 | T42 | GGUF dequant F32, F16, BF16, Q8_0 | v0.3 | B | 5 | in progress | `feat/T42-gguf-dequant`, up to date with dev; equal to llama.cpp on candidate references; Santhosh has to lock `tests/golden/gguf-dequant/` |
 | T43 | GGUF K-quants Q4_K, Q5_K, Q6_K | v0.3 | B | 6 | in progress | `feat/T43-gguf-kquants`, up to date with dev; equal to llama.cpp on candidate references; Santhosh has to lock `tests/golden/gguf-dequant/` |
-| T44 | GGUF model load and Q4_K_M vs llama.cpp | v0.3 | B | 7 | blocked | `feat/T44-gguf-model`, up to date with dev; loads and runs both files; needs a locked llama.cpp reference (#42, procedure in the issue) |
+| T44 | GGUF model load and Q4_K_M vs llama.cpp | v0.3 | B | 7 | blocked | `feat/T44-gguf-model`, up to date with dev; loads and runs both files. RFC-0009 (in review) on `feat/T44-gguf-cli`: `ulie generate`, `serve`, `bench` and `selftest` take a GGUF file on the CPU. Needs a locked llama.cpp reference and the rule for ids that may differ (#42, procedure in the issue) |
 | T45 | RFC: Marlin-style INT4 GEMM | v0.3 | B | 10 | not started | |
 | T46 | INT4 loader: GPTQ and AWQ | v0.3 | B | 11 | not started | |
 | T47 | INT4 dequant GEMV | v0.3 | B | 12 | not started | |
