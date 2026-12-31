@@ -10,11 +10,16 @@
 
 #include "backends/cpu/cpu_device.h"
 #include "commands.h"
+#include "model_start.h"
+#include "models/model_files.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
 #include "testkit/bench.h"
+#include "testkit/golden_check.h"
+#include "testkit/golden_model.h"
 #include "testkit/results.h"
 #include "ulie/log.h"
+#include "ulie/status.h"
 
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
 #include "gpu_device.h"
@@ -62,20 +67,38 @@ int run_bench(const Config& config, const BenchArgs& args, std::ostream& out, st
         err << "ulie bench: error: " << forced.status().message() << '\n';
         return kExitUsage;
     }
+    const Result<testkit::GoldenSet> golden = testkit::load_golden(args.golden);
+    if (!golden.ok()) {
+        err << "ulie bench: error: " << golden.status().to_string() << '\n';
+        return kExitModelLoad;
+    }
+    const Result<models::ModelFiles> files = testkit::golden_model_files(*golden, args.model);
+    if (!files.ok()) {
+        err << "ulie bench: error: " << files.status().to_string() << '\n';
+        return kExitModelLoad;
+    }
+    std::string wanted = config.device;
+    if (files->format == models::WeightFormat::kGguf) {
+        if (const Status s = check_gguf_device(wanted, gpu_probe(), global_logger()); !s.ok()) {
+            err << "ulie bench: error: " << s.message() << '\n';
+            return kExitUnsupported;
+        }
+        wanted = "cpu";
+    }
     std::vector<ops::DeviceProbe> probes = {cpu::device_probe()};
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
     probes.push_back(gpu::device_probe());
 #endif
     const ops::DeviceRegistry registry = ops::DeviceRegistry::create(probes, &global_logger());
-    ops::Device* device = pick(registry, config.device);
+    ops::Device* device = pick(registry, wanted);
     if (device == nullptr) {
         err << "ulie bench: error: device " << config.device << " is not present in this build\n";
         return kExitUnsupported;
     }
 
     testkit::BenchOptions options;
-    options.golden = args.golden;
-    options.model_dir = args.model;
+    options.golden = *golden;
+    options.files = *files;
     options.repetitions = args.repetitions;
     options.decode_tokens = args.decode_tokens;
     options.simd_request = config.cpu_simd;
@@ -87,7 +110,9 @@ int run_bench(const Config& config, const BenchArgs& args, std::ostream& out, st
     const testkit::BenchOutcome outcome = testkit::run_bench(*device, options);
     if (outcome.section.is_null()) {
         err << "ulie bench: error: " << outcome.error << '\n';
-        return outcome.model_missing ? kExitModelLoad : kExitRuntimeError;
+        return outcome.out_of_memory   ? kExitOutOfMemory
+               : outcome.model_missing ? kExitModelLoad
+                                       : kExitRuntimeError;
     }
 
     if (args.json) {

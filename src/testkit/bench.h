@@ -4,24 +4,25 @@
 // device's measured roofline, each behind a correctness gate run in the same session.
 #pragma once
 
-#include <filesystem>
 #include <span>
 #include <string>
 
 #include <nlohmann/json.hpp>
 
+#include "models/model_files.h"
 #include "ops/device.h"
 #include "ops/ops_registry.h"
+#include "testkit/golden_check.h"
 #include "ulie/log.h"
 
 namespace ulie::testkit {
 
 struct BenchOptions {
-    std::filesystem::path golden;     // golden folder: the model's correctness gate and its id
-    std::filesystem::path model_dir;  // weights; empty: the golden's pinned snapshot (HF cache)
-    int repetitions = 5;              // measured runs per scenario, after one warm-up run
-    int decode_tokens = 128;          // new tokens per request in decode-b1 and serve-8
-    std::string simd_request{};       // cpu-simd setting
+    GoldenSet golden;            // the model's correctness gate and its id (load_golden)
+    models::ModelFiles files;    // the model (golden_model_files)
+    int repetitions = 5;         // measured runs per scenario, after one warm-up run
+    int decode_tokens = 128;     // new tokens per request in decode-b1 and serve-8
+    std::string simd_request{};  // cpu-simd setting
     std::span<const ops::ForcedImpl> forced_impls{};  // force-impl setting
     std::string gpu_weight_dtype = "f32";             // gpu-weight-dtype setting (#59)
     std::string decode_graphs = "auto";               // decode-graphs setting (ST1)
@@ -31,15 +32,16 @@ struct BenchOptions {
 
 struct BenchOutcome {
     nlohmann::json section;      // the results file's "bench" object; null when setup failed
-    bool model_missing = false;  // the golden or the weights could not be loaded (exit 4)
+    bool model_missing = false;  // the weights could not be loaded (exit 4)
+    bool out_of_memory = false;  // the model does not fit in the free memory (exit 5)
     int failed_gates = 0;        // scenarios whose correctness gate failed (exit 7)
     std::string error;           // why setup failed, when it did
 };
 
-// Runs every scenario on `device`: the device limits (bandwidth: the best of a copy and STREAM
-// Add with the add kernel; FP32 GEMM peak), kernel.add, kernel.silu_mul and kernel.rms_norm
-// (bandwidth as % of that limit), then decode-b1, prefill-512 and serve-8 through the engine. A
-// scenario whose gate fails reports no speed.
+// Runs every scenario on `device` (the CPU for a GGUF model): the device limits (bandwidth: the
+// best of a copy and STREAM Add with the add kernel; FP32 GEMM peak), kernel.add, kernel.silu_mul
+// and kernel.rms_norm (bandwidth as % of that limit), then decode-b1, prefill-512 and serve-8
+// through the engine. A scenario whose gate fails reports no speed.
 BenchOutcome run_bench(ops::Device& device, const BenchOptions& options);
 
 }  // namespace ulie::testkit

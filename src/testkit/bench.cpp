@@ -7,8 +7,10 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -24,8 +26,10 @@
 #include "testkit/checks.h"
 #include "testkit/cpu_checks.h"
 #include "testkit/golden_check.h"
+#include "testkit/golden_model.h"
 #include "testkit/roofline.h"
 #include "ulie/dtype.h"
+#include "ulie/status.h"
 
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
 #include "testkit/bench_gpu.h"
@@ -119,22 +123,29 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
         environment["other_load"] = m.total - m.free > m.allocated + kOtherBytes;
     }
 
-    // ---- the golden and the model ----------------------------------------------------------
-    auto set = load_golden(options.golden);
-    if (!set.ok()) {
-        out.model_missing = true;
-        out.error = set.status().to_string();
-        return out;
-    }
-    const std::filesystem::path weights =
-        options.model_dir.empty() ? hf_snapshot(*set) : options.model_dir;
-    auto host = models::cpu::LlamaCpuModel::load(weights, options.logger, kernels);
+    // ---- the model -------------------------------------------------------------------------
+    const GoldenSet& set = options.golden;
+    const std::filesystem::path& weights = options.files.weights;
+    // The engine's KV cache: every user at once, or the long prompt of prefill-512. In 64 bits,
+    // because --decode-tokens can be any number until the memory check below.
+    const int decode = std::max(options.decode_tokens, 2);
+    const int64_t per_user = (int64_t{kPromptTokens} + decode + kBlock) / kBlock;
+    const int64_t prefill_blocks = (kPrefillTokens + 2 + kBlock) / kBlock;
+    const int64_t engine_blocks = std::max(kUsers * per_user, prefill_blocks) + kUsers;
+    // A GPU bench needs the host copy only for the golden prompts.
+    const auto golden_blocks = static_cast<int64_t>((set.longest() + kBlock - 1) / kBlock);
+    const int64_t host_blocks = gpu ? golden_blocks : std::max(golden_blocks, engine_blocks);
+    auto host = load_golden_model(set, options.files, static_cast<uint64_t>(host_blocks) * kBlock,
+                                  kernels, options.logger);
     if (!host.ok()) {
-        out.model_missing = true;
+        out.out_of_memory = host.status().code() == ErrorCode::kResourceExhausted;
+        out.model_missing = !out.out_of_memory;
         out.error = host.status().to_string() + " (weights at " + weights.string() + ")";
         return out;
     }
-    const models::ModelConfig config = host->config();  // a copy: a GPU bench frees `host` below
+    const json weights_info = std::move(host->weights);
+    // A copy: a GPU bench frees `host` below.
+    const models::ModelConfig config = host->model.config();
     const ModelShape shape = model_shape(config);
 
     // ---- device limits ---------------------------------------------------------------------
@@ -217,28 +228,24 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
     std::vector<Check> golden;
     constexpr std::size_t kGatePrompts = 2;
     if (!gpu) {
-        std::size_t longest = 0;
-        for (const GoldenPrompt& p : set->prompts) {
-            longest = std::max(longest, p.input.size() + p.want.size());
-        }
-        const std::size_t blocks = (longest + kBlock - 1) / kBlock;
         std::unique_ptr<cpu::CpuPagedKvCache> cache;
         run_golden(
-            *set, kGatePrompts, static_cast<std::size_t>(config.vocab_size), kBlock,
+            set, kGatePrompts, static_cast<std::size_t>(config.vocab_size), kBlock,
             [&]() -> Status {
-                ULIE_ASSIGN_OR_RETURN(cpu::CpuPagedKvCache c,
-                                      host->new_paged_cache(blocks, kBlock));
+                ULIE_ASSIGN_OR_RETURN(
+                    cpu::CpuPagedKvCache c,
+                    host->model.new_paged_cache(static_cast<std::size_t>(golden_blocks), kBlock));
                 cache = std::make_unique<cpu::CpuPagedKvCache>(std::move(c));
                 return {};
             },
             [&](const models::cpu::PagedBatch& batch, std::span<float> logits) {
-                return host->forward_paged(batch, *cache, logits);
+                return host->model.forward_paged(batch, *cache, logits);
             },
             device.id(), /*allow_near_ties=*/false, golden);
     }
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
     if (gpu) {
-        gpu_golden_checks(*set, *host, device, kGatePrompts, golden);
+        gpu_golden_checks(set, host->model, device, kGatePrompts, golden);
         // Only the FP32 gate needs the host copy; the benchmark model loads from the files (ST9).
         host = Status::cancelled("bench: the host copy was freed after the golden gate");
     }
@@ -253,18 +260,16 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
     }
 
     // ---- the engine on this device ---------------------------------------------------------
-    const int decode = std::max(options.decode_tokens, 2);
     engine::EngineConfig ec;
     ec.scheduler.max_num_batched_tokens = kPrefillTokens;
     ec.scheduler.max_num_seqs = kUsers;
     ec.block_size = kBlock;
-    const int per_user = (kPromptTokens + decode + kBlock) / kBlock;
-    const int prefill_blocks = (kPrefillTokens + 2 + kBlock) / kBlock;
-    ec.num_blocks = std::max(kUsers * per_user, prefill_blocks) + kUsers;
-    const auto max_model_len =
-        static_cast<std::size_t>(std::max(kPrefillTokens + 2, kPromptTokens + decode + 1));
+    ec.num_blocks =
+        static_cast<int32_t>(std::min<int64_t>(engine_blocks, std::numeric_limits<int32_t>::max()));
+    const auto max_model_len = static_cast<std::size_t>(
+        std::max<int64_t>(kPrefillTokens + 2, int64_t{kPromptTokens} + decode + 1));
     EngineMaker make = [&](engine::OutputSink sink) {
-        return engine::Engine::create(ec, *host, std::move(sink), options.logger);
+        return engine::Engine::create(ec, host->model, std::move(sink), options.logger);
     };
     // Bytes per weight in the decode roofline, and the dtype recorded: FP32 unless the GPU model
     // stores its weights in 16 bits (#59).
@@ -420,7 +425,8 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
     }
 
     out.section = {
-        {"model", set->repo + "@" + set->revision},
+        {"model", set.repo + "@" + set.revision},
+        {"weights", weights_info},
         {"dtype", weights_dtype},
         {"environment", environment},
         {"device_limits",

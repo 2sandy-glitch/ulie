@@ -35,12 +35,14 @@ struct SelftestOutcome {
     int failed = 0;
     int skipped = 0;
     bool model_missing = false;  // a requested golden's manifest or weights could not be loaded
+    bool out_of_memory = false;  // the weights of a golden do not fit in the free memory
     nlohmann::json section;      // the results file's "selftest" object
 };
 
 // Runs every check on every device in `devices` (the CPU device and any GPUs) and summarises.
-// A golden whose weights are not in the Hugging Face cache adds a failed check and sets
-// model_missing (the command exits 4).
+// A golden whose weights cannot be loaded adds a failed check and sets model_missing (the command
+// exits 4) or out_of_memory (exit 5). The golden of a GGUF model is skipped on a GPU: such a model
+// runs on the CPU only for now.
 SelftestOutcome run_selftest(std::span<const std::unique_ptr<ops::Device>> devices,
                              const SelftestOptions& options);
 

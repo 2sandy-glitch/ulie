@@ -299,10 +299,7 @@ std::vector<Check> gpu_kernel_checks(ops::Device& device, bool full) {
 void gpu_golden_checks(const GoldenSet& set, const models::cpu::LlamaCpuModel& host,
                        ops::Device& device, std::size_t max_prompts, std::vector<Check>& checks) {
     // One sequence at a time: room for the longest golden prompt plus its generation.
-    std::size_t longest = 0;
-    for (const GoldenPrompt& p : set.prompts) {
-        longest = std::max(longest, p.input.size() + p.want.size());
-    }
+    const std::size_t longest = set.longest();
     constexpr std::size_t kBlock = 16;
     const std::size_t blocks = (longest + kBlock - 1) / kBlock;
     const models::gpu::GpuModelLimits limits{.max_tokens = longest,
