@@ -16,11 +16,12 @@
 //!    function can be in a variable or an argument, but not in a list, a dict or a namespace, so
 //!    no value can hold itself.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 use minijinja::machinery::{Instruction, Instructions};
-use minijinja::value::{DynObject, Enumerator, Object, ObjectRepr, Tuple};
+use minijinja::value::{DynObject, Enumerator, Object, ObjectRepr, Tuple, ValueKind};
 use minijinja::{Environment, Error, ErrorKind, State, Value};
 
 use crate::budget::{self, Hit};
@@ -40,6 +41,9 @@ const LOOK: &str = "\0look";
 const CLOCK: &str = "\0clock";
 const STORE: &str = "\0store";
 const CONCAT: &str = "\0concat";
+const ADD: &str = "\0add";
+const SLICED: &str = "\0sliced";
+const IS_OBJECT: &str = "\0object";
 
 /// `minijinja::compiler::instructions::MAX_LOCALS`, which is private.
 const MAX_LOCALS: usize = 50;
@@ -84,35 +88,135 @@ fn not_an_item() -> Error {
     )
 }
 
+/// What a list stands for.
+#[derive(Clone, Copy)]
+struct Size {
+    items: u64,
+    bytes: usize,
+    levels: usize,
+}
+
+/// The sizes of the last lists measured. A list never changes, so a template that adds to a list
+/// in a loop pays for the new items and not for the whole list each time. The entry keeps its list
+/// alive, so no other list can get the same address.
+#[derive(Default)]
+struct Known {
+    lists: [Option<(DynObject, Size)>; 8],
+    next: usize,
+}
+
+/// A walk over fewer items is as cheap as remembering them.
+const WORTH_KNOWING: u64 = 32;
+
+thread_local! {
+    static KNOWN: RefCell<Known> = RefCell::default();
+}
+
+fn address(object: &DynObject) -> Option<*const Vec<Value>> {
+    object.downcast_ref::<Vec<Value>>().map(std::ptr::from_ref)
+}
+
+fn known_size(list: &Vec<Value>) -> Option<Size> {
+    if (list.len() as u64) < WORTH_KNOWING {
+        return None;
+    }
+    KNOWN.with_borrow(|known| {
+        let mut entries = known.lists.iter().flatten();
+        entries.find(|(o, _)| address(o) == Some(std::ptr::from_ref(list))).map(|(_, size)| *size)
+    })
+}
+
+fn remember(list: &DynObject, size: Size) {
+    if list.downcast_ref::<Vec<Value>>().map_or(0, Vec::len) as u64 >= WORTH_KNOWING {
+        let old = KNOWN.with_borrow_mut(|known| {
+            known.next = (known.next + 1) % known.lists.len();
+            let next = known.next;
+            known.lists[next].replace((list.clone(), size))
+        });
+        drop(old); // after the borrow ends
+    }
+}
+
+/// Lets go of the lists of a render.
+pub fn forget() {
+    drop(KNOWN.take());
+}
+
 /// Counts what a value stands for.
+#[derive(Default)]
 struct Walk {
     items: u64,
     bytes: usize,
+    deepest: usize,
 }
 
 impl Walk {
-    fn item(&mut self, value: &Value, depth: usize) -> Result<(), Error> {
-        budget::tick()?;
-        self.items += 1;
-        if let Some(text) = value.as_str() {
-            self.bytes += text.len();
-        }
+    fn check_size(&self) -> Result<(), Error> {
         if self.items + (self.bytes / BYTES_PER_ITEM) as u64 > budget::max_items() {
             return Err(budget::stop(Hit::Size));
         }
-        let Some(object) = value.as_object() else { return Ok(()) };
-        if !can_be_item(object) {
-            return Err(not_an_item());
-        }
-        if depth >= MAX_DEPTH {
-            return Err(budget::stop(Hit::Depth));
-        }
-        self.inside(object, depth + 1)
+        Ok(())
     }
 
+    fn check_depth(&self) -> Result<(), Error> {
+        if self.deepest > MAX_DEPTH {
+            return Err(budget::stop(Hit::Depth));
+        }
+        Ok(())
+    }
+
+    /// Counts one item, whose list or dict is on level `depth`. The caller checks the size.
+    #[inline]
+    fn count(&mut self, value: &Value, depth: usize) -> Result<(), Error> {
+        self.items += 1;
+        if let Some(object) = value.as_object() {
+            if !can_be_item(object) {
+                return Err(not_an_item());
+            }
+            return self.inside(object, depth + 1);
+        }
+        if let Some(text) = value.as_str() {
+            self.bytes += text.len();
+        }
+        Ok(())
+    }
+
+    fn item(&mut self, value: &Value, depth: usize) -> Result<(), Error> {
+        budget::tick()?;
+        self.count(value, depth)?;
+        self.check_size()
+    }
+
+    fn list(&mut self, object: &DynObject, list: &Vec<Value>, depth: usize) -> Result<(), Error> {
+        if let Some(size) = known_size(list) {
+            self.items += size.items;
+            self.bytes += size.bytes;
+            self.deepest = self.deepest.max(depth - 1 + size.levels);
+            self.check_depth()?;
+            return self.check_size();
+        }
+        let mut inner = Walk { deepest: depth, ..*self };
+        for chunk in list.chunks(64) {
+            budget::tick()?;
+            chunk.iter().try_for_each(|item| inner.count(item, depth))?;
+            inner.check_size()?;
+        }
+        let size = Size {
+            items: inner.items - self.items,
+            bytes: inner.bytes - self.bytes,
+            levels: inner.deepest - depth + 1,
+        };
+        remember(object, size);
+        *self = Walk { deepest: self.deepest.max(inner.deepest), ..inner };
+        Ok(())
+    }
+
+    /// Counts the items of a list or dict on level `depth`.
     fn inside(&mut self, object: &DynObject, depth: usize) -> Result<(), Error> {
-        if let Some(items) = object.downcast_ref::<Vec<Value>>() {
-            return items.iter().try_for_each(|item| self.item(item, depth));
+        self.deepest = self.deepest.max(depth);
+        self.check_depth()?;
+        if let Some(list) = object.downcast_ref::<Vec<Value>>() {
+            return self.list(object, list, depth);
         }
         match object.repr() {
             ObjectRepr::Plain => Ok(()),
@@ -186,7 +290,7 @@ fn measure(state: &State, value: Value) -> Result<Value, Error> {
 /// strings.
 fn look(state: &State, value: &Value) -> Result<bool, Error> {
     if let Some(object) = value.as_object() {
-        let mut walk = Walk { items: 0, bytes: 0 };
+        let mut walk = Walk::default();
         walk.inside(object, 1)?;
         state.consume_fuel(walk.items / 64)?;
     }
@@ -212,6 +316,50 @@ fn store(state: &State, value: Value, ns: Value) -> Result<Value, Error> {
         look(state, &ns)?;
     }
     Ok(Value::from(vec![ns, value]))
+}
+
+/// `a + b` for two lists or two tuples; only called when `b` is a list, a tuple or a dict.
+/// minijinja gives a lazy view on both. A list that grows in a loop is then a chain of views, and
+/// each walk over it takes about 35 times longer than over a plain list.
+fn add(state: &State, a: &Value, b: &Value) -> Result<Value, Error> {
+    let is_list = |v: &Value| matches!(v.kind(), ValueKind::Seq | ValueKind::Iterable);
+    let (Some(left), Some(right)) = (a.as_object(), b.as_object()) else {
+        return Err(cannot_add(a, b));
+    };
+    if !is_list(a) || !is_list(b) || a.is_tuple() != b.is_tuple() {
+        return Err(cannot_add(a, b));
+    }
+    budget::check_clock()?;
+    // First the sizes: the result is not built when it is too large.
+    let mut walk = Walk::default();
+    walk.inside(left, 1)?;
+    walk.inside(right, 1)?;
+    walk.check_size()?;
+    let mut items = Vec::with_capacity(a.len().unwrap_or(0) + b.len().unwrap_or(0));
+    for side in [left, right] {
+        match side.downcast_ref::<Vec<Value>>() {
+            Some(list) => items.extend_from_slice(list),
+            None => items.extend(collect(side.try_iter().into_iter().flatten())?),
+        }
+    }
+    state.consume_fuel(items.len() as u64 / 64)?;
+    if a.is_tuple() {
+        return Ok(Value::from(Tuple::from(items)));
+    }
+    let sum = Value::from(items);
+    if let Some(list) = sum.as_object() {
+        let Walk { items, bytes, deepest } = walk;
+        remember(list, Size { items, bytes, levels: deepest });
+    }
+    Ok(sum)
+}
+
+/// The words of minijinja.
+fn cannot_add(a: &Value, b: &Value) -> Error {
+    Error::new(
+        ErrorKind::InvalidOperation,
+        format!("tried to use + operator on unsupported types {} and {}", a.kind(), b.kind()),
+    )
 }
 
 /// `a ~ b`
@@ -247,6 +395,12 @@ pub fn add_to(env: &mut Environment) {
     env.add_filter(CONCAT, concat);
     env.add_test(LOOK, look);
     env.add_test(CLOCK, clock);
+    // In a list of one, which UnpackList opens again. minijinja takes half a step per item for a
+    // plain list that a filter returns, and nothing for its own views; `look` and `add` take one
+    // step per 64 items, and a list that grows in a loop needs that.
+    env.add_filter(ADD, |state: &State, a: &Value, b: &Value| add(state, a, b).map(|v| vec![v]));
+    env.add_filter(SLICED, |state: &State, v: Value| measure(state, v).map(|v| vec![v]));
+    env.add_test(IS_OBJECT, |value: &Value| value.as_object().is_some());
     env.add_filter("string", string);
     env.add_filter("pprint", pprint);
     // The tests that compare.
@@ -281,8 +435,12 @@ enum Check {
     Look,
     /// After it: make the result plain and measure it.
     Measure,
+    /// After it: the same for a slice.
+    Sliced,
     /// Before it: check the value and the namespace.
     Store,
+    /// Before it: `add` instead, when the right side is a list or dict.
+    Add,
     /// Instead of it: `~` with the limits.
     Concat,
     /// Instead of it: template text goes through the formatter, which counts it.
@@ -294,6 +452,7 @@ impl Check {
         match self {
             Check::Clock => 3,
             Check::Store => 2,
+            Check::Add => 6,
             Check::RawText => 1,
             _ => 0,
         }
@@ -303,6 +462,7 @@ impl Check {
         match self {
             Check::Look => 3,
             Check::Measure => 1,
+            Check::Sliced => 2,
             _ => 0,
         }
     }
@@ -346,8 +506,8 @@ fn check_for(code: &Instructions, checks: &[Check], targets: &[bool], at: u32) -
     // A comparison with a string or number ends at once.
     let constant_operand = at > 0 && !targets[at as usize] && gives_scalar(code, checks, at - 1);
     match instruction {
-        I::Slice
-        | I::Mul
+        I::Slice => Check::Sliced,
+        I::Mul
         | I::ApplyFilter(..)
         | I::CallFunction(..)
         | I::CallMethod(..)
@@ -355,7 +515,7 @@ fn check_for(code: &Instructions, checks: &[Check], targets: &[bool], at: u32) -
         I::BuildList(Some(0)) | I::BuildTuple(Some(0)) | I::BuildMap(0) => Check::None,
         I::BuildList(_) | I::BuildTuple(_) | I::BuildMap(_) => Check::Look,
         I::Add if adds_scalar(code, checks, targets, at) => Check::None,
-        I::Add => Check::Look,
+        I::Add => Check::Add,
         I::Eq
         | I::Ne
         | I::Gt
@@ -411,7 +571,7 @@ pub fn instrument<'s>(code: &Instructions<'s>) -> Instructions<'s> {
     // checks take the last ones; when the template needs those itself, !0 means a lookup by name.
     let slots_free = (0..count).all(|i| match code.get(i) {
         Some(I::ApplyFilter(_, _, id) | I::PerformTest(_, _, id)) => {
-            usize::from(*id) < MAX_LOCALS - 3
+            usize::from(*id) < MAX_LOCALS - 5
         }
         _ => true,
     });
@@ -420,6 +580,7 @@ pub fn instrument<'s>(code: &Instructions<'s>) -> Instructions<'s> {
     let mut out = Instructions::new(code.name(), code.source());
     for (i, check) in (0..count).zip(checks) {
         let Some(instruction) = code.get(i) else { break };
+        let here = places[i as usize];
         let line = u16::try_from(code.get_line(i).unwrap_or(0)).unwrap_or(u16::MAX);
         let mut add = |instruction: I<'s>| {
             out.add_with_line(instruction, line);
@@ -427,6 +588,14 @@ pub fn instrument<'s>(code: &Instructions<'s>) -> Instructions<'s> {
         let test = |name, slot| [I::DupTop, I::PerformTest(name, Some(1), slot), I::DiscardTop];
         match check {
             Check::Clock => test(CLOCK, slot(1)).into_iter().for_each(&mut add),
+            Check::Add => {
+                add(I::DupTop);
+                add(I::PerformTest(IS_OBJECT, Some(1), slot(2)));
+                add(I::JumpIfFalse(here + 6));
+                add(I::ApplyFilter(ADD, Some(2), slot(3)));
+                add(I::UnpackList(1));
+                add(I::Jump(here + 7));
+            }
             Check::Store => {
                 add(I::ApplyFilter(STORE, Some(2), slot(1)));
                 add(I::UnpackList(2));
@@ -450,6 +619,10 @@ pub fn instrument<'s>(code: &Instructions<'s>) -> Instructions<'s> {
         match check {
             Check::Look => test(LOOK, slot(0)).into_iter().for_each(&mut add),
             Check::Measure => add(I::ApplyFilter(MEASURE, Some(1), slot(0))),
+            Check::Sliced => {
+                add(I::ApplyFilter(SLICED, Some(1), slot(4)));
+                add(I::UnpackList(1));
+            }
             _ => {}
         }
     }
@@ -459,7 +632,7 @@ pub fn instrument<'s>(code: &Instructions<'s>) -> Instructions<'s> {
 #[cfg(test)]
 mod tests {
     use super::{plain_dict_type, Dict};
-    use crate::chat::tests::{render, render_with};
+    use crate::chat::tests::{render, render_slowly, render_with};
     use crate::{ERR_LIMIT_STEPS, ERR_TEMPLATE};
     use minijinja::Value;
 
@@ -519,6 +692,75 @@ mod tests {
         let err = render_with("{{ (x + x + x + x)|length }}", &list(400_000)).unwrap_err();
         assert_eq!(err.code, ERR_LIMIT_STEPS);
         assert!(err.message.contains("items"), "{}", err.message);
+    }
+
+    #[test]
+    fn plus() {
+        for (source, want) in [
+            (
+                "{{ (1,) + (2,) }}{{ [1] + range(2) }}{{ [1] + [2] + [3] }}",
+                "(1, 2)[1, 0, 1][1, 2, 3]",
+            ),
+            (
+                "{% set a = [1] %}{% set b = a + [2] %}{{ a }}{{ b }}{{ 1 + 2 }}{{ 'a' + 'b' }}",
+                "[1][1, 2]3ab",
+            ),
+            ("{% for x in [[1], 'b', 3] %}{{ x + x }}{% endfor %}", "[1, 1]bb6"),
+        ] {
+            assert_eq!(render(source).unwrap_or_else(|e| e.message), want, "{source}");
+        }
+        for (source, kinds) in [
+            ("{{ [1] + (1,) }}", "sequence and sequence"),
+            ("{{ none + [1] }}", "none and sequence"),
+            ("{{ 'a' + [1] }}", "string and sequence"),
+            ("{{ [1] + {} }}", "sequence and map"),
+            ("{{ [1] + 'a' }}", "sequence and string"),
+        ] {
+            let err = render(source).unwrap_err();
+            assert!(err.message.contains(&format!("unsupported types {kinds}")), "{}", err.message);
+        }
+    }
+
+    /// Steps, unlike time, are the same on every machine.
+    #[test]
+    fn growing_and_slicing_take_few_steps() {
+        for set in ["ns.l + [i]", "ns.l[1:] + [i, i]"] {
+            let source = format!(
+                "{{% set ns = namespace(l=[0]) %}}{{% for i in range(4000) %}}\
+                 {{% set ns.l = {set} %}}{{% endfor %}}{{{{ ns.l|length }}}}"
+            );
+            assert_eq!(render_slowly(&source).unwrap_or_else(|e| e.message), "4001", "{set}");
+        }
+    }
+
+    /// A remembered size counts like a new walk.
+    #[test]
+    fn limits_hold_for_remembered_lists() {
+        let grow = |set: &str| {
+            format!(
+                "{{% set ns = namespace(l=range(100)|list) %}}{{% for i in range(300) %}}\
+                 {{% set ns.l = {set} %}}{{% endfor %}}{{{{ ns.l|length }}}}"
+            )
+        };
+        for (set, want) in [
+            ("ns.l + ns.l", "items"),
+            ("[ns.l, ns.l]", "items"),
+            ("ns.l + ['x' * 100000]", "items"),
+            ("ns.l + [[ns.l]]", "items"),
+            ("range(40)|list + [ns.l]", "levels deep"),
+        ] {
+            let err = render(&grow(set)).unwrap_err();
+            assert_eq!(err.code, ERR_LIMIT_STEPS, "{set}: {}", err.message);
+            assert!(err.message.contains(want), "{set}: {}", err.message);
+        }
+        assert_eq!(render(&grow("ns.l + [i]")).unwrap_or_else(|e| e.message), "400");
+        // Exactly the deepest list, through remembered ones.
+        let nested = |n: usize| {
+            let wrap = "{% set x = range(40)|list + [x] %}";
+            format!("{{% set x = 1 %}}{}{{{{ x|length }}}}", wrap.repeat(n))
+        };
+        assert_eq!(render(&nested(200)).unwrap_or_else(|e| e.message), "41");
+        assert!(render(&nested(201)).unwrap_err().message.contains("levels deep"));
     }
 
     #[test]

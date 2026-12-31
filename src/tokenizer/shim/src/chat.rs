@@ -279,6 +279,8 @@ fn render(
     env.add_function("strftime_now", move |format: String| {
         clock::strftime(clock::now_seconds(now), &format)
     });
+    // A panic skips it; then the next render on this thread does it.
+    measure::forget();
     let mut text = String::new();
     let result = machinery::eval(
         &env,
@@ -289,6 +291,7 @@ fn render(
         AutoEscape::None,
     )
     .map(|_| ());
+    measure::forget();
     let limit = |code, what: String| Err(ShimError::new(code, format!("chat template {what}")));
     let hit = match &result {
         Err(err) if err.kind() == ErrorKind::OutOfFuel => Some(Hit::Steps),
@@ -359,6 +362,12 @@ pub(crate) mod tests {
 
     pub fn render_with(source: &str, context: &str) -> ShimResult<String> {
         super::render(&compile(source)?, context, &LIMITS, 0)
+    }
+
+    /// For tests that count steps: a minute, so that a busy machine changes nothing.
+    pub fn render_slowly(source: &str) -> ShimResult<String> {
+        let limits = UlieChatRenderLimits { max_millis: 60_000, ..LIMITS };
+        super::render(&compile(source)?, "{}", &limits, 0)
     }
 
     pub fn render(source: &str) -> ShimResult<String> {
