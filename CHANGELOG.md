@@ -41,7 +41,6 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - int8 KV cache on the GPU, task ST2 (#70): new setting `gpu-kv-dtype` (`f32`, `int8`; default
   `f32`; `ULIE_GPU_KV_DTYPE`, `--gpu-kv-dtype`) for `ulie serve` and `ulie bench`. Values in
   int8, keys in FP16: 2.6 times the tokens in the same memory; the output can change slightly.
-
 - Admission control, task T40: new setting `admission-kv-percent` (default 400, `0` turns it off;
   `ULIE_ADMISSION_KV_PERCENT`, `--admission-kv-percent`). When the accepted requests may need more KV
   cache than that share of the pool, new ones get 503 + `Retry-After` at once. New counter
@@ -83,9 +82,6 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 - `usage.prompt_tokens_details.cached_tokens` reports the prompt tokens served from the prefix cache;
   it was always 0 (#157).
-
-### Fixed
-
 - A burst of requests during a model step gets 503 for the ones over the limit; some were accepted and
   then failed with 500 (#177).
 - A sampled token id that the tokenizer does not have (models pad their output layer) adds no text;
