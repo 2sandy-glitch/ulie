@@ -69,6 +69,10 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   the weight type in `dtype`. This changes the GPU default from FP32; `f32` keeps the old path.
 - 16-bit GPU weights load straight from the checkpoint, task ST9 (#169): no FP32 copy in host memory.
   Peak host memory of `ulie serve` with Qwen2.5-3B on the RTX A4000: 12-18 GB before, 0.6 GB now.
+- `POST /v1/chat/completions` and `/v1/completions` answer 415 unless the request has
+  `Content-Type: application/json`. Before, any web page could use a local server without an API key,
+  because a browser sends other types without a CORS preflight. The OpenAI SDKs send the header;
+  scripts with `curl -d` have to add it.
 
 ### Fixed
 

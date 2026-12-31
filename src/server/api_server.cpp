@@ -57,6 +57,18 @@ HttpResponse json_response(int status, const json& body) {
     return res;
 }
 
+// The media type without its parameters and in any case: "Application/JSON; charset=utf-8" is JSON.
+bool is_json(std::string_view content_type) {
+    constexpr std::string_view kJson = "application/json";
+    constexpr std::string_view kSpace = " \t";
+    std::string_view type = content_type.substr(0, content_type.find(';'));
+    type.remove_prefix(std::min(type.find_first_not_of(kSpace), type.size()));
+    type = type.substr(0, type.find_last_not_of(kSpace) + 1);
+    return std::ranges::equal(type, kJson, [](char a, char b) {
+        return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
+    });
+}
+
 }  // namespace
 
 ApiServer::ApiServer(ApiServerOptions options, EngineChannel& engine, const TextCodec& codec,
@@ -161,6 +173,12 @@ HttpResponse ApiServer::dispatch(const HttpRequest& request, const std::string& 
     }
     if (path == kModelsPrefix) {
         return handle_model(std::string_view(request.path).substr(kModelsPrefix.size()));
+    }
+    // The rest is POST with a JSON body. A web page may send a body of another type, or without
+    // one, to a server on the user's machine without a CORS preflight, so only declared JSON is
+    // read.
+    if (!is_json(request.header("Content-Type"))) {
+        return error_response(ApiError::unsupported_media_type());
     }
     if (path == "/v1/chat/completions") {
         return handle_chat(request, request_id);

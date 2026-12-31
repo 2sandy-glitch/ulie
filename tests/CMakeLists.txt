@@ -301,6 +301,7 @@ ulie_add_gtest(ulie_sampler_tests
 # disconnect cancels with the real engine loop (T33); cached_tokens in the usage object (#157);
 # sampled ids that the tokenizer does not have (#178); streamed answers whose body never runs.
 # sampled ids that the tokenizer does not have (#178); text that is refused before it is tokenized.
+# sampled ids that the tokenizer does not have (#178); requests that do not say they are JSON.
 ulie_add_gtest(ulie_server_tests
   SOURCES
     unit/server/request_parser_test.cpp
@@ -314,6 +315,7 @@ ulie_add_gtest(ulie_server_tests
     unit/server/unknown_token_test.cpp
     unit/server/dropped_response_test.cpp
     unit/server/long_text_test.cpp
+    unit/server/content_type_test.cpp
   LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
   LABELS unit)
 target_include_directories(ulie_server_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability"
