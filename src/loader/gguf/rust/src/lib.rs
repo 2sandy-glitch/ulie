@@ -127,7 +127,8 @@ pub struct Kv {
 pub struct TensorInfo {
     pub name: Vec<u8>,
     pub ggml_type: u32,
-    /// Row-major, outermost dimension first (GGUF stores innermost first).
+    /// Row-major, outermost dimension first (GGUF stores innermost first). Outer dims of 1 are left
+    /// out, down to one dim.
     pub shape: Vec<i64>,
     /// Absolute byte position in the file.
     pub offset: u64,
@@ -480,6 +481,11 @@ fn read_tensor_index<'a>(c: &mut Cursor<'a>, count: u64, h: &mut Header) -> Res<
             .and_then(|blocks| blocks.checked_mul(u64::from(ty.block_bytes)))
             .ok_or_else(|| ParseError::out_of_range("byte size overflows").prefixed(&prefix))?;
         let offset = c.u64("tensor offset")?;
+        // GGUF has no rank: in ggml every tensor has four dims, and a file leaves out none, some or
+        // all of the outer ones of 1. Without them, a shape has one form.
+        while ne.len() > 1 && ne.last() == Some(&1) {
+            ne.pop();
+        }
         let mut shape: Vec<i64> = Vec::with_capacity(ne.len());
         for &d in ne.iter().rev() {
             // Checked above: every dim fits in i64.
@@ -711,6 +717,32 @@ mod tests {
         assert_eq!(h.tensors[0].shape, vec![2, 3]);
         assert_eq!(h.tensors[1].nbytes, 136);
         assert_eq!(h.tensors[0].offset, h.data_offset);
+    }
+
+    #[test]
+    fn outer_dims_of_one_are_dropped() {
+        // llama.cpp writes four dims for every tensor since its pull request 31845.
+        for (ne, shape) in [
+            (&[256, 3, 1, 1][..], &[3, 256][..]),
+            (&[256, 1, 1, 1], &[256]),
+            (&[256, 1], &[256]),
+            (&[1, 1, 1, 1], &[1]),
+            (&[1, 256, 1, 1], &[256, 1]),
+            (&[256, 1, 3, 1], &[3, 1, 256]),
+        ] {
+            let nbytes = ne.iter().product::<u64>() * 4;
+            let mut b = Builder::new();
+            b.tensor("w", ne, 0, nbytes);
+            let h = parse(&b.build()).unwrap();
+            assert_eq!(h.tensors[0].shape, shape, "{ne:?}");
+            assert_eq!(h.tensors[0].nbytes, nbytes);
+        }
+        for ne in [[64, 0, 1, 1], [64, 1, 1, 0]] {
+            let mut b = Builder::new();
+            b.tensor("w", &ne, 0, 0);
+            let e = parse(&b.build()).unwrap_err();
+            assert_eq!(e.message, "tensor 'w': dim 0 is 0 or makes the size overflow", "{ne:?}");
+        }
     }
 
     #[test]

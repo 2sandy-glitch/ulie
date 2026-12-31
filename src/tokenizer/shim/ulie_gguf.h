@@ -64,7 +64,8 @@ typedef struct UlieGgufTensor {
     size_t name_len;
     uint32_t ggml_type;
     uint32_t n_dims; /* 1..4 */
-    int64_t dims[4]; /* row-major, outermost first; dims[n_dims..] are 0 */
+    int64_t dims[4]; /* row-major, outermost first, no outer dim of 1 unless n_dims is 1;
+                        dims[n_dims..] are 0 */
     uint64_t offset; /* absolute byte position in the file */
     uint64_t nbytes;
 } UlieGgufTensor;

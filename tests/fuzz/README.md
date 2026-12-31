@@ -22,7 +22,7 @@ Strategy: [testing.md](../../docs/developer-guide/testing.md) · Layout: [reposi
 | `model_config_fuzz` | `config.json` / `generation_config.json` text | an accepted config has kv heads that divide the heads | `corpus/model_config/` | `model_config.dict` |
 | `request_json_fuzz` | a chat or completions request body | an accepted completion holds only token ids below the vocabulary | `corpus/request_json/` | `request_json.dict` |
 | `chat_template_fuzz` | first byte even: messages JSON with a fixed template; odd: a template source | output never passes the byte limit; loops stop at the step limit | `corpus/chat_template/` | `chat_template.dict` |
-| `gguf_fuzz` (T41) | a whole GGUF file | every tensor lies inside the file, after the header, on the alignment, in whole blocks of a known type | `corpus/gguf/` | `gguf.dict` |
+| `gguf_fuzz` (T41) | a whole GGUF file | every tensor lies inside the file, after the header, on the alignment, in whole blocks of a known type; no shape keeps an outer dim of 1 | `corpus/gguf/` | `gguf.dict` |
 | `gguf_diff_fuzz` (#92) | a whole GGUF file | the C++ and the safe-Rust header parsers agree: same error code and message, or the same header | `corpus/gguf/` | `gguf.dict` |
 | `parse` (#151, `cargo fuzz`) | a whole GGUF file | the safe-Rust parser alone, with coverage inside it: memory in use stays below 32 bytes per byte of the file; an accepted header keeps every promise of the format and the caps | `corpus/gguf/` | `gguf.dict` |
 

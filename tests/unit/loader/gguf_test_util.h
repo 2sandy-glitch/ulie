@@ -35,6 +35,9 @@ public:
     std::optional<uint64_t> kv_count;      // default: the real count
     uint64_t alignment = 32;               // used for padding (set general.alignment to match)
     uint64_t trailing = 0;                 // extra bytes after the last tensor's padding
+    // Tensors with fewer dims get outer dims of 1 up to this many. 4 is the form that llama.cpp
+    // writes since its pull request 31845 (December 2026).
+    size_t min_dims = 0;
 
     // Raw metadata: key, value type, encoded value.
     void kv(std::string_view key, uint32_t type, const Bytes& value) {
@@ -90,9 +93,10 @@ public:
             offsets.push_back(off);
             next = pad(off + t.nbytes);
             put_string(out, t.name);
-            put<uint32_t>(out, static_cast<uint32_t>(t.ne.size()));
-            for (const uint64_t d : t.ne) {
-                put<uint64_t>(out, d);
+            const size_t dims = std::max(t.ne.size(), min_dims);
+            put<uint32_t>(out, static_cast<uint32_t>(dims));
+            for (size_t i = 0; i < dims; ++i) {
+                put<uint64_t>(out, i < t.ne.size() ? t.ne[i] : 1);
             }
             put<uint32_t>(out, t.type);
             put<uint64_t>(out, off);

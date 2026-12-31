@@ -1,6 +1,6 @@
 # Module: loader
 
-**Owner:** Santhosh · **Status:** in progress (T07 built, T41 built) · **Last updated:** 2026-12-29 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T07 built, T41 built) · **Last updated:** 2026-12-30 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/loader/`. Part of [architecture v2](../README.md).
 
@@ -169,7 +169,32 @@ The fuzzers do not reach the 100 MB header cap; unit tests check it in both pars
 | Tensors | known ggml type id (F32, F16, BF16, Q4_0/1, Q5_0/1, Q8_0/1, Q2_K-Q8_K, I8-I64, F64); innermost dim a multiple of the block; size arithmetic checked |
 | Data section | every tensor aligned, inside the file, packed in order: only alignment padding between tensors and after the last one |
 | Names | looked up in sorted containers, not `std::unordered_map`: libstdc++'s string hash has a fixed seed, so a file can hold 2^20 names with one hash value, and every lookup would walk all of them |
-| Shapes | returned row-major (outermost first), the reverse of GGUF's stored order, like safetensors |
+| Shapes | returned row-major (outermost first), the reverse of GGUF's stored order, like safetensors, and without outer dims of 1 (below) |
+
+**Outer dims of 1 (2026-12-30).** In ggml every tensor has four dims, and a GGUF file does not say how many
+of them matter. Until December 2026 llama.cpp's own programs left out the outer dims of 1. Since
+[pull request 31845](https://github.com/ggml-org/llama.cpp/pull/31845) they write all four, so the
+embedding of Qwen3-0.6B is `[1024, 151936, 1, 1]` in file order. The `gguf` Python package writes as many
+as its array has. ULIE has one rule for all of them:
+
+- Both parsers leave out outer dims of 1, down to one dim: `[1024, 151936, 1, 1]` and `[1024, 151936]` are
+  both `[151936, 1024]`, and no user of a shape needs a special case. Every stored dim is checked first, so
+  a 0 (`[64, 0, 1, 1]`) and a fifth dim are still refused.
+- A weight whose outer dim really is 1 loses it too. `WeightStore::load_gguf` therefore leaves outer dims of
+  1 out of the expected shape as well: `[1, 64]` matches a file with `[64]`, `[64, 1]` or `[64, 1, 1, 1]`.
+  llama.cpp's loader does the same: it counts a missing dim as 1. A column `[64, 1]` is not a row `[1, 64]`.
+
+Real files with four dims, `qwen3`, uploaded after 2026-12-20. ULIE refused all four before:
+
+| File | Revision | Checked on the CPU |
+|---|---|---|
+| `ggufvault/Qwen3-0.6B-GGUF`, Q4_K_M | `778dde9f` | Loads and runs. All shapes equal those of the pinned files with two dims; 3 of the 8 golden prompts give the 16 ids of the BF16 model |
+| `mradermacher/merry-christmas-carols-0.6b-GGUF`, Q4_K_M | `026259d8` | Header only: config and every shape |
+| `Beer-Gut-Boomer/Qwen3-1.7B-Pascal-sm61-GGUF`, Q4_K_M | `5b026677` | Header only: config and every shape |
+| `wjixiang/harrier-oss-v1-0.6b-gguf`, Q8_0 (an embedding model) | `fc8db57e` | Header only: config and every shape |
+
+Tests: all 256 shapes with dims 1, 2, 3 and 5 in every form, in both parsers; `GgufDims` loads one model in
+each form, with and without weights of one row. The fuzz targets check the promise on every accepted file.
 
 Opening a file does not mean ULIE can run it: dequantisation (T42, T43) and the model mapping (T44)
 decide which types load. Verified on Qwen's Qwen3-0.6B Q8_0 and a Qwen3-0.6B Q4_K_M, both pinned by

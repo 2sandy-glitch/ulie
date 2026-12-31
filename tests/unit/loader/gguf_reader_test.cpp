@@ -102,6 +102,59 @@ TEST_P(GgufReader, ValidFileReadsBack) {
     EXPECT_EQ(std::get<std::vector<int64_t>>(h->metadata[6].value).at(2), 3);
 }
 
+// GGUF knows no rank: in ggml every tensor has four dims. llama.cpp writes all of them since its
+// pull request 31845 (December 2026); older files leave out the outer dims of 1, or some of them.
+// The shape is the same for all of these files.
+TEST_P(GgufReader, OuterDimsOfOneAreDropped) {
+    struct Case {
+        std::vector<uint64_t> ne;  // innermost first, as stored
+        std::vector<int64_t> shape;
+    };
+
+    const std::vector<Case> cases = {
+        {.ne = {256, 3, 1, 1}, .shape = {3, 256}},  // a matrix from a current llama.cpp
+        {.ne = {256, 3, 1}, .shape = {3, 256}},
+        {.ne = {256, 1, 1, 1}, .shape = {256}},  // a vector
+        {.ne = {256, 1}, .shape = {256}},        // also a matrix with one row
+        {.ne = {256, 1, 3, 1}, .shape = {3, 1, 256}},
+    };
+    for (const Case& c : cases) {
+        const uint64_t rows = c.ne[1] * (c.ne.size() > 2 ? c.ne[2] : 1);
+        GgufBuilder b;
+        b.tensor({.name = "w", .ne = c.ne, .type = kQ4_K, .nbytes = rows * 144});
+        const auto h = parse_gguf(b.build());
+        ASSERT_TRUE(h.ok()) << h.status().to_string();
+        EXPECT_EQ(h->tensors[0].shape, c.shape);
+        EXPECT_EQ(h->tensors[0].nbytes, rows * 144);
+    }
+}
+
+// Every shape with dims of 1, 2, 3 and 5, in every form a file can write it.
+TEST_P(GgufReader, AShapeStandsForTheFourDimsOfGgml) {
+    constexpr std::array<uint64_t, 4> kDims{1, 2, 3, 5};
+    for (size_t i = 0; i < 256; ++i) {
+        const std::array<uint64_t, 4> ne{kDims[i % 4], kDims[i / 4 % 4], kDims[i / 16 % 4],
+                                         kDims[i / 64]};
+        const uint64_t nbytes = 4 * ne[0] * ne[1] * ne[2] * ne[3];
+        for (size_t dims = 4; dims == 4 || (dims >= 1 && ne[dims] == 1); --dims) {
+            GgufBuilder b;
+            b.tensor({.name = "w",
+                      .ne = {ne.begin(), ne.begin() + static_cast<std::ptrdiff_t>(dims)},
+                      .type = kF32,
+                      .nbytes = nbytes});
+            const auto h = parse_gguf(b.build());
+            ASSERT_TRUE(h.ok()) << h.status().to_string();
+            const std::vector<int64_t>& shape = h->tensors[0].shape;
+            ASSERT_TRUE(!shape.empty() && shape.size() <= 4);
+            EXPECT_TRUE(shape.size() == 1 || shape[0] != 1) << "an outer dim of 1 is left";
+            std::array<uint64_t, 4> back{1, 1, 1, 1};
+            std::ranges::copy(shape.rbegin(), shape.rend(), back.begin());
+            EXPECT_EQ(back, ne) << "written with " << dims << " dims";
+            EXPECT_EQ(h->tensors[0].nbytes, nbytes);
+        }
+    }
+}
+
 TEST_P(GgufReader, FileOpensWithTypedLookupsAndTensorBytes) {
     const ulie::loader::testing::TempDir dir;
     const auto bytes = valid().build();
@@ -245,6 +298,22 @@ TEST_P(GgufReader, RefusesBadTensorIndex) {
               ErrorCode::kOutOfRange);
     EXPECT_EQ(with({.name = "q", .ne = {100}, .type = kQ4_K, .nbytes = 144}),
               ErrorCode::kOutOfRange);  // 100 is not a multiple of the 256-element block
+    // An outer dim of 1 is left out of the shape, but only after all dims were checked.
+    constexpr uint64_t kHuge = uint64_t{1} << 40U;
+    for (const std::vector<uint64_t>& ne :
+         std::vector<std::vector<uint64_t>>{{64, 0, 1, 1},
+                                            {64, 1, 0, 1},
+                                            {64, 1, 1, 0},
+                                            {0, 1, 1, 1},
+                                            {kHuge, kHuge, 1, 1},
+                                            {~uint64_t{0}, 1, 1, 1},
+                                            {4, 1, 1, 1, 1}}) {
+        EXPECT_EQ(with({.name = "d4", .ne = ne, .type = kF32, .nbytes = 16}),
+                  ErrorCode::kOutOfRange)
+            << ne[0] << ", " << ne[1] << ", " << ne[2] << ", " << ne[3];
+    }
+    EXPECT_EQ(with({.name = "q4", .ne = {1, 256, 1, 1}, .type = kQ4_K, .nbytes = 144}),
+              ErrorCode::kOutOfRange);  // the innermost dim is 1
     for (const uint32_t unknown : {4U, 5U, 16U, 29U, 99U}) {
         EXPECT_EQ(with({.name = "u", .ne = {32}, .type = unknown, .nbytes = 32}),
                   ErrorCode::kUnsupported)
@@ -448,6 +517,11 @@ TEST(GgufParserAgreement, SameTablesErrorsAndMessages) {
     b = valid();
     b.kv_u32("general.alignment", 48);
     cases.emplace_back("alignment 48", b);
+    b = valid();
+    b.min_dims = 4;
+    cases.emplace_back("four dims", b);
+    b.tensor({.name = "zero", .ne = {64, 0}, .type = kF32});
+    cases.emplace_back("four dims, one of them 0", b);
     b = valid();
     b.tensor({.name = "r5", .ne = {1, 1, 1, 1, 1}, .type = kF32, .nbytes = 4});
     cases.emplace_back("rank 5", b);

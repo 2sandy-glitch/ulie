@@ -89,6 +89,11 @@ Status read_tensor_index(Cursor& c, uint64_t count, GgufHeader& h) {
         ULIE_ASSIGN_OR_RETURN(t.offset, c.read<uint64_t>("tensor offset"));
         t.type = static_cast<GgmlType>(type_id);
         t.nbytes = *nbytes;
+        // GGUF has no rank: in ggml every tensor has four dims, and a file leaves out none, some or
+        // all of the outer ones of 1. Without them, a shape has one form.
+        while (ne.size() > 1 && ne.back() == 1) {
+            ne.pop_back();
+        }
         t.shape.assign(ne.rbegin(), ne.rend());  // outermost first
         h.tensors.push_back(std::move(t));
     }
