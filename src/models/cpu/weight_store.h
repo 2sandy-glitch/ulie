@@ -13,6 +13,7 @@
 #include "models/int4_config.h"
 #include "ulie/gguf.h"
 #include "ulie/loader.h"
+#include "ulie/log.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
 
@@ -55,8 +56,9 @@ public:
     // embedding table as lm_head; a stored lm_head.weight is then not loaded.
     // Errors: kInvalidArgument listing every weight problem. With `int4`,
     // projections may be packed INT4 tensors (T46); they are widened to FP32 too.
+    // validate_int4_weights then says in `logger` what it left out.
     static Result<WeightStore> load(const ModelConfig& config, const loader::WeightSource& source,
-                                    const Int4Config* int4 = nullptr);
+                                    const Int4Config* int4 = nullptr, Logger* logger = nullptr);
 
     // The same store from a llama.cpp GGUF file (T44): each tensor of expected_weights(config),
     // found under its GGUF name (gguf_tensor_name), is dequantised to FP32 once

@@ -133,8 +133,8 @@ Status convert_tensor_to_half(const loader::TensorInfo& info, std::span<const st
 }
 
 Result<WeightStore> WeightStore::load(const ModelConfig& config, const loader::WeightSource& source,
-                                      const Int4Config* int4) {
-    ULIE_RETURN_IF_ERROR(int4 != nullptr ? validate_int4_weights(config, *int4, source)
+                                      const Int4Config* int4, Logger* logger) {
+    ULIE_RETURN_IF_ERROR(int4 != nullptr ? validate_int4_weights(config, *int4, source, logger)
                                          : validate_weights(config, source));
     WeightStore store;
     for (const ExpectedTensor& expected : expected_weights(config)) {

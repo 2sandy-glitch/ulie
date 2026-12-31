@@ -11,6 +11,7 @@
 #include "int4_config.h"
 #include "memory_plan_int4.h"
 #include "ulie/loader.h"
+#include "ulie/log.h"
 #include "ulie/model_config.h"
 #include "ulie/status.h"
 
@@ -34,8 +35,12 @@ std::string int4_module(std::string_view name, const loader::WeightSource& sourc
 
 // validate_weights for an INT4 checkpoint. Each projection is either packed or a plain float
 // weight, never both; every other tensor is a float. kInvalidArgument listing every problem.
+//
+// AutoGPTQ up to 0.7.1 writes a bias of zeros for every packed projection that has none in the
+// model. Those are accepted, with one log line for all of them; the values are read to be sure.
+// Everything else goes by the names of expected_weights, so nothing counts or loads them.
 Status validate_int4_weights(const ModelConfig& model, const Int4Config& int4,
-                             const loader::WeightSource& source);
+                             const loader::WeightSource& source, Logger* logger = nullptr);
 
 // The layout of a checkpoint that passed validate_int4_weights, for MemorySettings::int4. Reads the
 // names of the tensors, not the weights.

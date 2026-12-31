@@ -70,6 +70,7 @@ struct Checkpoint {
     bool symmetric = false;
     int mlp = 80;
     bool act_order = false;
+    bool zero_biases = false;  // for the packed projections that have no bias, as AutoGPTQ adds
 
     [[nodiscard]] json config() const {
         json c = json::parse(R"({
@@ -109,13 +110,13 @@ struct Checkpoint {
 
     [[nodiscard]] std::string text() const {
         return std::string(family) + (awq ? " awq" : " gptq") + " group " + std::to_string(group) +
-               (symmetric ? " symmetric" : "");
+               (symmetric ? " symmetric" : "") + (zero_biases ? " zero biases" : "");
     }
 };
 
 // Writes the checkpoint; the projection `plain` (without ".weight") stays an ordinary float weight.
 // Returns the bytes its weights take on a GPU: packed projections, 16-bit tables, FP32 norms,
-// biases and RoPE frequencies.
+// biases and RoPE frequencies. Biases that the model does not have take none.
 std::size_t write_checkpoint(const TempDir& dir, const Checkpoint& c, std::string_view plain = "") {
     const json config = c.config();
     const auto model = ulie::models::parse_model_config(config.dump());
@@ -123,7 +124,8 @@ std::size_t write_checkpoint(const TempDir& dir, const Checkpoint& c, std::strin
     std::vector<StTensor> tensors;
     std::size_t bytes = 16 / 2 * sizeof(float);
     uint32_t seed = 1;
-    for (const auto& t : ulie::models::expected_weights(*model)) {
+    const auto expected = ulie::models::expected_weights(*model);
+    for (const auto& t : expected) {
         ++seed;
         if (t.name == "lm_head.weight" && model->tie_word_embeddings) {
             continue;
@@ -151,6 +153,12 @@ std::size_t write_checkpoint(const TempDir& dir, const Checkpoint& c, std::strin
             c.awq ? ulie::models::testing::awq_tensors(module, p)
                   : ulie::models::testing::gptq_tensors(module, p, 1);
         tensors.insert(tensors.end(), packed.begin(), packed.end());
+        const std::string bias = module + ".bias";
+        if (c.zero_biases &&
+            std::ranges::none_of(expected, [&](const auto& e) { return e.name == bias; })) {
+            tensors.push_back(
+                ulie::models::testing::f16(bias, {t.shape[0]}, std::vector<float>(rows)));
+        }
     }
     json with_int4 = config;
     with_int4["quantization_config"] = c.quantization();
@@ -268,6 +276,7 @@ TEST_F(GpuInt4Model, EqualsTheCpuModelOnTheSameCheckpoint) {
              Checkpoint{.family = "qwen3", .group = 128, .mlp = 160},
              Checkpoint{.family = "qwen2", .awq = true, .mlp = 128},
              Checkpoint{.family = "llama", .awq = true, .group = 64, .mlp = 128},
+             Checkpoint{.family = "qwen2", .symmetric = true, .zero_biases = true},
          }) {
         SCOPED_TRACE(c.text());
         const TempDir dir;
@@ -331,6 +340,7 @@ TEST_F(GpuInt4Model, TheMemoryPlanEqualsWhatIsAllocated) {
              Case{.checkpoint = {.family = "qwen2", .symmetric = true}},
              Case{.checkpoint = {.family = "llama", .group = -1}},
              Case{.checkpoint = {.family = "qwen2", .awq = true, .mlp = 128}},
+             Case{.checkpoint = {.family = "qwen2", .symmetric = true, .zero_biases = true}},
              Case{.checkpoint = {.family = "qwen3"}, .plain = "model.layers.1.mlp.down_proj"},
              Case{.checkpoint = {.family = "qwen3"}, .forced = ulie::ops::kQ4Direct},
              Case{.checkpoint = {.family = "qwen3"}, .forced = ulie::ops::kQ4Widen},

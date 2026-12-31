@@ -175,6 +175,53 @@ TEST(MemoryFit, AModelLargerThanTheDeviceIsRefusedWithoutAsking) {
     EXPECT_TRUE(driver.asked.empty());
 }
 
+// llama.cpp shared the layers out by free memory and got NaN when every device had 0 bytes free
+// (its issue 27440).
+TEST(MemoryFit, NoFreeMemoryAtAll) {
+    const ModelConfig config = qwen3_06b();
+    const MemorySettings s = serve_settings(config, DType::kBF16);
+    EXPECT_EQ(*largest_kv_cache_mib(config, s, 0), 0U);
+    const auto options = options_that_fit(config, s, 0);
+    ASSERT_TRUE(options.ok()) << options.status().to_string();
+    EXPECT_TRUE(options->empty());
+    for (const uint64_t total : {kTotal3050, uint64_t{0}}) {  // 0: the driver does not say
+        FakeDriver driver(false);
+        Lines log;
+        const Status refused = check_memory_fit(config, s, driver.memory(0, total), &log.logger);
+        EXPECT_EQ(refused.code(), ErrorCode::kResourceExhausted) << refused.to_string();
+        EXPECT_TRUE(
+            has(refused.message(), "0 of " + std::to_string(total / kMiB) + " MiB are free"))
+            << refused.message();
+        EXPECT_TRUE(has(refused.message(), "smaller model")) << refused.message();
+        ASSERT_EQ(log.all.size(), 1U);
+        for (const char* key : {"free_bytes", "max_kv_cache_mib", "max_kv_tokens"}) {
+            EXPECT_EQ(log.all[0].at(key).get<int64_t>(), 0) << key;
+        }
+    }
+    // The driver has the last word here too (WSL2 reports less than it gives).
+    FakeDriver driver(true);
+    EXPECT_TRUE(check_memory_fit(config, s, driver.memory(0, kTotal3050), nullptr).ok());
+    EXPECT_EQ(driver.asked, std::vector<uint64_t>{plan_of(config, s).total()});
+}
+
+// A driver can report more free memory than the device has in total: with integrated GPUs the
+// total was the outdated number (llama.cpp's issue 29277). So `free` alone lets a model in.
+TEST(MemoryFit, MoreFreeThanTotalMemory) {
+    const ModelConfig config = qwen3_06b();
+    const MemorySettings s = serve_settings(config, DType::kBF16);
+    const uint64_t need = plan_of(config, s).total();
+    FakeDriver driver(false);
+    EXPECT_TRUE(check_memory_fit(config, s, driver.memory(need, need / 2), nullptr).ok());
+    EXPECT_TRUE(driver.asked.empty());
+    // Over both, it is larger than the device: refused with both numbers, without asking.
+    const Status refused = check_memory_fit(config, s, driver.memory(need - 1, need / 2), nullptr);
+    EXPECT_EQ(refused.code(), ErrorCode::kResourceExhausted);
+    EXPECT_TRUE(driver.asked.empty());
+    EXPECT_TRUE(has(refused.message(), std::to_string((need - 1) / kMiB) + " of " +
+                                           std::to_string(need / 2 / kMiB) + " MiB are free"))
+        << refused.message();
+}
+
 TEST(MemoryFit, TheRefusalSaysWhatIsNeededWhatIsFreeAndWhatFits) {
     const ModelConfig config = qwen25_3b();
     const MemorySettings wanted = serve_settings(config, DType::kBF16);

@@ -119,6 +119,18 @@ void unpack_awq_codes(std::span<const std::byte> qweight, Int4Weights& w) {
     }
 }
 
+// Why a file that says it is symmetric may have another zero point than 8.
+std::string_view likely_cause(Int4Format format, uint32_t zero) {
+    // v1 stores the zero point minus 1, v2 the zero point: under the other label, 8 is off by one.
+    if (format == Int4Format::kGptqV1 && zero == kInt4SymmetricZero + 1) {
+        return "these are probably v2 words, and config.json has no checkpoint_format gptq_v2";
+    }
+    if (format == Int4Format::kGptqV2 && zero + 1 == kInt4SymmetricZero) {
+        return "these are probably v1 words, and checkpoint_format gptq_v2 is wrong";
+    }
+    return "sym: true is probably wrong, or the file is damaged";
+}
+
 // qzeros is [groups, rows / 8] in every format, with the nibble order of the format.
 Status unpack_zeros(const Int4Config& config, const Found& qzeros, Int4Weights& w) {
     const bool awq = config.format == Int4Format::kAwqGemm;
@@ -138,15 +150,18 @@ Status unpack_zeros(const Int4Config& config, const Found& qzeros, Int4Weights& 
                     if (zero == kV1StoredZeroOf0) {
                         return Status::unsupported(
                             where() +
-                            " stores 15, which tools read as zero point 0 or as 16; a file with "
-                            "checkpoint_format gptq_v2 says which");
+                            " stores 15, which tools read as zero point 0 or as 16. The file was "
+                            "probably damaged when it was written, because AutoGPTQ overwrites the "
+                            "zero points after a 0. Use a symmetric file, one with "
+                            "checkpoint_format gptq_v2, or an AWQ file");
                     }
                     ++zero;
                 }
                 if (config.symmetric && zero != kInt4SymmetricZero) {
                     return Status::invalid_argument(where() + " has zero point " +
                                                     std::to_string(zero) +
-                                                    ", but a symmetric file must have 8");
+                                                    ", but a symmetric file must have 8; " +
+                                                    std::string(likely_cause(config.format, zero)));
                 }
                 w.zeros[(row * groups) + g] = static_cast<uint8_t>(zero);
             }

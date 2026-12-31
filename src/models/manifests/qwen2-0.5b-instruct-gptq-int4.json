@@ -1,0 +1,15 @@
+{
+  "repo": "Qwen/Qwen2-0.5B-Instruct-GPTQ-Int4",
+  "revision": "d03220f473b5b99d79f914d2629753845e874fd4",
+  "files": [
+    {"path": ".gitattributes", "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361", "size": 1519},
+    {"path": "LICENSE", "sha256": "c156170b718ec29139d3653d40ed1986fd92fb7e0959b5c71f3c48f62e6636f4", "size": 11344},
+    {"path": "config.json", "sha256": "961dec1d9d5b591cd688ada405c452fa04144c74e5adb1f1cdc8b50c4e5c0fb6", "size": 1257},
+    {"path": "generation_config.json", "sha256": "e558847a8b4402616f1273797b015104dc266fe4b520056fca88823ba8f8ebe6", "size": 242},
+    {"path": "merges.txt", "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3", "size": 1671839},
+    {"path": "model.safetensors", "sha256": "cc381fe3162cc1d7c063361169575fcb614ffecebb1143aaa17f47027d757113", "size": 732216088},
+    {"path": "tokenizer.json", "sha256": "f7c9b2dba4a296b1aa76c16a34b8225c0c118978400d4bb66bff0902d702f5b8", "size": 7028015},
+    {"path": "tokenizer_config.json", "sha256": "482bd979881423375ca5414e4e0d94cd7c5349dbb17fffd46b4d36d71e62a1bc", "size": 1287},
+    {"path": "vocab.json", "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910", "size": 2776833}
+  ]
+}

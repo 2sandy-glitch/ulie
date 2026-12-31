@@ -297,6 +297,16 @@ TEST(Int4Unpack, RefusesAnAmbiguousV1ZeroPoint) {
     EXPECT_EQ(dequantized(*v2), p.weight());
 }
 
+// AutoGPTQ stores 0 - 1 with all of its 32 bits, so the zero points after a 0 in the same word are
+// lost: 8, 7, 0, 5, 9, 8, 6, 8 becomes 0xFFFFFF67. No reading of the 15 can bring them back.
+TEST(Int4Unpack, SaysThatAFileWithAStored15IsProbablyDamaged) {
+    Tensors t = gptq_tensors("m", random_int4(8, 16, 8, 8, 1, false), 1);
+    t[1] = i32("m.qzeros", {2, 1}, {0x77777777U, 0xFFFFFF67U});
+    expect_error(t, config(Int4Format::kGptqV1, 8), 8, 16, ErrorCode::kUnsupported,
+                 {"m.qzeros: output 2, group 1 stores 15", "probably damaged", "a symmetric file",
+                  "gptq_v2", "AWQ"});
+}
+
 TEST(Int4Unpack, SymmetricFilesNeedZeroPointEight) {
     PlainInt4 p = random_int4(8, 16, 8, 8, 1, false);
     p.zeros.assign(p.zeros.size(), 8U);
@@ -308,6 +318,29 @@ TEST(Int4Unpack, SymmetricFilesNeedZeroPointEight) {
     // v2 words under a v1 label would shift every weight by one step.
     expect_error(gptq_tensors("m", p, 0), c, 8, 16, ErrorCode::kInvalidArgument,
                  {"m.qzeros", "9", "8"});
+}
+
+// v1 stores the zero point minus 1 and v2 the zero point, so words under the other label are off by
+// one. vLLM read v2 files as v1 and answered with "!!!" (its issue 26343).
+TEST(Int4Unpack, ASymmetricFileWithOtherZeroPointsNamesTheLikelyCause) {
+    PlainInt4 p = random_int4(8, 16, 8, 8, 1, false);
+    p.zeros.assign(p.zeros.size(), 8U);
+    Int4Config v1 = config(Int4Format::kGptqV1, 8);
+    v1.symmetric = true;
+    Int4Config v2 = config(Int4Format::kGptqV2, 8);
+    v2.symmetric = true;
+    expect_error(gptq_tensors("m", p, 0), v1, 8, 16, ErrorCode::kInvalidArgument,
+                 {"m.qzeros", "zero point 9", "must have 8", "no checkpoint_format gptq_v2"});
+    expect_error(gptq_tensors("m", p, 1), v2, 8, 16, ErrorCode::kInvalidArgument,
+                 {"m.qzeros", "zero point 7", "must have 8", "v1 words"});
+    // Anything else is no matter of the label. Outputs 0 to 7 of group 0, then those of group 1.
+    for (const uint32_t zero : {1U, 7U, 10U, 14U}) {
+        p.zeros.assign(p.zeros.size(), 8U);
+        p.zeros[(3 * 2) + 1] = zero;
+        expect_error(gptq_tensors("m", p, 1), v1, 8, 16, ErrorCode::kInvalidArgument,
+                     {"m.qzeros: output 3, group 1 has zero point " + std::to_string(zero),
+                      "must have 8", "sym: true is probably wrong"});
+    }
 }
 
 TEST(Int4Unpack, ReadsOtherFloatScalesAndUnalignedData) {

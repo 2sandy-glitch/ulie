@@ -95,7 +95,7 @@ private:
         ULIE_ASSIGN_OR_RETURN(const std::unique_ptr<RoundedWeights> rounded,
                               RoundedWeights::create(std::move(file), *o.weights));
         Result<models::cpu::WeightStore> store = models::cpu::WeightStore::load(
-            config.model, *rounded, config.int4 ? &*config.int4 : nullptr);
+            config.model, *rounded, config.int4 ? &*config.int4 : nullptr, o.logger);
         ULIE_RETURN_IF_ERROR(rounded->error());
         ULIE_RETURN_IF_ERROR(store.status());
         return LlamaCpuModel::from_parts(std::move(config.model), std::move(store).value(),
