@@ -58,6 +58,7 @@ decides; the outcome is recorded here as a Dxx entry and, for architecture, in a
 | D47 | Mistral-7B on the A4000: FP16 first, INT8 weights as the fallback | Accepted (owner, 2026-12-22) | - |
 | D48 | Split-KV decode attention joins v0.2 as ST7 | Accepted (owner, 2026-12-22) | - |
 | D49 | v0.2 work runs strictly in task order; ST9 added; ST1 after the Mistral chain | Accepted (owner, 2026-12-22); amends D48 | - |
+| D50 | v0.2 choices: seeds for `n` > 1, int8 KV off by default, unknown token ids, pass rules for INT8 and BF16 | Accepted (owner, 2026-12-27) | - |
 | OPEN-2 | When to make the repo public | Open; default applies | - |
 
 ## D1. Build an LLM inference engine for GPUs (23 Nov 2026)
@@ -543,6 +544,22 @@ Evidence: [research/improvements.md](research/improvements.md). That note used d
 - **Amends:** D48 (order of work).
 - **Plan pages changed:** tasks.md (ST9 row, v0.2 table in this order, T39 and T69 dependencies),
   status.md (ST7, ST8 done; ST9 row; ST1 in progress; v0.2 version row; daily log).
+
+## D50. Choices for the v0.2 gate (27 Dec 2026)
+`2026-12-27 · Decided by: Santhosh · Proposed by: the AI assistant`
+- **Question:** the v0.2 pull requests left five points open for the owner. What does v0.2.0 ship?
+- **Decision:**
+  1. With `n` > 1, answer `i` uses `seed + i`, so it equals a single request with that seed
+     ([RFC-0005](rfcs/0005-choices-as-sequences.md)).
+  2. The int8 KV cache ships switched off by default (#70).
+  3. A sampled token id that the tokenizer does not have adds no text and does not fail the request (#178).
+  4. T39 with INT8 weights passes only if every token that differs from Hugging Face was a close call.
+     The numbers are published either way.
+  5. The one BF16 near-tie in the feature on/off check (gap 0.0084 nats) is accepted in the gate.
+- **Why:** each choice keeps the default output exact, or says in numbers where it is not. No sampled
+  token changes because of points 1 to 3.
+- **Also:** the final v0.2 code is tested and measured on both the RTX A4000 and the RTX 3050.
+- **Plan pages changed:** status.md.
 
 ## OPEN-2. When to make the repo public (open; default applies)
 - **Default:** private.

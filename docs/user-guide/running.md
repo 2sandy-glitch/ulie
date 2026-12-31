@@ -67,7 +67,7 @@ tokens is never printed. Logs (model loaded with its weight bytes and load time,
 Exit codes: 0 done, 2 bad flag (including a sampling value out of range), 3 unsupported dtype, 4 model, weights or tokenizer cannot be
 loaded, 1 other errors.
 
-Memory: weights are widened to FP32 at load (Qwen3-0.6B: 2.4 GB), plus 112 KiB of KV cache per
+Memory: weights are widened to FP32 at load (Qwen3-0.6B: 2.4 GB), plus 224 KiB of KV cache per
 token for Qwen3-0.6B. Speed depends on the BLAS library: build with OpenBLAS
 ([building](../developer-guide/building.md)); without it the built-in GEMM is much slower.
 
