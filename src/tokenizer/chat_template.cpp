@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "shim_bridge.h"
+#include "ulie/log.h"
 #include "ulie_tok.h"
 
 namespace ulie::tokenizer {
@@ -161,6 +162,13 @@ Result<ChatTemplate> ChatTemplate::from_model_dir(const fs::path& model_dir) {
         if (!config.is_object()) {
             return Status::parse_error(config_path.string() + " is not a JSON object");
         }
+    }
+    if (config.contains("auto_map")) {
+        global_logger().warn("tokenizer",
+                             "the model names its own tokenizer class (auto_map); ULIE runs no "
+                             "code of a model and uses tokenizer.json as it is, so token ids may "
+                             "differ",
+                             {{"file", config_path.string()}});
     }
     ChatSpecialTokens tokens;
     tokens.bos_token = token_text(config, "bos_token");
