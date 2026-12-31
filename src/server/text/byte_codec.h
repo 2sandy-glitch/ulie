@@ -3,6 +3,7 @@
 // The chat "template" is "<|role|>\ncontent\n" per message, then "<|assistant|>\n".
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -16,9 +17,15 @@ namespace ulie::server {
 
 class ByteCodec final : public TextCodec {
 public:
-    [[nodiscard]] Result<std::vector<TokenId>> encode_prompt(std::string_view text) const override;
-    [[nodiscard]] Result<std::vector<TokenId>> encode_chat(
-        const std::vector<ChatTurn>& messages, const ChatEncodeOptions& options) const override;
+    [[nodiscard]] Result<std::string> render_chat(const std::vector<ChatTurn>& messages,
+                                                  const ChatEncodeOptions& options) const override;
+    [[nodiscard]] Result<std::vector<TokenId>> encode(std::string_view text,
+                                                      bool add_special) const override;
+
+    [[nodiscard]] std::size_t min_tokens(std::string_view text) const noexcept override {
+        return text.size();
+    }
+
     [[nodiscard]] std::unique_ptr<TokenDecoder> make_decoder() const override;
 
     [[nodiscard]] Result<std::string> token_bytes(TokenId id) const override;

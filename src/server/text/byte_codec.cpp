@@ -16,15 +16,6 @@ namespace ulie::server {
 
 namespace {
 
-std::vector<TokenId> bytes_to_ids(std::string_view text) {
-    std::vector<TokenId> ids;
-    ids.reserve(text.size());
-    for (const char c : text) {
-        ids.push_back(static_cast<TokenId>(static_cast<unsigned char>(c)));
-    }
-    return ids;
-}
-
 // Bytes a UTF-8 sequence starting with `lead` has; 1 for a byte that cannot start one.
 std::size_t sequence_length(unsigned char lead) noexcept {
     if (lead >= 0xF0 && lead <= 0xF4) {
@@ -85,18 +76,23 @@ std::size_t complete_utf8_prefix(std::string_view bytes) noexcept {
     return bytes.size();
 }
 
-Result<std::vector<TokenId>> ByteCodec::encode_prompt(std::string_view text) const {
-    return bytes_to_ids(text);
+Result<std::vector<TokenId>> ByteCodec::encode(std::string_view text, bool /*add_special*/) const {
+    std::vector<TokenId> ids;
+    ids.reserve(text.size());
+    for (const char c : text) {
+        ids.push_back(static_cast<TokenId>(static_cast<unsigned char>(c)));
+    }
+    return ids;
 }
 
-Result<std::vector<TokenId>> ByteCodec::encode_chat(const std::vector<ChatTurn>& messages,
-                                                    const ChatEncodeOptions& /*options*/) const {
+Result<std::string> ByteCodec::render_chat(const std::vector<ChatTurn>& messages,
+                                           const ChatEncodeOptions& /*options*/) const {
     std::string text;
     for (const ChatTurn& m : messages) {
         text += "<|" + m.role + "|>\n" + m.content + "\n";
     }
     text += "<|assistant|>\n";
-    return bytes_to_ids(text);
+    return text;
 }
 
 Result<std::string> ByteCodec::token_bytes(TokenId id) const {

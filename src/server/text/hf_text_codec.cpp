@@ -49,12 +49,8 @@ Result<std::unique_ptr<HfTextCodec>> HfTextCodec::load(const std::filesystem::pa
     return std::make_unique<HfTextCodec>(std::move(tok), std::move(tmpl));
 }
 
-Result<std::vector<TokenId>> HfTextCodec::encode_prompt(std::string_view text) const {
-    return tok_.encode(text, /*add_special=*/true);
-}
-
-Result<std::vector<TokenId>> HfTextCodec::encode_chat(const std::vector<ChatTurn>& messages,
-                                                      const ChatEncodeOptions& options) const {
+Result<std::string> HfTextCodec::render_chat(const std::vector<ChatTurn>& messages,
+                                             const ChatEncodeOptions& options) const {
     if (!template_.has_value()) {
         return Status::not_found("this model has no chat template; use /v1/completions");
     }
@@ -69,8 +65,7 @@ Result<std::vector<TokenId>> HfTextCodec::encode_chat(const std::vector<ChatTurn
         render.extra_args_json =
             nlohmann::json{{"enable_thinking", *options.enable_thinking}}.dump();
     }
-    ULIE_ASSIGN_OR_RETURN(const std::string text, template_->render(plain, render));
-    return tok_.encode(text, /*add_special=*/false);
+    return template_->render(plain, render);
 }
 
 std::unique_ptr<TokenDecoder> HfTextCodec::make_decoder() const {
