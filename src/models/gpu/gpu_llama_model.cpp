@@ -388,7 +388,8 @@ Status GpuLlamaModel::select_q4(const ops::OpsRegistry& registry,
                              {{"device", device_->id()},
                               {"few_rows", std::string(q4_.kernel(1))},
                               {"many_rows", std::string(q4_.many)},
-                              {"few_rows_max", static_cast<int64_t>(q4_.direct_rows)}});
+                              {"few_rows_max", static_cast<int64_t>(q4_.direct_rows)},
+                              {"most_rows", std::string(q4_.kernel(ops::kQ4NoLimit))}});
     }
     return {};
 }
@@ -663,13 +664,17 @@ Status GpuLlamaModel::allocate_step_buffers() {
         // Activations in 16 bits: the LM-head rows and the inputs of 16-bit projections for GemmEx,
         // the inputs of INT4 projections for q4_tensor_core, which wants whole tiles.
         a16_values_ = std::max(has_half_projection() ? t * widest : 0, lim.max_seqs * s.hidden);
-        if (weight_dtype_ == DType::kI4 && q4_.kernel(t) == ops::kQ4TensorCore) {
+        if (weight_dtype_ == DType::kI4 && q4_.uses(ops::kQ4TensorCore, t)) {
             a16_values_ = std::max(a16_values_, ulie::gpu::q4_tile_values(t, widest));
+        }
+        if (weight_dtype_ == DType::kI4 && q4_.uses(ops::kQ4WidenBf16, t)) {
+            a16_values_ = std::max(a16_values_, t * widest);
         }
         ULIE_ASSIGN_OR_RETURN(a16_, alloc_raw<uint16_t>(a16_values_));
     }
     if ((weight_dtype_ == DType::kI8 && t > kQ8DirectTokens) ||
-        (weight_dtype_ == DType::kI4 && q4_.kernel(t) == ops::kQ4Widen)) {
+        (weight_dtype_ == DType::kI4 &&
+         (q4_.uses(ops::kQ4Widen, t) || q4_.uses(ops::kQ4WidenBf16, t)))) {
         wide_floats_ = std::max(ulie::gpu::kWidenFloats, widest);
         ULIE_ASSIGN_OR_RETURN(wide_, alloc_floats(wide_floats_));
     }
@@ -886,6 +891,15 @@ Status GpuLlamaModel::linear_q4(const float* x, std::size_t rows,
     }
     if (kernel == ops::kQ4TensorCore) {
         return ulie::gpu::gemm_q4_tensor_core(*device_, g, {a16_, a16_values_}, *stream_);
+    }
+    if (kernel == ops::kQ4WidenBf16) {
+        constexpr std::size_t kPerFloat = sizeof(float) / sizeof(uint16_t);
+        return ulie::gpu::gemm_q4_widen_bf16(*device_, g,
+                                             {.rows = reinterpret_cast<uint16_t*>(wide_),
+                                              .values = wide_floats_ * kPerFloat,
+                                              .a16 = a16_,
+                                              .vendor = vendor_gemm16_},
+                                             *stream_);
     }
     return ulie::gpu::gemm_q4_widen(
         *device_, g, {.rows = wide_, .floats = wide_floats_, .vendor = vendor_gemm_}, *stream_);

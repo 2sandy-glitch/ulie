@@ -3,7 +3,8 @@
 // RFC-0008): a 4-bit code per weight, a 16-bit scale and a zero point per group of a row.
 // gemm_q4_direct multiplies straight from the packed weights, for decode and small batches;
 // gemm_q4_widen widens rows to FP32 for the FP32 GEMM, for prefill. No tensor cores, so both run on
-// every device. One source, two builds.
+// every device. gemm_q4_widen_bf16 widens to BF16 for the 16-bit GEMM (T48). One source, two
+// builds.
 
 #include <algorithm>
 #include <cstddef>
@@ -13,10 +14,12 @@
 #include "gpu_compat.h"
 #include "gpu_errors.h"
 #include "gpu_ops.h"
+#include "kernels/half_bits.cuh"
 #include "kernels/q4_weights.cuh"
 #include "ops/device.h"
 #include "ops/gemm_args.h"
 #include "ops/gemm_q4_args.h"
+#include "ulie/dtype.h"
 #include "ulie/status.h"
 #include "vendor.h"
 
@@ -154,16 +157,23 @@ __global__ void gemm_q4_kernel(Q4View w, int m, const float* a, size_t lda, floa
     }
 }
 
-// out[r, c] = scale * (code - zero), one block per weight row. A thread takes one column at a time,
-// so that a warp writes neighbouring values.
-__global__ void dequant_q4_kernel(Q4View w, size_t first_row, float* out) {
+// out[r, c] = scale * (code - zero), in FP32 or rounded to BF16 (uint16_t), one block per weight
+// row. A thread takes one column at a time, so that a warp writes neighbouring values.
+template <typename Out>
+__global__ void dequant_q4_kernel(Q4View w, size_t first_row, Out* out) {
     const size_t r = blockIdx.x;
     const uint8_t* codes = w.codes + (first_row + r) * w.row_bytes;
-    float* row = out + r * static_cast<size_t>(w.k);
+    Out* row = out + r * static_cast<size_t>(w.k);
     for (int c = static_cast<int>(threadIdx.x); c < w.k; c += static_cast<int>(blockDim.x)) {
         const uint32_t code = (codes[c / 2] >> (4 * (c % 2))) & 0xFU;
         const Q4Group g = read_group(w, first_row + r, c);
-        row[c] = g.scale * static_cast<float>(static_cast<int>(code) - static_cast<int>(g.zero));
+        const float value =
+            g.scale * static_cast<float>(static_cast<int>(code) - static_cast<int>(g.zero));
+        if constexpr (sizeof(Out) == sizeof(uint16_t)) {
+            row[c] = f32_to_bf16_bits_dev(value);
+        } else {
+            row[c] = value;
+        }
     }
 }
 
@@ -187,6 +197,23 @@ Status launch(const ops::Device& device, const GemmQ4Args& g, size_t first, size
             view_of(g.w), static_cast<int>(rows), a, g.lda, g.beta, c, g.ldc);
     }
     return to_status(cudaGetLastError(), device.id() + ": gemm_q4_direct launch");
+}
+
+template <typename Out>
+Status dequant(ops::Device& device, const char* op, const Q4Weights& w, size_t first_row,
+               size_t rows, Out* out, ops::Stream& stream) {
+    if (rows == 0) {
+        return {};
+    }
+    if (out == nullptr || first_row >= w.n || rows > w.n - first_row) {
+        return refuse(device, op, "null output or rows outside the weights");
+    }
+    ULIE_RETURN_IF_ERROR(check_weights(device, op, w));
+    ULIE_RETURN_IF_ERROR(make_current(device, op));
+    dequant_q4_kernel<Out>
+        <<<static_cast<unsigned>(rows), kBlock, 0,
+           static_cast<cudaStream_t>(stream.native_handle())>>>(view_of(w), first_row, out);
+    return to_status(cudaGetLastError(), device.id() + ": " + op + " launch");
 }
 
 }  // namespace
@@ -225,19 +252,12 @@ Status gemm_q4_direct(ops::Device& device, const GemmQ4Args& g, ops::Stream& str
 
 Status dequant_q4(ops::Device& device, const Q4Weights& w, size_t first_row, size_t rows,
                   float* out, ops::Stream& stream) {
-    constexpr const char* kOp = "dequant_q4";
-    if (rows == 0) {
-        return {};
-    }
-    if (out == nullptr || first_row >= w.n || rows > w.n - first_row) {
-        return refuse(device, kOp, "null output or rows outside the weights");
-    }
-    ULIE_RETURN_IF_ERROR(check_weights(device, kOp, w));
-    ULIE_RETURN_IF_ERROR(make_current(device, kOp));
-    dequant_q4_kernel<<<static_cast<unsigned>(rows), kBlock, 0,
-                        static_cast<cudaStream_t>(stream.native_handle())>>>(view_of(w), first_row,
-                                                                             out);
-    return to_status(cudaGetLastError(), device.id() + ": dequant_q4 launch");
+    return dequant(device, "dequant_q4", w, first_row, rows, out, stream);
+}
+
+Status dequant_q4_bf16(ops::Device& device, const Q4Weights& w, size_t first_row, size_t rows,
+                       uint16_t* out, ops::Stream& stream) {
+    return dequant(device, "dequant_q4_bf16", w, first_row, rows, out, stream);
 }
 
 Status gemm_q4_widen(ops::Device& device, const GemmQ4Args& g, const Q4WidenWork& work,
@@ -271,15 +291,37 @@ Status gemm_q4_widen(ops::Device& device, const GemmQ4Args& g, const Q4WidenWork
     return {};
 }
 
-// Not built yet: the tests come first.
-Status dequant_q4_bf16(ops::Device& /*device*/, const Q4Weights& /*w*/, size_t /*first_row*/,
-                       size_t /*rows*/, uint16_t* /*out*/, ops::Stream& /*stream*/) {
-    return Status::unsupported("dequant_q4_bf16 is not built yet");
-}
-
-Status gemm_q4_widen_bf16(ops::Device& /*device*/, const GemmQ4Args& /*g*/,
-                          const Q4WidenBf16Work& /*work*/, ops::Stream& /*stream*/) {
-    return Status::unsupported("gemm_q4_widen_bf16 is not built yet");
+Status gemm_q4_widen_bf16(ops::Device& device, const GemmQ4Args& g, const Q4WidenBf16Work& work,
+                          ops::Stream& stream) {
+    constexpr const char* kOp = "gemm_q4_widen_bf16";
+    if (g.m == 0 || g.w.n == 0) {
+        return {};
+    }
+    ULIE_RETURN_IF_ERROR(check_gemm(device, kOp, g));
+    const size_t step = work.rows == nullptr ? 0 : work.values / g.w.k;
+    if (step == 0) {
+        return refuse(device, kOp, "the scratch memory holds less than one row");
+    }
+    for (size_t at = 0; at < g.w.n; at += step) {
+        const size_t rows = std::min(step, g.w.n - at);
+        ULIE_RETURN_IF_ERROR(dequant_q4_bf16(device, g.w, at, rows, work.rows, stream));
+        // The vendor path rounds A again for every part. That is little work next to the product.
+        const GemmW16Args part{.m = g.m,
+                               .n = rows,
+                               .k = g.w.k,
+                               .a = g.a,
+                               .lda = g.lda,
+                               .w = work.rows,
+                               .ldw = g.w.k,
+                               .w_dtype = DType::kBF16,
+                               .beta = g.beta,
+                               .c = g.c + at,
+                               .ldc = g.ldc,
+                               .a16 = work.a16};
+        ULIE_RETURN_IF_ERROR(work.vendor ? gemm_w16_vendor(device, part, stream)
+                                         : gemm_w16_generic(device, part, stream));
+    }
+    return {};
 }
 
 }  // namespace ulie::gpu
