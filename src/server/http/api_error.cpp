@@ -60,6 +60,14 @@ ApiError ApiError::method_not_allowed(std::string message) {
             .message = std::move(message)};
 }
 
+ApiError ApiError::unsupported_media_type() {
+    return {.status = 415,
+            .type = "invalid_request_error",
+            .code = "unsupported_content_type",
+            .param = "",
+            .message = "unsupported media type; send the header 'Content-Type: application/json'"};
+}
+
 ApiError ApiError::too_large(std::string message) {
     return {.status = 413,
             .type = "invalid_request_error",

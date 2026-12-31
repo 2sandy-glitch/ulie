@@ -7,7 +7,10 @@
 // engine runs one sequence at a time, so a leaked row would starve the next request), and the
 // next request must be served. A paced runner (a short sleep per step) keeps the request running
 // long enough for the disconnect to land mid-generation; EOS is cleared so it cannot end early.
+// The same holds for a client that is gone before the response headers, when the HTTP library
+// never runs the body: there the test holds the API's answer back until the client has left.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -207,6 +210,9 @@ private:
 
 enum class Runner : std::uint8_t { kCpu, kGpu };
 
+// What happens between the API's answer and the first byte of the response.
+enum class BeforeHeaders : std::uint8_t { kNothing, kClientLeaves, kServerStops };
+
 void PrintTo(Runner runner, std::ostream* os) {
     *os << (runner == Runner::kCpu ? "cpu" : "gpu");
 }
@@ -313,7 +319,15 @@ protected:
         api_ = std::make_unique<ApiServer>(std::move(api), *channel_, codec_, &logger_);
 
         http_ = HttpServer::create({});
-        http_->set_handler([this](const HttpRequest& r) { return api_->handle(r); });
+        http_->set_handler([this](const HttpRequest& r) {
+            HttpResponse res = api_->handle(r);
+            if (before_headers_.load() == BeforeHeaders::kClientLeaves) {
+                EXPECT_TRUE(wait_until([&r] { return r.is_connection_closed(); }));
+            } else if (before_headers_.load() == BeforeHeaders::kServerStops) {
+                http_->stop();
+            }
+            return res;
+        });
         http_->set_error_body([](int status) { return ApiServer::error_body(status); });
         auto port = http_->bind("127.0.0.1", 0);
         ASSERT_TRUE(port.ok()) << port.status().to_string();
@@ -353,6 +367,43 @@ protected:
             all += line;
         }
         return all;
+    }
+
+    // Sends a long streamed request whose client is gone before the response headers: it closes
+    // its socket, or resets the connection.
+    void leave_before_the_headers(bool reset) {
+        before_headers_.store(BeforeHeaders::kClientLeaves);
+        auto c = client();
+        c->set_read_timeout(0, 200000);
+        if (reset) {
+            c->set_socket_options([](socket_t sock) {
+                const linger now{.l_onoff = 1, .l_linger = 0};
+                // Windows takes a char pointer, POSIX any.
+                setsockopt(sock, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&now),
+                           sizeof(now));
+            });
+        }
+        EXPECT_FALSE(c->Post("/v1/completions", long_stream(), "application/json"));
+        c.reset();
+        EXPECT_TRUE(wait_until([this] { return end_lines() == 1; }));
+        before_headers_.store(BeforeHeaders::kNothing);
+    }
+
+    // Every choice runs, so one that is not cancelled would starve the next request.
+    [[nodiscard]] static std::string long_stream() {
+        return json{{"model", "tiny"},
+                    {"prompt", "hello"},
+                    {"max_tokens", kLongRequest},
+                    {"n", kChoices},
+                    {"stream", true}}
+            .dump();
+    }
+
+    [[nodiscard]] std::size_t end_lines() const {
+        const std::scoped_lock lock(*log_mutex_);
+        return static_cast<std::size_t>(std::ranges::count_if(*log_lines_, [](const auto& line) {
+            return line.find("\"request finished\"") != std::string::npos;
+        }));
     }
 
     // The engine ended `id` with kAbort and holds nothing for it any more.
@@ -409,6 +460,7 @@ protected:
     ByteCodec codec_;
     std::unique_ptr<ApiServer> api_;
     std::unique_ptr<HttpServer> http_;
+    std::atomic<BeforeHeaders> before_headers_{BeforeHeaders::kNothing};
     int port_ = 0;
     std::thread thread_;
 };
@@ -476,6 +528,34 @@ TEST_P(HttpDisconnect, AStreamWithChoicesClosedMidStreamAbortsEveryChoice) {
     ASSERT_EQ(ids.size(), 1U);
     expect_cancelled(ids[0]);
     expect_next_request_served();
+}
+
+TEST_P(HttpDisconnect, AStreamClosedBeforeTheHeadersIsCancelled) {
+    leave_before_the_headers(/*reset=*/false);
+    const std::vector<RequestId> ids = channel_->ids();
+    ASSERT_EQ(ids.size(), 1U);
+    expect_cancelled(ids[0]);
+    EXPECT_EQ(end_lines(), 1U);
+    expect_next_request_served();
+}
+
+TEST_P(HttpDisconnect, AStreamResetBeforeTheHeadersIsCancelled) {
+    leave_before_the_headers(/*reset=*/true);
+    const std::vector<RequestId> ids = channel_->ids();
+    ASSERT_EQ(ids.size(), 1U);
+    expect_cancelled(ids[0]);
+    EXPECT_EQ(end_lines(), 1U);
+    expect_next_request_served();
+}
+
+TEST_P(HttpDisconnect, AStreamIsCancelledWhenTheServerStopsBeforeItsBody) {
+    before_headers_.store(BeforeHeaders::kServerStops);
+    static_cast<void>(client()->Post("/v1/completions", long_stream(), "application/json"));
+    thread_.join();  // serve() returned: every response is gone, the API and the engine are not
+    const std::vector<RequestId> ids = channel_->ids();
+    ASSERT_EQ(ids.size(), 1U);
+    EXPECT_EQ(end_lines(), 1U);
+    expect_cancelled(ids[0]);
 }
 
 std::string runner_name(const ::testing::TestParamInfo<Runner>& param) {

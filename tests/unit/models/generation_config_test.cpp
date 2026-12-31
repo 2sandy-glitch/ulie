@@ -107,6 +107,38 @@ TEST(LoadModelConfig, ErrorsNameTheFile) {
     EXPECT_NE(c.status().message().find("top_k"), std::string_view::npos);
 }
 
+// The engine compares stop ids with sampled ids as 32-bit numbers: 2^32 + 2 would stop at token 2.
+TEST(LoadModelConfig, StopIdsOutsideTheVocabularyAreRefused) {
+    json config = json::parse(read_sample("qwen3-0.6b.config.json"));
+    const int64_t vocab = config["vocab_size"].get<int64_t>();
+    for (const int64_t bad : {int64_t{-1}, vocab, (int64_t{1} << 32) + 2}) {
+        SCOPED_TRACE(bad);
+        config["eos_token_id"] = bad;
+        const TempDir dir;
+        write_text(dir / "config.json", config.dump());
+        const auto only_config = load_model_config(dir.path());
+        ASSERT_FALSE(only_config.ok());
+        EXPECT_EQ(only_config.status().code(), ErrorCode::kOutOfRange);
+        EXPECT_EQ(only_config.status().message(),
+                  (dir / "config.json").string() + ": eos_token_id " + std::to_string(bad) +
+                      " is outside the vocabulary (0 to " + std::to_string(vocab - 1) + ")");
+
+        // The ids of generation_config.json are the ones in use when it has any.
+        write_text(dir / "generation_config.json", R"({"eos_token_id": [2, 3]})");
+        EXPECT_TRUE(load_model_config(dir.path()).ok());
+        write_text(dir / "generation_config.json", json{{"eos_token_id", {2, bad}}}.dump());
+        const auto both = load_model_config(dir.path());
+        ASSERT_FALSE(both.ok());
+        EXPECT_NE(both.status().message().find("generation_config.json: eos_token_id"),
+                  std::string_view::npos)
+            << both.status().to_string();
+    }
+    config["eos_token_id"] = {0, vocab - 1};
+    const TempDir dir;
+    write_text(dir / "config.json", config.dump());
+    EXPECT_TRUE(load_model_config(dir.path()).ok());
+}
+
 TEST(LoadModelConfig, OversizedConfigIsRefusedBeforeReading) {
     const TempDir dir;
     write_text(dir / "config.json", std::string(2U << 20U, ' '));

@@ -59,7 +59,8 @@ typedef struct UlieTokString {
 typedef struct UlieChatRenderLimits {
     uint64_t max_steps;        /* minijinja fuel: instructions the render may run */
     uint64_t max_output_bytes; /* bytes of rendered text */
-    uint64_t max_millis;       /* wall time; checked on every output write and at the end */
+    uint64_t max_millis;       /* wall time; checked while values are printed, serialized or
+                                  measured, after every call and at the end */
 } UlieChatRenderLimits;
 
 /* Message for the last failed call on this thread; "" if none. Never NULL. */
@@ -82,6 +83,10 @@ void ulie_tok_free(UlieTok* tok);
 /* Encodes UTF-8 text. add_special != 0 adds the post-processor tokens (BOS for Llama 3). */
 ulie_tok_status ulie_tok_encode(const UlieTok* tok, const char* text, size_t len, int add_special,
                                 UlieTokIds* out);
+/* A lower bound for the number of ids that encoding `text` gives, found without tokenizing it: *out
+ * is never above the real number. 0 for a tokenizer that has no such bound (see min_tokens.rs). */
+ulie_tok_status ulie_tok_min_tokens(const UlieTok* tok, const char* text, size_t len, size_t* out);
+
 /* Decodes ids to text. Every id must be < ulie_tok_vocab_size(tok). Incomplete UTF-8 at the end
  * becomes U+FFFD, exactly as Hugging Face decode does. */
 ulie_tok_status ulie_tok_decode(const UlieTok* tok, const uint32_t* ids, size_t n, int skip_special,
@@ -97,7 +102,9 @@ ulie_tok_status ulie_tok_special_ids(const UlieTok* tok, UlieTokIds* out);
 
 /* ---- Chat template (minijinja; dependency pending RFC-0001) ---------------------------------- */
 
-/* Compiles a template source. The source must come from the model's files, never a request. */
+/* Compiles a template source. The source must come from the model's files, never a request. It is
+ * not trusted: over 64 KiB, or with an expression or elif chain of more than 500 parts, it is
+ * ULIE_TOK_ERR_PARSE. A handle may be used by many threads at once. */
 ulie_tok_status ulie_chat_template_create(const char* source, size_t len, UlieChatTemplate** out);
 void ulie_chat_template_free(UlieChatTemplate* tmpl);
 

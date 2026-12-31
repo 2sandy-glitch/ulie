@@ -2,19 +2,26 @@
 //! Tokenizer functions of the C API: a thin layer over `tokenizers::Tokenizer`.
 
 use std::ffi::c_char;
+use std::io::Read;
 
 use tokenizers::Tokenizer;
 
+use crate::min_tokens::MinTokens;
 use crate::{
     bytes_arg, give_ids, give_string, guard, out_arg, utf8_arg, ShimError, ShimResult, Status,
     UlieTokIds, UlieTokString, ERR_ENCODE, ERR_INVALID_ARGUMENT, ERR_IO, ERR_NOT_FOUND, ERR_PARSE,
 };
+
+/// A model folder is untrusted input, so the file is not read without a limit. The largest one we
+/// know has 33 MB (Gemma 3).
+const MAX_FILE_BYTES: u64 = 128 << 20;
 
 /// Opaque handle behind `UlieTok*`. Immutable after creation, so it is shared across threads.
 pub struct UlieTok {
     inner: Tokenizer,
     vocab_size: usize,
     special_ids: Vec<u32>,
+    min_tokens: Option<MinTokens>,
 }
 
 fn build(inner: Tokenizer) -> Box<UlieTok> {
@@ -26,7 +33,8 @@ fn build(inner: Tokenizer) -> Box<UlieTok> {
         .map(|(id, _)| *id)
         .collect();
     special_ids.sort_unstable();
-    Box::new(UlieTok { inner, vocab_size, special_ids })
+    let min_tokens = MinTokens::new(&inner);
+    Box::new(UlieTok { inner, vocab_size, special_ids, min_tokens })
 }
 
 fn tok_arg<'a>(tok: *const UlieTok) -> ShimResult<&'a UlieTok> {
@@ -52,11 +60,20 @@ pub extern "C" fn ulie_tok_create_from_file(
                 format!("cannot read tokenizer file '{path}': it is a directory"),
             ));
         }
-        let bytes = std::fs::read(path).map_err(|e| {
-            let code =
-                if e.kind() == std::io::ErrorKind::NotFound { ERR_NOT_FOUND } else { ERR_IO };
-            ShimError::new(code, format!("cannot read tokenizer file '{path}': {e}"))
-        })?;
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
+            .map_err(|e| {
+                let code =
+                    if e.kind() == std::io::ErrorKind::NotFound { ERR_NOT_FOUND } else { ERR_IO };
+                ShimError::new(code, format!("cannot read tokenizer file '{path}': {e}"))
+            })?;
+        if bytes.len() as u64 > MAX_FILE_BYTES {
+            return Err(ShimError::new(
+                ERR_PARSE,
+                format!("'{path}' is larger than {MAX_FILE_BYTES} bytes"),
+            ));
+        }
         let inner = Tokenizer::from_bytes(&bytes).map_err(|e| {
             ShimError::new(ERR_PARSE, format!("'{path}' is not a valid tokenizer.json: {e}"))
         })?;
@@ -109,6 +126,25 @@ pub extern "C" fn ulie_tok_encode(
             .encode(text, add_special != 0)
             .map_err(|e| ShimError::new(ERR_ENCODE, format!("encode failed: {e}")))?;
         give_ids(out, encoding.get_ids().to_vec());
+        Ok(())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn ulie_tok_min_tokens(
+    tok: *const UlieTok,
+    text: *const c_char,
+    len: usize,
+    out: *mut usize,
+) -> Status {
+    guard(|| {
+        let out = out_arg(out, "out")?;
+        *out = 0;
+        let tok = tok_arg(tok)?;
+        let text = utf8_arg(text, len, "text")?;
+        if let Some(bound) = &tok.min_tokens {
+            *out = bound.count(&tok.inner, text);
+        }
         Ok(())
     })
 }

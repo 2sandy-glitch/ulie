@@ -25,6 +25,11 @@ ULIE follows the OpenAI HTTP API so existing clients work unchanged
 
 Any other path gets 404, and a wrong method on a known path gets 405, both as JSON errors.
 
+Both `POST` endpoints need the header `Content-Type: application/json`; parameters such as
+`; charset=utf-8` are fine. Another type, or no header, gets 415: a web page can send such requests
+to a server on your machine without the browser asking first, so ULIE does not read them. The OpenAI
+SDKs send the header; with `curl -d` add it yourself.
+
 ## 2. Authentication
 
 - Keys come from `ULIE_API_KEY` and/or `--api-key-file FILE` (one key per line). Never a flag:
@@ -96,8 +101,9 @@ data: [DONE]
 - While no token arrives, a `: keep-alive` comment is sent every 15 s.
 - A failure after the stream has started (status 200 already sent) ends it with one
   `data: {"error": {...}}` event and no `[DONE]`.
-- If the client disconnects (or a write fails), the request is cancelled in the engine. A
-  non-streamed request is cancelled too when its client goes away.
+- If the client disconnects (or a write fails), the request is cancelled in the engine, also when it
+  leaves before the first byte of the answer. A non-streamed request is cancelled too when its client
+  goes away.
 
 ### 4.1 Log-probabilities (ST4)
 
@@ -152,6 +158,7 @@ Every error is JSON: `{"error": {"message", "type", "param", "code"}}`. `param` 
 | 404 | `not_found_error` | `model_not_found`, `not_found` | Wrong `model`, unknown path | `NotFoundError` |
 | 405 | `invalid_request_error` | `method_not_allowed` | Wrong method on a known path | `APIStatusError` |
 | 413 | `invalid_request_error` | `request_too_large` | Body over `max-body-bytes` (8 MiB) | `APIStatusError` |
+| 415 | `invalid_request_error` | `unsupported_content_type` | `Content-Type` is missing or not `application/json` | `APIStatusError` |
 | 429 | `rate_limit_error` | - | Reserved for per-key limits (after v1.0); never used for overload | - |
 | 500 | `server_error` | `internal_error` | The engine failed; the message has the request id, never internals | `InternalServerError` |
 | 503 | `server_error` | `server_is_overloaded`, `draining` | Wait queue full (`max-queue`), KV cache budget full (`admission-kv-percent`), or shutting down. The message says which. Always with `Retry-After` (seconds, at least 1, grows with the queue) | `APIStatusError` |
@@ -165,7 +172,7 @@ more than once. The server never retries. Pass `max_retries=0` if that matters.
 |---|---|---|---|
 | Body size | `max-body-bytes` | 8 MiB | 413 |
 | Context (prompt + output) | `max-model-len` | the model's `max_position_embeddings`, or what the KV cache holds if that is less | 400 `context_length_exceeded` |
-| Prompt tokens | `max-prompt-tokens` | `max-model-len` | 400 |
+| Prompt tokens | `max-prompt-tokens` | `max-model-len` | 400 `context_length_exceeded`; the message has the limit and the number of tokens. A text that is far too long is refused before it is tokenized, then the message says "at least N tokens" |
 | `max_tokens` | `max-output-tokens` | `max-model-len` | 400 |
 | Stop strings, count and bytes | `max-stop-strings`, `max-stop-len` | 8, 256 | 400 |
 | Chat messages | `max-messages` | 1024 | 400 |
@@ -189,6 +196,7 @@ curl http://127.0.0.1:8000/v1/chat/completions \
 #  ..."model":"Qwen/Qwen3-0.6B","object":"chat.completion",...,"usage":{"completion_tokens":2,"prompt_tokens":24,...}}
 
 curl -N http://127.0.0.1:8000/v1/completions -H "Authorization: Bearer $ULIE_API_KEY" \
+  -H "Content-Type: application/json" \
   -d '{"prompt": "The capital of France is", "max_tokens": 6, "stream": true}'
 # data: {...,"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" Paris"}],...}
 # ...

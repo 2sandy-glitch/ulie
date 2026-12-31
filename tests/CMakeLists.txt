@@ -185,6 +185,8 @@ target_compile_definitions(ulie_batched_forward_tests PRIVATE
 ulie_add_gtest(ulie_tokenizer_tests
   SOURCES
     unit/tokenizer/tokenizer_test.cpp
+    unit/tokenizer/min_tokens_test.cpp
+    unit/tokenizer/chat_template_hostile_test.cpp
     unit/tokenizer/chat_template_test.cpp
   LINK ulie::tokenizer ulie::tok_shim nlohmann_json::nlohmann_json
   LABELS unit)
@@ -352,7 +354,8 @@ ulie_add_gtest(ulie_sampler_tests
 # Server and API (T17): request parsing and limits, JSON and SSE shapes, auth, the serial engine,
 # the whole API through real HTTP on an ephemeral 127.0.0.1 port with the fake engine, and
 # disconnect cancels with the real engine loop (T33); cached_tokens in the usage object (#157);
-# sampled ids that the tokenizer does not have (#178).
+# sampled ids that the tokenizer does not have (#178); streamed answers whose body never runs; text
+# that is refused before it is tokenized; requests that do not say they are JSON.
 ulie_add_gtest(ulie_server_tests
   SOURCES
     unit/server/request_parser_test.cpp
@@ -365,6 +368,9 @@ ulie_add_gtest(ulie_server_tests
     unit/server/cached_tokens_usage_test.cpp
     unit/server/http_load_test.cpp
     unit/server/unknown_token_test.cpp
+    unit/server/dropped_response_test.cpp
+    unit/server/long_text_test.cpp
+    unit/server/content_type_test.cpp
   LINK ulie::server httplib::httplib nlohmann_json::nlohmann_json
   LABELS unit)
 target_include_directories(ulie_server_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/observability"
@@ -439,7 +445,7 @@ function(ulie_smoke_test name)
   set_tests_properties(smoke.${name} PROPERTIES LABELS smoke ENVIRONMENT "${arg_ENV}")
 endfunction()
 
-ulie_smoke_test(version EXIT 0 OUTPUT "^ulie 0\\.1\\.0\n" ARGS --version)
+ulie_smoke_test(version EXIT 0 OUTPUT "^ulie 0\\.2\\.0\n" ARGS --version)
 ulie_smoke_test(help EXIT 0 OUTPUT "ulie \\[OPTIONS\\] \\[SUBCOMMAND\\].*--print-config.*--max-num-seqs.*serve" ARGS --help)
 ulie_smoke_test(no_arguments EXIT 0 OUTPUT "ulie \\[OPTIONS\\]" ARGS)
 ulie_smoke_test(unknown_argument EXIT 2 OUTPUT "unknown flag --bogus" ARGS --bogus)

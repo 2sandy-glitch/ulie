@@ -85,7 +85,7 @@ RoPE maths and per-layer cache spec are T11 and later; T08 is the description an
 | [model_config.h](../../../include/ulie/model_config.h) | `ModelConfig` | One normalised struct: family (`kLlamaLayout`), architecture string, model type, sizes, KV heads, head dim, `rms_norm_eps`, `rope_theta`, `RopeScaling` (`kNone` / `kLlama3` + its four fields), max positions, `tie_word_embeddings`, `attention_bias` (q/k/v), `o_proj_bias`, `qk_norm`, `torch_dtype`, bos/eos/pad ids, sliding-window settings (`attention_window(config, layer)` gives each layer's window, T37), `generation` |
 | | `parse_model_config(text)`, `load_model_config(dir)` | Strict parse (1 MiB, depth 16, no duplicate keys, via the loader's `parse_strict_json`); the folder reader adds the optional `generation_config.json` and prefixes errors with the file path |
 | | `GenerationDefaults`, `parse_generation_config(text)` | bos, eos list, pad, do_sample, temperature, top_k, top_p, repetition_penalty, max_new_tokens: recorded only, never applied (greedy golden mode must not pick them up) |
-| | `ModelConfig::stop_token_ids()` | generation_config's eos list when present, else config.json's |
+| | `ModelConfig::stop_token_ids()` | generation_config's eos list when present, else config.json's. `load_model_config` refuses ids outside the vocabulary (`out_of_range`): the engine compares them as 32-bit numbers |
 | [model_registry.h](../../../include/ulie/model_registry.h) | `ArchEntry`, `architecture_entries()`, `find_architecture(name)`, `supported_architectures()` | Registry rows are data: family, status (supported / planned + version), bias rule, QK norm, weight-name description, accepted options |
 | [model_weights.h](../../../include/ulie/model_weights.h) | `expected_weights(cfg)`, `is_ignorable_weight(name)` | The weight-name map: HF names and shapes per layer, switched by bias, QK norm and tie |
 | | `check_weights(cfg, ws)` -> `WeightReport`, `validate_weights(cfg, ws)` | Presence, shape and dtype (f32/f16/bf16) of every expected tensor, plus tensors the map does not know; every problem is listed, not only the first |
@@ -187,7 +187,7 @@ Numerics that follow Hugging Face transformers 5.24 (eager attention, float32):
 
 Memory (laptop, measured): Qwen3-0.6B holds 2,384,199,680 bytes (2.38 GB) of FP32 weights;
 loading takes 2.3 s from a warm page cache. The KV cache of one sequence is
-`layers x 2 x tokens x kv_heads x head_dim x 4` bytes (Qwen3-0.6B: 112 KiB per token).
+`layers x 2 x tokens x kv_heads x head_dim x 4` bytes (Qwen3-0.6B in FP32: 224 KiB per token).
 
 Golden results (laptop i5-9500, GCC 15 Release, 2026-12-01; tolerance proposal `rtol 1e-5,
 atol 1e-6` against the tensor's own max|golden|). Greedy ids are exact for all 4 models x 8 prompts.

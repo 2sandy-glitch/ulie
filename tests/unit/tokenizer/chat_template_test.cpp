@@ -11,11 +11,13 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "loader_test_util.h"
+#include "ulie/log.h"
 #include "ulie_tok.h"
 
 namespace {
@@ -298,6 +300,30 @@ TEST_F(ChatTemplateModelDir, NamedTemplateListUsesDefault) {
     auto t = ChatTemplate::from_model_dir(dir_);
     ASSERT_TRUE(t.ok()) << t.status().to_string();
     EXPECT_EQ(t->render(kChat).value(), "D");
+}
+
+TEST_F(ChatTemplateModelDir, CustomTokenizerClassIsLoggedOnce) {
+    std::string lines;
+    ulie::LogOptions options;
+    options.sink = [&](std::string_view line) {
+        lines += line;
+    };
+    ulie::global_logger().configure(options);
+    write("tokenizer_config.json",
+          R"({"auto_map": {"AutoTokenizer": ["t.T", null]}, "chat_template": "x"})");
+    auto t = ChatTemplate::from_model_dir(dir_);
+    const std::string with_auto_map = std::exchange(lines, "");
+    write("tokenizer_config.json", R"({"chat_template": "x"})");
+    auto plain = ChatTemplate::from_model_dir(dir_);
+    ulie::global_logger().configure(ulie::LogOptions{});
+
+    ASSERT_TRUE(t.ok() && plain.ok());
+    EXPECT_EQ(t->render(kChat).value(), "x");
+    const std::size_t first = with_auto_map.find("auto_map");
+    ASSERT_NE(first, std::string::npos) << with_auto_map;
+    EXPECT_NE(with_auto_map.find("\"level\":\"warn"), std::string::npos) << with_auto_map;
+    EXPECT_EQ(with_auto_map.find("auto_map", first + 1), std::string::npos) << with_auto_map;
+    EXPECT_EQ(lines, "");
 }
 
 TEST_F(ChatTemplateModelDir, MissingTemplateIsNotFound) {

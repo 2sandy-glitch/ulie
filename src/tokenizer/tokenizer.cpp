@@ -77,6 +77,12 @@ Result<std::vector<TokenId>> Tokenizer::encode(std::string_view text, bool add_s
     return out;
 }
 
+std::size_t Tokenizer::min_tokens(std::string_view text) const noexcept {
+    std::size_t count = 0;
+    const auto status = ulie_tok_min_tokens(handle_.get(), text.data(), text.size(), &count);
+    return status == ULIE_TOK_OK ? count : 0;
+}
+
 Result<std::string> Tokenizer::decode(std::span<const TokenId> ids, bool skip_special) const {
     std::vector<std::uint32_t> raw;
     raw.reserve(ids.size());

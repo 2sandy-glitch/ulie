@@ -86,7 +86,7 @@ One job per file:
 | `runners/batch_engine.h/.cpp` | `BatchEngine` (T15): the `EngineChannel` over `engine::Engine`, the engine loop with continuous batching; one `RequestStream` per live request, filled by the engine thread. What `ulie serve` runs for a real model |
 | `runners/cpu_greedy_runner.h/.cpp` | `SequenceRunner` over `engine::greedy_generate` (T11). Greedy only; no longer used by `ulie serve` since T15 (kept for single-sequence tests) |
 | `runners/fake_runner.h/.cpp` | Deterministic fake runner (tests and `--fake-engine` only): bytes of a fixed reply, delay, EOS-after, fail-after, pause/resume |
-| `text/text_codec.h`, `hf_text_codec.*`, `byte_codec.*` | What the API needs from a tokenizer: `encode_prompt`, `encode_chat` (template + encode, `enable_thinking`), a streaming decoder, `vocab_size`. HF = the model's tokenizer and `ChatTemplate`; byte = one id per byte for the fake engine |
+| `text/text_codec.h`, `hf_text_codec.*`, `byte_codec.*` | What the API needs from a tokenizer: `render_chat` (template, `enable_thinking`), `encode`, `min_tokens` (a lower bound that is cheap), a streaming decoder, `vocab_size`. HF = the model's tokenizer and `ChatTemplate`; byte = one id per byte for the fake engine |
 | `openai/request_types.h`, `openai/request_parser.cpp` | Strict parsing of chat and completion JSON into structs; every field type- and range-checked; deny-list; unknown fields collected by name; token limits and context check; JSON depth pre-check (64) |
 | `http/api_error.h/.cpp` | `ApiError` and the OpenAI envelope; the status table |
 | `openai/openai_json.h/.cpp` | Response objects, stream chunks, usage chunk, SSE framing (`data:`, `[DONE]`, `: keep-alive`); JSON dumped with invalid UTF-8 replaced |
@@ -101,8 +101,11 @@ Behaviour notes:
 | Topic | As built |
 |---|---|
 | Detokenize | In the server (per request `TokenDecoder` + `StopMatcher`); engine events carry token ids only, so T15 does not need the tokenizer |
+| Long text | Before tokenizing: when `min_tokens` of the prompt or of the rendered chat is over `max-prompt-tokens`, 400 at once with "at least N tokens". A text whose bound is lower is tokenized and counted |
 | Disconnect | Stream: a failed write or `is_writable() == false` at each 250 ms poll cancels. Plain: `is_connection_closed()` at each poll |
+| End of a request | Recorded once: cancel, finish line, metrics. A streamed response owns its `Generation`; the HTTP server never calls its body when the client left before the headers or the server stops, so `~Generation` records `abort` when nothing else did. A response must not outlive `ApiServer` and the engine: destroy the `HttpServer` first |
 | Keep-alive | `: keep-alive` after 15 s without a write |
+| Media type | Both POST routes answer 415 unless the `Content-Type` is `application/json` (parameters ignored, any case); after the key check, before the body is parsed. A missing header is refused too: `fetch()` with an untyped `Blob` sends none, and like `text/plain` it needs no CORS preflight. The preflight (OPTIONS) gets an error without CORS headers, so browsers stop there. vLLM refuses the same requests with 400 |
 | Request id | `X-Request-Id` on every response; equals the response `id`; a valid client id is reused |
 | `Retry-After` | `max(1, waiting requests)` seconds |
 | Drain | SIGINT/SIGTERM: `/ready` 503, new requests 503 `draining`, admitted requests run up to `drain-timeout-s`, the rest are cancelled, the HTTP server stops, exit 0 |
@@ -111,7 +114,8 @@ Behaviour notes:
 Tests: `tests/unit/server/` (parser per field and limit, envelope, SSE framing, stop strings,
 UTF-8 hold-back, constant-time compare, key loading, serial engine, and the whole API through real
 HTTP on an ephemeral port with the fake engine: auth route table, 404/405/413, queue full 503,
-keep-alive, mid-stream error, disconnect cancel, drain); smoke tests for `ulie serve` usage errors;
+keep-alive, mid-stream error, disconnect cancel, also before the headers, drain; a streamed response
+that is dropped without running, `dropped_response_test.cpp`); smoke tests for `ulie serve` usage errors;
 `sdk.openai_fake` and `sdk.openai_tiny_qwen3` (ctest label `sdk`) run the pinned `openai` SDK
 (`tools/sdk-test/`) against `ulie serve`.
 

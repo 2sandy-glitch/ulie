@@ -167,6 +167,9 @@ TEST_P(GoldenTokenizer, EncodeMatchesHuggingFace) {
         auto ids = tokenizer_->encode(text, add_special);
         ASSERT_TRUE(ids.ok()) << ids.status().to_string();
         EXPECT_EQ(*ids, ids_of(p.at("input_ids")));
+        const std::size_t bound = tokenizer_->min_tokens(text);
+        EXPECT_GT(bound, 0U);
+        EXPECT_LE(bound, ids->size());
         ++checked;
     }
     EXPECT_EQ(checked, 8);

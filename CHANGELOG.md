@@ -51,7 +51,6 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - int8 KV cache on the GPU, task ST2 (#70): new setting `gpu-kv-dtype` (`f32`, `int8`; default
   `f32`; `ULIE_GPU_KV_DTYPE`, `--gpu-kv-dtype`) for `ulie serve` and `ulie bench`. Values in
   int8, keys in FP16: 2.6 times the tokens in the same memory; the output can change slightly.
-
 - Admission control, task T40: new setting `admission-kv-percent` (default 400, `0` turns it off;
   `ULIE_ADMISSION_KV_PERCENT`, `--admission-kv-percent`). When the accepted requests may need more KV
   cache than that share of the pool, new ones get 503 + `Retry-After` at once. New counter
@@ -78,6 +77,9 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 - Exit code 5 for a model or KV cache that does not fit in memory at start, on the CPU and the GPU; it was
   4 or 1 (T49).
+- A chat template is compiled once, when the model loads, and no longer in every render: a short
+  chat renders about 6 times faster.
+- A warning in the log when a model names its own tokenizer class (`auto_map`), which ULIE ignores.
 - `ulie serve` limits the context to what the KV cache holds and answers longer requests with 400;
   before, they were accepted and failed with 500 (T40).
 - `ulie serve` starts one HTTP thread per running and waiting request, so clients over the limits get
@@ -92,18 +94,31 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   the weight type in `dtype`. This changes the GPU default from FP32; `f32` keeps the old path.
 - 16-bit GPU weights load straight from the checkpoint, task ST9 (#169): no FP32 copy in host memory.
   Peak host memory of `ulie serve` with Qwen2.5-3B on the RTX A4000: 12-18 GB before, 0.6 GB now.
+- `POST /v1/chat/completions` and `/v1/completions` answer 415 unless the request has
+  `Content-Type: application/json`. Before, any web page could use a local server without an API key,
+  because a browser sends other types without a CORS preflight. The OpenAI SDKs send the header;
+  scripts with `curl -d` have to add it.
 
 ### Fixed
 
 - `usage.prompt_tokens_details.cached_tokens` reports the prompt tokens served from the prefix cache;
   it was always 0 (#157).
-
-### Fixed
-
 - A burst of requests during a model step gets 503 for the ones over the limit; some were accepted and
   then failed with 500 (#177).
 - A sampled token id that the tokenizer does not have (models pad their output layer) adds no text;
   before, it failed the whole request with 500 (#178).
+- A streamed request whose client leaves before the response headers is cancelled at once and gets its
+  finish line and metrics; before, the engine ran it to its end and recorded nothing.
+- A model whose `eos_token_id` is outside its vocabulary is refused when it loads, with the file and
+  the id; before, the id was cut to 32 bits and could stop at the wrong token.
+- Prompt text that is sure to be over `max-prompt-tokens` is refused before it is tokenized, with the
+  same 400 error; before, 1 MiB of digits cost seconds and hundreds of MiB first.
+- A chat template in a model folder can no longer end the process with a stack overflow or run past
+  the step, output and time limits, for example inside `tojson`: such templates give an error.
+  Template sources over 64 KiB and oversized `chat_template.jinja`, `tokenizer_config.json` and
+  `tokenizer.json` files are refused.
+- `x is iterable` in chat templates is false for `none` and namespaces, as in Jinja2. Templates that
+  test a null `content` this way, such as Qwen3-Coder's, failed or gave a different prompt.
 - `ulie generate` refuses `--device cuda:N` and `hip:N` with exit 3; before, it ran on the CPU without
   a message. Its summary line has a new field, `device` (#192).
 - `ulie serve` on the CPU says that the KV cache does not fit in memory and stops; before, it crashed.

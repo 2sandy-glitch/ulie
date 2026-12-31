@@ -29,6 +29,8 @@ struct ApiError {
     static ApiError not_found(std::string message);
     static ApiError method_not_allowed(std::string message);
     static ApiError too_large(std::string message);
+    // 415: the body is not declared as application/json.
+    static ApiError unsupported_media_type();
     // 503 server_error with code server_is_overloaded, draining or not_ready.
     static ApiError unavailable(std::string code, std::string message);
     static ApiError internal(std::string message);

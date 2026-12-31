@@ -594,6 +594,25 @@ std::optional<ApiError> parse_completion_request(const json& body, const Request
     return parse_completion_only(body, limits, out);
 }
 
+namespace {
+
+ApiError prompt_too_long(const std::string& tokens, const RequestLimits& limits) {
+    return ApiError::bad_request("prompt",
+                                 "prompt has " + tokens + " tokens; the limit is " +
+                                     std::to_string(limits.max_prompt_tokens) +
+                                     " (max-prompt-tokens)",
+                                 "context_length_exceeded");
+}
+
+}  // namespace
+
+std::optional<ApiError> check_min_tokens(std::size_t min_tokens, const RequestLimits& limits) {
+    if (std::cmp_greater(min_tokens, limits.max_prompt_tokens)) {
+        return prompt_too_long("at least " + std::to_string(min_tokens), limits);
+    }
+    return std::nullopt;
+}
+
 std::optional<ApiError> check_token_limits(std::int64_t prompt_tokens,
                                            std::optional<std::int64_t> requested,
                                            std::optional<std::int64_t> default_max_tokens,
@@ -602,11 +621,7 @@ std::optional<ApiError> check_token_limits(std::int64_t prompt_tokens,
         return ApiError::bad_request("prompt", "the prompt is empty after tokenization");
     }
     if (prompt_tokens > limits.max_prompt_tokens) {
-        return ApiError::bad_request(
-            "prompt",
-            "prompt has " + std::to_string(prompt_tokens) + " tokens; the limit is " +
-                std::to_string(limits.max_prompt_tokens) + " (max-prompt-tokens)",
-            "context_length_exceeded");
+        return prompt_too_long(std::to_string(prompt_tokens), limits);
     }
     const std::int64_t room = limits.max_model_len - prompt_tokens;
     if (room < 1) {

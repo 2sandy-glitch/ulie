@@ -45,6 +45,19 @@ Status with_path(const fs::path& path, const Status& status) {
     return {status.code(), path.string() + ": " + std::string(status.message())};
 }
 
+// The engine compares stop ids with sampled ids as 32-bit numbers, so an id outside the vocabulary
+// could stop at the wrong token. `source` is the file that the ids in use come from.
+Status check_stop_ids(const fs::path& source, const ModelConfig& config) {
+    for (const int64_t id : config.stop_token_ids()) {
+        if (id < 0 || id >= config.vocab_size) {
+            return Status::out_of_range(source.string() + ": eos_token_id " + std::to_string(id) +
+                                        " is outside the vocabulary (0 to " +
+                                        std::to_string(config.vocab_size - 1) + ")");
+        }
+    }
+    return Status();
+}
+
 // Reads both files. `parse` turns the text of config.json into a T, and `model`
 // finds the ModelConfig in it.
 template <class T, class Parse, class Model>
@@ -70,6 +83,9 @@ Result<T> load_config(const fs::path& dir, const Parse& parse, const Model& mode
         }
         model(*config).generation = std::move(generation).value();
     }
+    const ModelConfig& checked = model(*config);
+    const bool from_config = checked.generation.eos_token_ids.empty();
+    ULIE_RETURN_IF_ERROR(check_stop_ids(from_config ? config_path : generation_path, checked));
     return config;
 }
 
