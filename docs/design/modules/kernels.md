@@ -235,6 +235,51 @@ still in review. `kernels/weights_q4.cu`, one source for CUDA and HIP.
 
 Not measured yet: the switch point, model speed, and any run on the RTX A4000. No AMD card has run it.
 
+## As built (T48, branch feat/T48-int4-prefill)
+
+INT4 weights times many rows on NVIDIA tensor cores. A local draft of RFC-0008, which is still in review. No GPU
+has run it yet. `kernels/weights_q4_tensor_core.cu`; the design follows Marlin, with the differences listed in
+[PROVENANCE.md](../../../src/backends/cuda/kernels/PROVENANCE.md).
+
+| Part | `gemm_q4_tensor_core` |
+|---|---|
+| Runs on | NVIDIA sm_80 and newer: tensor cores that take BF16. Other GPUs use `gemm_q4_widen`, and the log line says why |
+| Used | More than 32 rows, in place of `gemm_q4_widen` |
+| Activations | Rounded to BF16 once, into scratch memory of the caller, in tiles of 16 rows and 16 columns (`q4_tile_values`) |
+| Weights | The packed rows of T47, turned into BF16 in registers |
+| Sums | FP32: one sum per group, multiplied by the group's scale |
+| Work | A warp computes 16 outputs for up to 64 rows; a block has four warps |
+| Instruction | `nvcuda::wmma` from the CUDA header `mma.h`, so there is no inline PTX |
+| Error | `gamma(2 min(group, k) + groups + 3) * S` plus the rounding of the activations; derived in `gpu_q4_test.cpp` |
+
+**A row does not depend on its neighbours.** One warp adds all of K for its outputs, front to back, in products of
+16 columns. The number of rows decides only how many tiles and blocks run. So a row has the same bits alone and in
+any batch. The tests called `ARowDoesNotDependOnItsNeighbours` check this for `gemm_q4_tensor_core` and
+`gemm_q4_direct`.
+
+**Three ranges.** `gemm_q4_widen_bf16` (RFC-0008, rollout step 5) widens the weights to BF16 for the 16-bit vendor
+GEMM. It rounds the weights and the activations. It may win for the longest batches; that is a question for the
+benchmark. `Q4SwitchPoints` in `ops/q4_pick.h` holds both points, for NVIDIA sm_80 and newer:
+
+| Rows | Kernel | Switch point |
+|---|---|---|
+| Few | `gemm_q4_direct` | `direct_rows` = 32, the INT8 value, not measured |
+| More | `gemm_q4_tensor_core` | `tensor_core_rows`: **off** until a measurement on our GPUs sets it |
+| Most | `gemm_q4_widen_bf16` | Not used until then, except by name |
+
+Limits of the rule on neighbours:
+
+- Each switch point changes the kernel, so the last bits of a row can change there: at `direct_rows`, and at
+  `tensor_core_rows` once it is set. To use one kernel for every number of rows, set `force-impl` to
+  `gemm:q4_tensor_core` or `gemm:q4_direct`.
+- `gemm_q4_widen` and `gemm_q4_widen_bf16` end in the vendor GEMM, and so do the LM head and weights in 16 bits. The
+  rule does not cover them, so it does not cover a whole model.
+
+No kernel spills registers in the CUDA builds. With HIP, `gemm_q4_kernel` (`gemm_q4_direct`, T47) spills on gfx90a and
+gfx942, so the resource report fails there. The new kernels do not.
+
+Not measured yet: any run on a GPU, and which kernel is fastest for how many rows.
+
 ## Depends on
 
 [core](core.md), [ops-registry](ops-registry.md). Built into [backend-cpu](backend-cpu.md) and

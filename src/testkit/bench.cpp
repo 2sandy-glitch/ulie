@@ -14,6 +14,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -33,6 +34,7 @@
 #include "ulie/status.h"
 
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
+#include "ops/ops_registry.h"
 #include "ops/q4_pick.h"
 #include "testkit/bench_gpu.h"
 #include "testkit/gpu_checks.h"
@@ -90,31 +92,49 @@ bool kernel_gate(const std::vector<Check>& checks, const std::string& op, std::s
 }
 
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
-// kernel.gemm_q4: the time of the two INT4 kernels for 1 to 512 rows, and the number of rows from
-// which widening the weights first is faster (0: never here). That is the switch point of
-// ops/q4_pick.cpp. Roofline: the packed weights of a one-row product over the bandwidth.
+// kernel.gemm_q4: the time of the INT4 kernels that the device can run for 1 to 512 rows, and the
+// two switch points of ops/q4_pick.h (0: never here). crossing_rows: from where its kernel for many
+// rows is faster than q4_direct. widen_bf16_crossing_rows: from where q4_widen_bf16 is faster than
+// q4_tensor_core. Roofline: the packed weights of a one-row product over the bandwidth.
 json q4_scenario(ops::Device& device, const std::vector<Check>& checks, double bandwidth,
                  int reps) {
     constexpr std::size_t kRows[] = {1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64, 128, 256, 512};
     constexpr std::size_t kCount = std::size(kRows);
+    // The first is for few rows, kernels[many] is the one that the device uses for more.
+    std::vector<std::string_view> kernels = {ops::kQ4Direct, ops::kQ4Widen};
+    if (ops::missing_caps(ops::kQ4TensorCoreNeeds, device.caps()).empty()) {
+        kernels.push_back(ops::kQ4TensorCore);
+        kernels.push_back(ops::kQ4WidenBf16);
+    }
+    const bool three = kernels.size() == 4;
+    const std::size_t many = three ? 2 : 1;
     std::string why;
     std::vector<double> crossing;
-    std::vector<std::vector<double>> direct(kCount);  // microseconds, by index of kRows
-    std::vector<std::vector<double>> widen(kCount);
+    std::vector<double> upper;
+    // Microseconds by kernel and index of kRows.
+    std::vector<std::vector<std::vector<double>>> us(kernels.size(),
+                                                     std::vector<std::vector<double>>(kCount));
     const auto measure = [&]() -> Status {
         ULIE_ASSIGN_OR_RETURN(Q4GemmBench bench, Q4GemmBench::create(device, kRows[kCount - 1]));
+        // The smallest number of rows from which `fast` beat `slow` at every size of this round.
+        const auto from = [&](std::size_t fast, std::size_t slow) {
+            std::size_t rows = 0;
+            for (std::size_t i = kCount; i-- > 0 && us[fast][i].back() < us[slow][i].back();) {
+                rows = kRows[i];
+            }
+            return static_cast<double>(rows);
+        };
         for (int r = 0; r < reps; ++r) {
-            std::size_t from = 0;
             for (std::size_t i = kCount; i-- > 0;) {
-                ULIE_ASSIGN_OR_RETURN(const double d, bench.seconds(ops::kQ4Direct, kRows[i]));
-                ULIE_ASSIGN_OR_RETURN(const double w, bench.seconds(ops::kQ4Widen, kRows[i]));
-                direct[i].push_back(d * 1e6);
-                widen[i].push_back(w * 1e6);
-                if (w < d && (i + 1 == kCount || from == kRows[i + 1])) {
-                    from = kRows[i];
+                for (std::size_t k = 0; k < kernels.size(); ++k) {
+                    ULIE_ASSIGN_OR_RETURN(const double t, bench.seconds(kernels[k], kRows[i]));
+                    us[k][i].push_back(t * 1e6);
                 }
             }
-            crossing.push_back(static_cast<double>(from));
+            crossing.push_back(from(many, 0));
+            if (three) {
+                upper.push_back(from(3, many));
+            }
         }
         return {};
     };
@@ -125,15 +145,20 @@ json q4_scenario(ops::Device& device, const std::vector<Check>& checks, double b
         why = ok ? "" : s.to_string();
     }
     json metrics = {{"crossing_rows", metric(crossing, "rows")}};
-    for (std::size_t i = 0; i < kCount; ++i) {
-        const std::string rows = "_rows_" + std::to_string(kRows[i]);
-        metrics["direct" + rows] = metric(direct[i], "us");
-        metrics["widen" + rows] = metric(widen[i], "us");
+    if (three) {
+        metrics["widen_bf16_crossing_rows"] = metric(upper, "rows");
+    }
+    for (std::size_t k = 0; k < kernels.size(); ++k) {
+        for (std::size_t i = 0; i < kCount; ++i) {  // "direct_rows_1", without "q4_"
+            const std::string key =
+                std::string(kernels[k].substr(3)) + "_rows_" + std::to_string(kRows[i]);
+            metrics[key] = metric(us[k][i], "us");
+        }
     }
     const double one_row_bytes = static_cast<double>(Q4GemmBench::kOutputs * Q4GemmBench::kInputs) *
                                  int4_weight_bytes(Q4GemmBench::kGroup, false);
     const double pct =
-        ok ? one_row_bytes / (summarize(direct[0]).median * 1e-6) / (bandwidth * 1e9) * 100.0 : 0.0;
+        ok ? one_row_bytes / (summarize(us[0][0]).median * 1e-6) / (bandwidth * 1e9) * 100.0 : 0.0;
     return scenario("kernel.gemm_q4", device.id(), reps, std::move(metrics), pct, ok, why);
 }
 #endif

@@ -133,6 +133,12 @@ T47 added the scenario `kernel.gemm_q4` and the JSON field `weight_bytes_per_par
 counts the 16-bit embedding and LM head apart from the projections, which also corrects the percentage of
 INT8 runs. Fields: [test kit guide](../../developer-guide/test-kit.md).
 
+## As built (T48, branch feat/T48-int4-prefill)
+
+`kernel.gemm_q4` also times `q4_tensor_core` and `q4_widen_bf16` where the GPU can use them. `crossing_rows` then
+compares `q4_tensor_core` with `q4_direct`, and `widen_bf16_crossing_rows` compares the two new ones. `ulie selftest`
+checks both; other GPUs report them as `skipped`, with the reason.
+
 ## As built: T50, the tool (branch feat/T50-quality-report)
 
 `ulie-quality` in [tools/quality/](../../../tools/quality/README.md) compares a model with quantised

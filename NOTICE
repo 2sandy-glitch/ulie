@@ -53,6 +53,17 @@ Cargo.lock, linked statically into ULIE):
     indexmap and others) each offer MIT or Apache-2.0; unicode-ident
     adds Unicode-3.0. See `cargo tree` in src/tokenizer/shim.
 
+Design followed in new code, no code copied (the changes are listed in
+src/backends/cuda/kernels/PROVENANCE.md):
+
+  - Marlin, INT4 matrix multiplication on NVIDIA tensor cores, commit
+    1f25790, and its version in vLLM, modified by Neural Magic, commit
+    a072c12
+      Copyright (C) Marlin.2024 Elias Frantar
+      Apache-2.0
+      https://github.com/IST-DASLab/marlin
+      https://github.com/vllm-project/vllm
+
 Planned (to be confirmed when added):
   - spdlog / fmt           MIT
 

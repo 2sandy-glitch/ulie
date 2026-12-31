@@ -105,7 +105,7 @@ Options: `--golden DIR` (required: the model's correctness gate and its id), `--
 | Scenario id | What it measures | Roofline % against |
 |---|---|---|
 | `kernel.add`, `kernel.silu_mul`, `kernel.rms_norm` | The op's bandwidth on 64 Mi FP32 elements | Measured bandwidth |
-| `kernel.gemm_q4` (GPU) | The two INT4 kernels for 1 to 512 rows, and `crossing_rows`: from where widening is faster | Packed weight bytes of one row / bandwidth |
+| `kernel.gemm_q4` (GPU) | The INT4 kernels that the GPU can run, for 1 to 512 rows each, and `crossing_rows`: from where the kernel for many rows is faster than `q4_direct`. With BF16 tensor cores also `widen_bf16_crossing_rows`: from where `q4_widen_bf16` is faster than `q4_tensor_core` | Packed weight bytes of one row / bandwidth |
 | `decode-b1` | One request: 128-token prompt, then 128 new tokens: tokens/s, time per token, TTFT | Bandwidth / bytes per token |
 | `prefill-512` | One request with a 512-token prompt: tokens/s, TTFT | FP32 GEMM peak |
 | `serve-8` | 8 requests submitted together (128-token prompts, 128 new tokens): throughput, TTFT and inter-token latency p50/p95/p99 | Not computed (mixed prefill and decode) |

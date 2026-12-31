@@ -168,6 +168,23 @@ GEMM has two entries for `I4` weights, `q4_direct` and `q4_widen`. `choose_q4` (
 `q4_direct` up to 32 rows and `q4_widen` above. The 32 is the INT8 value, not a measurement. Forcing
 `gemm:q4_direct` or `gemm:q4_widen` uses that kernel for every row count.
 
+## As built (T48, branch feat/T48-int4-prefill)
+
+A new entry for `I4` weights serves the steps with more than 32 rows on NVIDIA GPUs from Ampere on.
+
+| Entry | Rank | Needs |
+|---|---|---|
+| `q4_tensor_core` | 2 | Compute capability 8.0, BF16 maths, tensor cores |
+| `q4_widen` | 3 | Nothing |
+| `q4_direct` | 3 | Nothing. Up to 32 rows, chosen by `choose_q4` |
+| `q4_widen_bf16` | 3 | As `q4_tensor_core`. Only above an upper switch point, which is off, or by name |
+
+A GPU without one of the needs gets `q4_widen`, and the "kernel selected" line has the reason, for example
+`"variant":"q4_widen","skipped":"q4_tensor_core: needs compute capability 8.0, device has 7.5"`. The order is the
+one of RFC-0008. It is not measured yet that `q4_tensor_core` is the faster one: `ulie bench` has the scenario
+`kernel.gemm_q4` for that. Forcing `gemm:q4_tensor_core` uses it for every row count. `Q4SwitchPoints` holds the
+points at 32 rows and above; a change of kernel at either can change the last bits of a row.
+
 ## Depends on
 
 [core](core.md), the `DeviceCaps` type from the device layer. No vendor headers.

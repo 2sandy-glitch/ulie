@@ -10,6 +10,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ### Added
 
+- INT4 matrix multiply on NVIDIA tensor cores for steps with more than 32 tokens, task T48 (sm_80 and
+  newer; other GPUs use the T47 kernels and log why). It rounds the activations to BF16.
 - GPTQ and AWQ INT4 checkpoints on the GPU, task T47: the projections stay in 4 bits. New value `int4` for
   `gpu-weight-dtype`; `auto` picks it for such a checkpoint. Checkpoints with an activation order are refused.
 - GPTQ and AWQ INT4 checkpoints on the CPU, task T46: `ulie generate` and `ulie serve` load them and

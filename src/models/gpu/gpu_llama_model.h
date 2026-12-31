@@ -318,8 +318,9 @@ private:
     DType half_dtype_ = DType::kBF16;  // the 16-bit type of embed_, lm_head_ (and projections)
     bool vendor_gemm16_ = false;       // 16-bit GEMM through the vendor GemmEx, else generic
     ops::Q4Choice q4_;                 // the INT4 kernels, by number of rows
-    uint16_t* a16_ = nullptr;  // [rows, widest 16-bit GEMM input]: activations rounded for GemmEx
-    float* wide_ = nullptr;    // wide_floats_: INT8 or INT4 rows widened for the FP32 GEMM
+    uint16_t* a16_ = nullptr;  // a16_values_: activations in 16 bits for GemmEx and INT4 kernels
+    std::size_t a16_values_ = 0;
+    float* wide_ = nullptr;  // wide_floats_: INT8 or INT4 rows widened for the FP32 GEMM
     std::size_t wide_floats_ = 0;
     Weight embed_;
     Weight lm_head_;

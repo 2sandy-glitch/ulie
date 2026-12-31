@@ -3,20 +3,19 @@
 // RFC-0008): a 4-bit code per weight, a 16-bit scale and a zero point per group of a row.
 // gemm_q4_direct multiplies straight from the packed weights, for decode and small batches;
 // gemm_q4_widen widens rows to FP32 for the FP32 GEMM, for prefill. No tensor cores, so both run on
-// every device. One source, two builds.
+// every device. gemm_q4_widen_bf16 widens to BF16 for the 16-bit GEMM (T48). One source, two
+// builds.
 
 #include <algorithm>
-#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <string_view>
 
 #include "gpu_compat.h"
-#include "gpu_device.h"
 #include "gpu_errors.h"
 #include "gpu_ops.h"
 #include "kernels/half_bits.cuh"
+#include "kernels/q4_weights.cuh"
 #include "ops/device.h"
 #include "ops/gemm_args.h"
 #include "ops/gemm_q4_args.h"
@@ -31,32 +30,6 @@ namespace {
 constexpr int kBlock = 128;  // a multiple of every warp size (32, 64)
 constexpr int kTiles = 4;    // tiles per block, whatever the warp size: the host sizes the grid
 constexpr int kWord = static_cast<int>(ops::kQ4CodesPerWord);  // codes per 32-bit load
-
-// Q4Weights as a kernel argument.
-struct Q4View {
-    const uint8_t* codes;
-    const uint16_t* scales;
-    const uint8_t* zeros;  // null: every zero point is 8
-    size_t row_bytes;
-    size_t groups;
-    int n;
-    int k;
-    int group_shift;  // column >> group_shift is its group
-    bool bf16;
-};
-
-// The scale and the zero point of one group.
-struct Q4Group {
-    float scale;
-    uint32_t zero;
-};
-
-__device__ __forceinline__ Q4Group read_group(const Q4View& w, size_t row, int col) {
-    const size_t g = row * w.groups + static_cast<size_t>(col >> w.group_shift);
-    const uint16_t bits = w.scales[g];
-    return {.scale = w.bf16 ? bf16_bits_to_f32_dev(bits) : f16_finite_to_f32_dev(bits),
-            .zero = w.zeros != nullptr ? w.zeros[g] : static_cast<uint32_t>(ops::kQ4SymmetricZero)};
-}
 
 // Four neighbouring values of a row of A. One 16-byte load where the row is aligned for it.
 template <bool kAligned>
@@ -184,64 +157,24 @@ __global__ void gemm_q4_kernel(Q4View w, int m, const float* a, size_t lda, floa
     }
 }
 
-// out[r, c] = scale * (code - zero), one block per weight row. A thread takes one column at a time,
-// so that a warp writes neighbouring values.
-__global__ void dequant_q4_kernel(Q4View w, size_t first_row, float* out) {
+// out[r, c] = scale * (code - zero), in FP32 or rounded to BF16 (uint16_t), one block per weight
+// row. A thread takes one column at a time, so that a warp writes neighbouring values.
+template <typename Out>
+__global__ void dequant_q4_kernel(Q4View w, size_t first_row, Out* out) {
     const size_t r = blockIdx.x;
     const uint8_t* codes = w.codes + (first_row + r) * w.row_bytes;
-    float* row = out + r * static_cast<size_t>(w.k);
+    Out* row = out + r * static_cast<size_t>(w.k);
     for (int c = static_cast<int>(threadIdx.x); c < w.k; c += static_cast<int>(blockDim.x)) {
         const uint32_t code = (codes[c / 2] >> (4 * (c % 2))) & 0xFU;
         const Q4Group g = read_group(w, first_row + r, c);
-        row[c] = g.scale * static_cast<float>(static_cast<int>(code) - static_cast<int>(g.zero));
+        const float value =
+            g.scale * static_cast<float>(static_cast<int>(code) - static_cast<int>(g.zero));
+        if constexpr (sizeof(Out) == sizeof(uint16_t)) {
+            row[c] = f32_to_bf16_bits_dev(value);
+        } else {
+            row[c] = value;
+        }
     }
-}
-
-Status refuse(const ops::Device& device, const char* op, std::string_view why) {
-    return Status::invalid_argument(device.id() + ": " + op + ": " + std::string(why));
-}
-
-Status check_weights(const ops::Device& device, const char* op, const Q4Weights& w) {
-    if (const std::string_view why = ops::q4_problem(w); !why.empty()) {
-        return refuse(device, op, why);
-    }
-    if (w.n > static_cast<size_t>(INT_MAX) || w.stride > static_cast<size_t>(INT_MAX)) {
-        return refuse(device, op, "size over INT_MAX");
-    }
-    return {};
-}
-
-Status check_gemm(const ops::Device& device, const char* op, const GemmQ4Args& g) {
-    if (g.a == nullptr || g.c == nullptr || g.lda < g.w.k || g.ldc < g.w.n) {
-        return refuse(device, op, "null buffer or leading dimension too small");
-    }
-    return check_weights(device, op, g.w);
-}
-
-// Makes `device` the current one of this thread.
-Status make_current(const ops::Device& device, const char* op) {
-    const int ordinal = device_ordinal(device);
-    if (ordinal < 0) {
-        return refuse(device, op, "needs a GPU device");
-    }
-    return to_status(static_cast<cudaError_t>(use_device(ordinal)),
-                     device.id() + ": cudaSetDevice");
-}
-
-Q4View view_of(const Q4Weights& w) {
-    int shift = 31;  // one group: every column is in group 0
-    if (w.group < w.k) {
-        shift = w.group == 32 ? 5 : w.group == 64 ? 6 : 7;
-    }
-    return {.codes = w.codes,
-            .scales = w.scales,
-            .zeros = w.zeros,
-            .row_bytes = w.stride / 2,
-            .groups = w.groups(),
-            .n = static_cast<int>(w.n),
-            .k = static_cast<int>(w.k),
-            .group_shift = shift,
-            .bf16 = w.scale_type == DType::kBF16};
 }
 
 // Queues the product for the rows [first, first + rows) of A in tiles of kRows x kOutputs.
@@ -264,6 +197,23 @@ Status launch(const ops::Device& device, const GemmQ4Args& g, size_t first, size
             view_of(g.w), static_cast<int>(rows), a, g.lda, g.beta, c, g.ldc);
     }
     return to_status(cudaGetLastError(), device.id() + ": gemm_q4_direct launch");
+}
+
+template <typename Out>
+Status dequant(ops::Device& device, const char* op, const Q4Weights& w, size_t first_row,
+               size_t rows, Out* out, ops::Stream& stream) {
+    if (rows == 0) {
+        return {};
+    }
+    if (out == nullptr || first_row >= w.n || rows > w.n - first_row) {
+        return refuse(device, op, "null output or rows outside the weights");
+    }
+    ULIE_RETURN_IF_ERROR(check_weights(device, op, w));
+    ULIE_RETURN_IF_ERROR(make_current(device, op));
+    dequant_q4_kernel<Out>
+        <<<static_cast<unsigned>(rows), kBlock, 0,
+           static_cast<cudaStream_t>(stream.native_handle())>>>(view_of(w), first_row, out);
+    return to_status(cudaGetLastError(), device.id() + ": " + op + " launch");
 }
 
 }  // namespace
@@ -302,19 +252,12 @@ Status gemm_q4_direct(ops::Device& device, const GemmQ4Args& g, ops::Stream& str
 
 Status dequant_q4(ops::Device& device, const Q4Weights& w, size_t first_row, size_t rows,
                   float* out, ops::Stream& stream) {
-    constexpr const char* kOp = "dequant_q4";
-    if (rows == 0) {
-        return {};
-    }
-    if (out == nullptr || first_row >= w.n || rows > w.n - first_row) {
-        return refuse(device, kOp, "null output or rows outside the weights");
-    }
-    ULIE_RETURN_IF_ERROR(check_weights(device, kOp, w));
-    ULIE_RETURN_IF_ERROR(make_current(device, kOp));
-    dequant_q4_kernel<<<static_cast<unsigned>(rows), kBlock, 0,
-                        static_cast<cudaStream_t>(stream.native_handle())>>>(view_of(w), first_row,
-                                                                             out);
-    return to_status(cudaGetLastError(), device.id() + ": dequant_q4 launch");
+    return dequant(device, "dequant_q4", w, first_row, rows, out, stream);
+}
+
+Status dequant_q4_bf16(ops::Device& device, const Q4Weights& w, size_t first_row, size_t rows,
+                       uint16_t* out, ops::Stream& stream) {
+    return dequant(device, "dequant_q4_bf16", w, first_row, rows, out, stream);
 }
 
 Status gemm_q4_widen(ops::Device& device, const GemmQ4Args& g, const Q4WidenWork& work,
@@ -344,6 +287,39 @@ Status gemm_q4_widen(ops::Device& device, const GemmQ4Args& g, const Q4WidenWork
                                  .ldc = g.ldc};
         ULIE_RETURN_IF_ERROR(work.vendor ? gemm_vendor(device, part, stream)
                                          : gemm_generic(device, part, stream));
+    }
+    return {};
+}
+
+Status gemm_q4_widen_bf16(ops::Device& device, const GemmQ4Args& g, const Q4WidenBf16Work& work,
+                          ops::Stream& stream) {
+    constexpr const char* kOp = "gemm_q4_widen_bf16";
+    if (g.m == 0 || g.w.n == 0) {
+        return {};
+    }
+    ULIE_RETURN_IF_ERROR(check_gemm(device, kOp, g));
+    const size_t step = work.rows == nullptr ? 0 : work.values / g.w.k;
+    if (step == 0) {
+        return refuse(device, kOp, "the scratch memory holds less than one row");
+    }
+    for (size_t at = 0; at < g.w.n; at += step) {
+        const size_t rows = std::min(step, g.w.n - at);
+        ULIE_RETURN_IF_ERROR(dequant_q4_bf16(device, g.w, at, rows, work.rows, stream));
+        // The vendor path rounds A again for every part. That is little work next to the product.
+        const GemmW16Args part{.m = g.m,
+                               .n = rows,
+                               .k = g.w.k,
+                               .a = g.a,
+                               .lda = g.lda,
+                               .w = work.rows,
+                               .ldw = g.w.k,
+                               .w_dtype = DType::kBF16,
+                               .beta = g.beta,
+                               .c = g.c + at,
+                               .ldc = g.ldc,
+                               .a16 = work.a16};
+        ULIE_RETURN_IF_ERROR(work.vendor ? gemm_w16_vendor(device, part, stream)
+                                         : gemm_w16_generic(device, part, stream));
     }
     return {};
 }

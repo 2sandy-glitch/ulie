@@ -410,7 +410,8 @@ Status GpuLlamaModel::select_q4(const ops::OpsRegistry& registry,
                              {{"device", device_->id()},
                               {"few_rows", std::string(q4_.kernel(1))},
                               {"many_rows", std::string(q4_.many)},
-                              {"few_rows_max", static_cast<int64_t>(q4_.direct_rows)}});
+                              {"few_rows_max", static_cast<int64_t>(q4_.direct_rows)},
+                              {"most_rows", std::string(q4_.kernel(ops::kQ4NoLimit))}});
     }
     return {};
 }
@@ -679,19 +680,24 @@ Status GpuLlamaModel::allocate_step_buffers() {
     ULIE_ASSIGN_OR_RETURN(gate_, alloc_floats(t * s.intermediate));
     ULIE_ASSIGN_OR_RETURN(up_, alloc_floats(t * s.intermediate));
     ULIE_ASSIGN_OR_RETURN(picked_, alloc_floats(lim.max_seqs * s.hidden));
+    // The widest input of a projection.
+    const std::size_t widest = std::max({s.hidden, s.heads * s.head_dim, s.intermediate});
     if (weight_dtype_ != DType::kF32) {
-        // GemmEx scratch: the widest GEMM input of a step (or of the LM-head rows), in 16 bits.
-        const std::size_t widest =
-            has_half_projection() ? std::max({s.hidden, s.heads * s.head_dim, s.intermediate}) : 0;
-        const std::size_t elems = std::max(t * widest, lim.max_seqs * s.hidden);
-        ULIE_ASSIGN_OR_RETURN(ops::Buffer b, device_->alloc(elems * sizeof(uint16_t)));
-        a16_ = static_cast<uint16_t*>(b.data());
-        buffers_.push_back(std::move(b));
+        // Activations in 16 bits: the LM-head rows and the inputs of 16-bit projections for GemmEx,
+        // the inputs of INT4 projections for q4_tensor_core, which wants whole tiles.
+        a16_values_ = std::max(has_half_projection() ? t * widest : 0, lim.max_seqs * s.hidden);
+        if (weight_dtype_ == DType::kI4 && q4_.uses(ops::kQ4TensorCore, t)) {
+            a16_values_ = std::max(a16_values_, ulie::gpu::q4_tile_values(t, widest));
+        }
+        if (weight_dtype_ == DType::kI4 && q4_.uses(ops::kQ4WidenBf16, t)) {
+            a16_values_ = std::max(a16_values_, t * widest);
+        }
+        ULIE_ASSIGN_OR_RETURN(a16_, alloc_raw<uint16_t>(a16_values_));
     }
     if ((weight_dtype_ == DType::kI8 && t > kQ8DirectTokens) ||
-        (weight_dtype_ == DType::kI4 && q4_.kernel(t) == ops::kQ4Widen)) {
-        const std::size_t one_row = std::max({s.hidden, s.heads * s.head_dim, s.intermediate});
-        wide_floats_ = std::max(ulie::gpu::kWidenFloats, one_row);
+        (weight_dtype_ == DType::kI4 &&
+         (q4_.uses(ops::kQ4Widen, t) || q4_.uses(ops::kQ4WidenBf16, t)))) {
+        wide_floats_ = std::max(ulie::gpu::kWidenFloats, widest);
         ULIE_ASSIGN_OR_RETURN(wide_, alloc_floats(wide_floats_));
     }
     logits_buffer_ = buffers_.size();
@@ -901,8 +907,21 @@ Status GpuLlamaModel::linear_q4(const float* x, std::size_t rows,
                                 const ulie::gpu::Q4Weights& weight, float beta, float* y) {
     const ulie::gpu::GemmQ4Args g{
         .m = rows, .a = x, .lda = weight.k, .w = weight, .beta = beta, .c = y, .ldc = weight.n};
-    if (q4_.kernel(rows) == ops::kQ4Direct) {
+    const std::string_view kernel = q4_.kernel(rows);
+    if (kernel == ops::kQ4Direct) {
         return ulie::gpu::gemm_q4_direct(*device_, g, *stream_);
+    }
+    if (kernel == ops::kQ4TensorCore) {
+        return ulie::gpu::gemm_q4_tensor_core(*device_, g, {a16_, a16_values_}, *stream_);
+    }
+    if (kernel == ops::kQ4WidenBf16) {
+        constexpr std::size_t kPerFloat = sizeof(float) / sizeof(uint16_t);
+        return ulie::gpu::gemm_q4_widen_bf16(*device_, g,
+                                             {.rows = reinterpret_cast<uint16_t*>(wide_),
+                                              .values = wide_floats_ * kPerFloat,
+                                              .a16 = a16_,
+                                              .vendor = vendor_gemm16_},
+                                             *stream_);
     }
     return ulie::gpu::gemm_q4_widen(
         *device_, g, {.rows = wide_, .floats = wide_floats_, .vendor = vendor_gemm_}, *stream_);

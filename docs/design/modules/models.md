@@ -524,6 +524,7 @@ kernels are on the [kernels](kernels.md) page. No GPU has run it yet.
 | Not in INT4 | Embedding and LM head, and a projection the file left as a float: 16 bits. Norms and biases: FP32 |
 | Setting | `auto` or `int4`; other values are refused for these checkpoints, `int4` for all others |
 | Scratch memory | 32 MB for widened rows, only when a step may have more rows than `q4_direct` takes |
+| Scratch memory with `q4_tensor_core` (T48) | In place of the 32 MB: the activations in BF16 tiles, `q4_tile_values(max tokens, widest projection)` values of 2 bytes. That is 38 MiB for 2,048 tokens and 9,728 columns |
 
 ## As built (T49, branch feat/T49-memory-fit)
 

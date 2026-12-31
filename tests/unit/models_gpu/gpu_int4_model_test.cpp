@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// gpu_int4_model_test.cpp: tiny GPTQ and AWQ checkpoints on the GPU (T47) against the CPU model,
-// which widens the same files to FP32 exactly. A step of 40 tokens widens the weights on the GPU,
-// steps of one token multiply from the packed ones. The memory plan (T49) must know such a
-// checkpoint to the byte. Skips without a GPU.
+// gpu_int4_model_test.cpp: tiny GPTQ and AWQ checkpoints on the GPU (T47, T48) against the CPU
+// model, which widens the same files to FP32 exactly. Steps of up to 32 tokens multiply from the
+// packed weights (q4_direct), a step of 40 tokens uses the kernel for many rows. The memory plan
+// (T49) must know such a checkpoint to the byte. Skips without a GPU.
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include "backends/cpu/cpu_kernels.h"
 #include "gpu_device.h"
 #include "int4_test_util.h"
 #include "loader_test_util.h"
@@ -61,6 +62,10 @@ constexpr std::size_t kVocab = 64;
 // The LM head stays in 16 bits. The vendor GEMM also rounds its activations to 16 bits, which the
 // CPU does not do; ULIE's own GEMM keeps them in FP32, so its logits can be compared.
 const std::vector<ForcedImpl> kGenericGemm = {{.op = OpKind::kGemm, .impl = "generic"}};
+
+// The largest difference for a run that rounds activations to 16 bits before a product, as a share
+// of the largest value of a row.
+constexpr float kRounded = 0.02F;
 
 // One tiny checkpoint: hidden 64, 2 layers, 4 heads of 16 over 2 KV heads.
 struct Checkpoint {
@@ -112,6 +117,16 @@ struct Checkpoint {
         return std::string(family) + (awq ? " awq" : " gptq") + " group " + std::to_string(group) +
                (symmetric ? " symmetric" : "") + (zero_biases ? " zero biases" : "");
     }
+};
+
+const std::vector<Checkpoint> kCheckpoints = {
+    {.family = "qwen3"},  // the last group of the MLP output has 16 columns
+    {.family = "qwen2", .symmetric = true},
+    {.family = "llama", .group = -1},
+    {.family = "qwen3", .group = 128, .mlp = 160},
+    {.family = "qwen2", .awq = true, .mlp = 128},
+    {.family = "llama", .awq = true, .group = 64, .mlp = 128},
+    {.family = "qwen2", .symmetric = true, .zero_biases = true},
 };
 
 // Writes the checkpoint; the projection `plain` (without ".weight") stays an ordinary float weight.
@@ -173,16 +188,19 @@ struct Output {
     std::vector<std::vector<float>> logits;
 };
 
-// Steps of one sequence: a prompt of 40 tokens, then `decode` single tokens.
+// The steps of one sequence, by their number of tokens.
+using Steps = std::vector<std::size_t>;
+const Steps kLongPrompt = {40, 1, 1, 1};
+const Steps kUpTo32 = {32, 8, 1, 1, 1};
+
 template <class Forward>
-Output run(const Forward& forward, int decode, bool traced) {
+Output run(const Forward& forward, const Steps& steps, bool traced) {
     Output out;
     std::vector<int32_t> blocks(16);
     std::iota(blocks.rbegin(), blocks.rend(), 0);
     const std::vector<int32_t> indptr{0, 16};
     int32_t at = 0;
-    for (int step = 0; step <= decode; ++step) {
-        const std::size_t n = step == 0 ? 40 : 1;
+    for (const std::size_t n : steps) {
         std::vector<int32_t> ids(n);
         std::vector<int32_t> positions(n);
         for (std::size_t i = 0; i < n; ++i, ++at) {
@@ -207,8 +225,43 @@ Output run(const Forward& forward, int decode, bool traced) {
     return out;
 }
 
-Output run_cpu(const TempDir& dir, int decode) {
-    const auto cpu = LlamaCpuModel::load(dir.path(), nullptr);
+// The CPU's GEMM after the rounding that a GPU kernel gives its activations.
+void gemm_bf16(const ulie::cpu::GemmArgs& g) {
+    ASSERT_FALSE(g.trans_a);
+    std::vector<float> a(g.m * g.k);
+    for (std::size_t r = 0; r < g.m; ++r) {
+        for (std::size_t c = 0; c < g.k; ++c) {
+            a[(r * g.k) + c] = ulie::bf16_bits_to_f32(ulie::f32_to_bf16_bits(g.a[(r * g.lda) + c]));
+        }
+    }
+    ulie::cpu::GemmArgs rounded = g;
+    rounded.a = a.data();
+    rounded.lda = g.k;
+    ulie::cpu::gemm_blocked(rounded);
+}
+
+// The same with the weights rounded to BF16, for q4_widen_bf16: the vendor GEMM takes A in BF16
+// too, ULIE's own one in FP32.
+template <bool kRoundA>
+void gemm_bf16_weights(const ulie::cpu::GemmArgs& g) {
+    ASSERT_TRUE(g.trans_b);
+    std::vector<float> b(g.n * g.k);
+    for (std::size_t r = 0; r < g.n; ++r) {
+        for (std::size_t c = 0; c < g.k; ++c) {
+            b[(r * g.k) + c] = ulie::bf16_bits_to_f32(ulie::f32_to_bf16_bits(g.b[(r * g.ldb) + c]));
+        }
+    }
+    ulie::cpu::GemmArgs rounded = g;
+    rounded.b = b.data();
+    rounded.ldb = g.k;
+    kRoundA ? gemm_bf16(rounded) : ulie::cpu::gemm_blocked(rounded);
+}
+
+Output run_cpu(const TempDir& dir, const Steps& steps,
+               ulie::cpu::GemmFn gemm = ulie::cpu::cpu_kernels().gemm) {
+    ulie::cpu::CpuKernels kernels = ulie::cpu::cpu_kernels();
+    kernels.gemm = gemm;
+    const auto cpu = LlamaCpuModel::load(dir.path(), nullptr, kernels);
     if (!cpu.ok()) {
         ADD_FAILURE() << cpu.status().to_string();
         return {};
@@ -222,13 +275,13 @@ Output run_cpu(const TempDir& dir, int decode) {
         [&](const PagedBatch& batch, std::span<float> logits, const TraceFn* trace) {
             return cpu->forward_paged(batch, *cache, logits, trace);
         },
-        decode, true);
+        steps, true);
 }
 
-Output run_gpu(GpuLlamaModel& gpu, int decode, bool traced = true) {
+Output run_gpu(GpuLlamaModel& gpu, const Steps& steps, bool traced = true) {
     return run([&](const PagedBatch& batch, std::span<float> logits,
                    const TraceFn* trace) { return gpu.forward_paged(batch, logits, trace); },
-               decode, traced);
+               steps, traced);
 }
 
 // The largest difference against `share` of the largest value: 5e-5 for the same FP32 maths in
@@ -265,19 +318,24 @@ protected:
         return gpu.ok() ? std::move(gpu).value() : nullptr;
     }
 
+    // With one INT4 kernel for every number of rows. The LM head then runs on the vendor GEMM, so
+    // tests compare the activations and not the logits.
+    std::unique_ptr<GpuLlamaModel> load_forced(const TempDir& dir, std::string_view kernel) {
+        const std::vector<ForcedImpl> forced = {{.op = OpKind::kGemm, .impl = std::string(kernel)}};
+        return load(dir, {.forced_impls = forced});
+    }
+
+    // Why this GPU has no q4_tensor_core, or "" when it has.
+    [[nodiscard]] std::string no_tensor_cores() const {
+        return ulie::ops::missing_caps(ulie::ops::kQ4TensorCoreNeeds, device_->caps());
+    }
+
     std::unique_ptr<ulie::ops::Device> device_;
 };
 
+// q4_direct sums in FP32 like the CPU, and so does the LM head: the logits must agree too.
 TEST_F(GpuInt4Model, EqualsTheCpuModelOnTheSameCheckpoint) {
-    for (const Checkpoint& c : {
-             Checkpoint{.family = "qwen3"},  // the last group of the MLP output has 16 columns
-             Checkpoint{.family = "qwen2", .symmetric = true},
-             Checkpoint{.family = "llama", .group = -1},
-             Checkpoint{.family = "qwen3", .group = 128, .mlp = 160},
-             Checkpoint{.family = "qwen2", .awq = true, .mlp = 128},
-             Checkpoint{.family = "llama", .awq = true, .group = 64, .mlp = 128},
-             Checkpoint{.family = "qwen2", .symmetric = true, .zero_biases = true},
-         }) {
+    for (const Checkpoint& c : kCheckpoints) {
         SCOPED_TRACE(c.text());
         const TempDir dir;
         const std::size_t bytes = write_checkpoint(dir, c);
@@ -285,25 +343,82 @@ TEST_F(GpuInt4Model, EqualsTheCpuModelOnTheSameCheckpoint) {
         ASSERT_TRUE(gpu);
         EXPECT_EQ(gpu->weight_dtype(), DType::kI4);
         EXPECT_EQ(gpu->weight_bytes(), bytes);
-        const Output want = run_cpu(dir, 3);
-        const Output got = run_gpu(*gpu, 3);
+        const Output want = run_cpu(dir, kUpTo32);
+        const Output got = run_gpu(*gpu, kUpTo32);
         expect_close(got.trace, want.trace);
         expect_close(got.logits, want.logits);
     }
 }
 
-// Each kernel serves every number of rows when it is forced. The LM head then runs on the vendor
-// GEMM, so the activations are compared.
+// Each kernel serves every number of rows when it is forced.
 TEST_F(GpuInt4Model, ForcedKernelsGiveTheSameActivations) {
-    const TempDir dir;
-    write_checkpoint(dir, {.family = "qwen3"});
-    const Output want = run_cpu(dir, 3);
-    for (const char* name : {"q4_direct", "q4_widen"}) {
-        SCOPED_TRACE(name);
-        const std::vector<ForcedImpl> forced = {{.op = OpKind::kGemm, .impl = name}};
-        const auto gpu = load(dir, {.forced_impls = forced});
+    for (const Checkpoint& c : kCheckpoints) {
+        const TempDir dir;
+        write_checkpoint(dir, c);
+        const Output want = run_cpu(dir, kLongPrompt);
+        for (const std::string_view name : {ulie::ops::kQ4Direct, ulie::ops::kQ4Widen}) {
+            SCOPED_TRACE(c.text() + " " + std::string(name));
+            const auto gpu = load_forced(dir, name);
+            ASSERT_TRUE(gpu);
+            expect_close(run_gpu(*gpu, kLongPrompt).trace, want.trace);
+        }
+    }
+}
+
+// q4_tensor_core rounds the activations to BF16, for the prompt and, when forced, for one token.
+// The CPU model does the same here: these random models amplify that rounding to several percent,
+// which would hide a mistake. What is left are values that round to different sides.
+TEST_F(GpuInt4Model, TensorCoresStayCloseToTheCpuModel) {
+    if (!no_tensor_cores().empty()) {
+        GTEST_SKIP() << device_->id() << " uses q4_widen: " << no_tensor_cores();
+    }
+    for (const Checkpoint& c : kCheckpoints) {
+        SCOPED_TRACE(c.text());
+        const TempDir dir;
+        write_checkpoint(dir, c);
+        const auto gpu = load_forced(dir, ulie::ops::kQ4TensorCore);
         ASSERT_TRUE(gpu);
-        expect_close(run_gpu(*gpu, 3).trace, want.trace);
+        expect_close(run_gpu(*gpu, kLongPrompt).trace, run_cpu(dir, kLongPrompt, gemm_bf16).trace,
+                     kRounded);
+    }
+}
+
+// q4_widen_bf16 rounds the weights, and the vendor GEMM the activations.
+TEST_F(GpuInt4Model, WideningToBf16StaysCloseToTheCpuModel) {
+    if (!no_tensor_cores().empty()) {
+        GTEST_SKIP() << device_->id() << " widens to FP32: " << no_tensor_cores();
+    }
+    for (const Checkpoint& c : kCheckpoints) {
+        SCOPED_TRACE(c.text());
+        const TempDir dir;
+        write_checkpoint(dir, c);
+        const auto gpu = load_forced(dir, ulie::ops::kQ4WidenBf16);
+        ASSERT_TRUE(gpu);
+        const bool vendor = gpu->gemm_name() != "generic";
+        const Output want =
+            run_cpu(dir, kLongPrompt, vendor ? gemm_bf16_weights<true> : gemm_bf16_weights<false>);
+        expect_close(run_gpu(*gpu, kLongPrompt).trace, want.trace, kRounded);
+    }
+}
+
+// Without a forced kernel a step has the bits of q4_direct up to 32 rows. Above them it has those
+// of q4_tensor_core, or of q4_widen on a GPU without BF16 tensor cores.
+TEST_F(GpuInt4Model, PicksTheKernelByTheNumberOfRows) {
+    const TempDir dir;
+    write_checkpoint(dir, {.family = "qwen2", .awq = true, .mlp = 128});
+    const auto trace = [&](std::string_view kernel, const Steps& steps) {
+        const auto gpu = kernel.empty() ? load(dir, {}) : load_forced(dir, kernel);
+        return gpu ? run_gpu(*gpu, steps).trace : std::vector<std::vector<float>>{};
+    };
+    EXPECT_EQ(trace("", {32, 1}), trace(ulie::ops::kQ4Direct, {32, 1}));
+    const auto above = trace("", {33});
+    const auto widen = trace(ulie::ops::kQ4Widen, {33});
+    EXPECT_NE(above, trace(ulie::ops::kQ4Direct, {33}));
+    if (no_tensor_cores().empty()) {
+        EXPECT_EQ(above, trace(ulie::ops::kQ4TensorCore, {33}));
+        EXPECT_NE(above, widen);
+    } else {
+        EXPECT_EQ(above, widen);
     }
 }
 
@@ -312,17 +427,18 @@ TEST_F(GpuInt4Model, AProjectionMayStayFloat) {
     const TempDir dir;
     const std::size_t bytes =
         write_checkpoint(dir, {.family = "qwen3"}, "model.layers.1.mlp.down_proj");
-    const Output want = run_cpu(dir, 3);
+    const Output want = run_cpu(dir, kUpTo32);
     const auto exact = load(dir, {.forced_impls = kGenericGemm});
     ASSERT_TRUE(exact);
     EXPECT_EQ(exact->weight_bytes(), bytes);
-    const Output got = run_gpu(*exact, 3);
+    const Output got = run_gpu(*exact, kUpTo32);
     expect_close(got.trace, want.trace);
     expect_close(got.logits, want.logits);
     // The vendor GEMM rounds the activations of this projection first (scratch memory for 64 rows).
-    const auto rounded = load(dir, {});
+    // The other projections stay in FP32, so that this is the only rounding.
+    const auto rounded = load_forced(dir, ulie::ops::kQ4Widen);
     ASSERT_TRUE(rounded);
-    expect_close(run_gpu(*rounded, 3).trace, want.trace, 0.02F);
+    expect_close(run_gpu(*rounded, kLongPrompt).trace, run_cpu(dir, kLongPrompt).trace, kRounded);
 }
 
 // The start-up log states the plan first and what was allocated last: the same number for every
@@ -398,18 +514,26 @@ TEST_F(GpuInt4Model, OneThatDoesNotFitIsRefused) {
     EXPECT_EQ(device_->memory_stats().allocated, before.allocated);
 }
 
+// With the kernels that the engine picks, and with q4_tensor_core for single tokens too (a GPU
+// without it falls back to the first case).
 TEST_F(GpuInt4Model, DecodeGraphsReplayTheSameBits) {
     const TempDir dir;
     write_checkpoint(dir, {.family = "qwen3", .awq = true, .mlp = 128});
-    const auto eager = load(dir, {.decode_graphs = DecodeGraphs::kOff});
-    const auto graphs = load(dir, {.decode_graphs = DecodeGraphs::kOn});
-    ASSERT_TRUE(eager && graphs);
-    const Output want = run_gpu(*eager, 20, false);
-    for (int pass = 0; pass < 3; ++pass) {
-        EXPECT_EQ(run_gpu(*graphs, 20, false).logits, want.logits);
+    Steps steps(21, 1);
+    steps.front() = 40;
+    const std::vector<ForcedImpl> tensor_core = {
+        {.op = OpKind::kGemm, .impl = std::string(ulie::ops::kQ4TensorCore)}};
+    for (const std::vector<ForcedImpl>& forced : {std::vector<ForcedImpl>{}, tensor_core}) {
+        const auto eager = load(dir, {.forced_impls = forced, .decode_graphs = DecodeGraphs::kOff});
+        const auto graphs = load(dir, {.forced_impls = forced, .decode_graphs = DecodeGraphs::kOn});
+        ASSERT_TRUE(eager && graphs);
+        const Output want = run_gpu(*eager, steps, false);
+        for (int pass = 0; pass < 3; ++pass) {
+            EXPECT_EQ(run_gpu(*graphs, steps, false).logits, want.logits);
+        }
+        EXPECT_TRUE(graphs->graph_stats().enabled);
+        EXPECT_GT(graphs->graph_stats().launches, 0U);
     }
-    EXPECT_TRUE(graphs->graph_stats().enabled);
-    EXPECT_GT(graphs->graph_stats().launches, 0U);
 }
 
 TEST_F(GpuInt4Model, RefusesWhatItCannotRun) {
