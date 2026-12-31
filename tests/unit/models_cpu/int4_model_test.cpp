@@ -274,7 +274,7 @@ std::vector<StTensor> missing_biases(const std::vector<StTensor>& tensors) {
             continue;
         }
         std::vector<float> zeros(static_cast<std::size_t>(t.shape[1]));
-        zeros.back() = -0.0F;
+        zeros.at(0) = -0.0F;
         const std::size_t type = out.size() % 3;
         out.push_back(type == 0 ? f32(name, {t.shape[1]}, zeros) : f16(name, {t.shape[1]}, zeros));
         if (type == 1) {
