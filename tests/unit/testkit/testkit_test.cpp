@@ -207,8 +207,8 @@ ulie::testkit::GoldenSet scripted_set() {
 }
 
 // A "model" whose top token after a step of `n` cached tokens is script[n].
-std::vector<Check> run_scripted(const std::vector<int32_t>& picks, bool near_ties) {
-    const ulie::testkit::GoldenSet set = scripted_set();
+std::vector<Check> run_scripted(const std::vector<int32_t>& picks, bool near_ties,
+                                const ulie::testkit::GoldenSet& set = scripted_set()) {
     std::size_t step = 0;
     std::vector<Check> checks;
     ulie::testkit::run_golden(
@@ -248,6 +248,17 @@ TEST(GoldenCheck, ADivergenceThatIsNotANearTieFails) {
     const auto checks = run_scripted({9, 5, 6}, true);  // step 0 has gap 0.5
     EXPECT_EQ(checks[0].status, "fail");
     EXPECT_NE(checks[0].detail.find("not a near-tie"), std::string::npos) << checks[0].detail;
+}
+
+TEST(GoldenCheck, AWrongIdSaysWhoGaveTheRightOne) {
+    const auto hf = run_scripted({4, 7, 0}, false);
+    EXPECT_NE(hf[0].detail.find("got id 7, Hugging Face gives 5"), std::string::npos)
+        << hf[0].detail;
+    ulie::testkit::GoldenSet set = scripted_set();
+    set.file = "scripted.gguf";
+    const auto gguf = run_scripted({4, 7, 0}, false, set);
+    EXPECT_NE(gguf[0].detail.find("got id 7, llama.cpp gives 5"), std::string::npos)
+        << gguf[0].detail;
 }
 
 // Writes a safetensors file with topk_ids (i32) and topk_values (f32), both [steps, k].
@@ -369,6 +380,48 @@ TEST(GoldenCheck, AMissingOrMalformedTopKFileIsAnError) {
               ulie::ErrorCode::kParseError);
 }
 
+// The fields of a reference that llama.cpp made from a GGUF file (RFC-0009 section 8): the file
+// and its hash, and neither a model name nor a near-tie gap.
+TEST(GoldenCheck, ReadsTheReferenceOfAGgufFile) {
+    TempDir dir;
+    fs::create_directories(dir.path() / "small-q8");
+    json manifest = {{"llama_cpp", "v1.2.0 (7b923e60af99239b876f33c192b736623ab573cf)"},
+                     {"repo", "org/name-GGUF"},
+                     {"revision", "abc"},
+                     {"file", "small-Q8_0.gguf"},
+                     {"sha256", std::string(64, 'a')},
+                     {"command", "llama-server -m small-Q8_0.gguf"},
+                     {"settings", {{"temperature", 0.0}, {"cache_type_k", "f32"}}},
+                     {"prompts", json::array({{{"id", "p"},
+                                               {"input_ids", {1, 2}},
+                                               {"generated_ids", {3, 4}},
+                                               {"second_ids", {5, 6}},
+                                               {"top2_gaps", {0.5, 0.25}}}})}};
+    const fs::path file = dir.path() / "small-q8" / "llama_cpp_greedy.json";
+    const auto load = [&](const fs::path& golden) {
+        std::ofstream(file) << manifest.dump();
+        return ulie::testkit::load_golden(golden);
+    };
+    const auto set = load(file);  // a manifest of another name is given by its path
+    ASSERT_TRUE(set.ok()) << set.status().to_string();
+    EXPECT_EQ(set->model, "small-q8");
+    EXPECT_EQ(set->repo, "org/name-GGUF");
+    EXPECT_EQ(set->file, "small-Q8_0.gguf");
+    EXPECT_EQ(set->sha256, std::string(64, 'a'));
+    EXPECT_TRUE(set->is_gguf());
+    ASSERT_EQ(set->prompts.size(), 1U);
+    EXPECT_EQ(set->prompts[0].want, (std::vector<int32_t>{3, 4}));
+    EXPECT_EQ(load(dir.path() / "small-q8").status().code(), ulie::ErrorCode::kNotFound)
+        << "a folder needs a manifest.json";
+    // One without the other cannot be checked.
+    for (const char* key : {"file", "sha256"}) {
+        const json saved = manifest;
+        manifest.erase(key);
+        EXPECT_EQ(load(file).status().code(), ulie::ErrorCode::kParseError) << "without " << key;
+        manifest = saved;
+    }
+}
+
 TEST(GoldenCheck, ReadsAManifestAndTheGpuTieGap) {
     TempDir dir;
     fs::create_directories(dir.path() / "m");
@@ -381,6 +434,7 @@ TEST(GoldenCheck, ReadsAManifestAndTheGpuTieGap) {
     EXPECT_EQ(set->near_tie, 0.002);
     ASSERT_EQ(set->prompts.size(), 1U);
     EXPECT_EQ(set->prompts[0].want, std::vector<int32_t>{3});
+    EXPECT_FALSE(set->is_gguf());
     EXPECT_EQ(ulie::testkit::hf_snapshot(*set).filename(), "abc");
     EXPECT_EQ(ulie::testkit::hf_snapshot(*set).parent_path().parent_path().filename(),
               "models--org--name");

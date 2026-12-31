@@ -21,7 +21,10 @@ namespace ulie::testkit {
 struct SelftestOptions {
     std::string suite = "quick";                   // "quick": small grids, 2 prompts; "full": all
     std::vector<std::filesystem::path> goldens{};  // golden folders (manifest.json each)
-    std::string simd_request{};                    // cpu-simd setting
+    // The model of the golden, when there is one golden: a folder or a GGUF file. Empty: the pinned
+    // revision in the Hugging Face cache.
+    std::filesystem::path model{};
+    std::string simd_request{};                       // cpu-simd setting
     std::span<const ops::ForcedImpl> forced_impls{};  // force-impl setting (CPU kernels)
     Logger* logger = nullptr;
 };

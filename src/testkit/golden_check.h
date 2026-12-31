@@ -39,13 +39,19 @@ struct LogitLimit {
 };
 
 struct GoldenSet {
-    std::string model;     // manifest "model", for example "qwen3-0.6b"
+    std::string model;     // manifest "model", for example "qwen3-0.6b"; else the folder's name
     std::string repo;      // Hugging Face repo id
     std::string revision;  // pinned commit
+    // The reference of a GGUF model (RFC-0009 section 8) names the file in the repo that it was
+    // made from, and the file's SHA-256. Both are empty for a safetensors model.
+    std::string file;
+    std::string sha256;
     std::vector<GoldenPrompt> prompts;
     double near_tie = 0.0;  // GPU rule: a divergence at a step with gap below this is allowed
     // GPU rule for the FP32 top-k logits; nullopt when tolerances.json has none (not checked).
     std::optional<LogitLimit> gpu_logits;
+
+    [[nodiscard]] bool is_gguf() const noexcept { return !file.empty(); }
 };
 
 // Reads <dir>/manifest.json, each prompt's top-k logits from the file it names, and the GPU
