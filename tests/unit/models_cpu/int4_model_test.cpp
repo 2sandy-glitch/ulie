@@ -15,11 +15,15 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include "backends/cpu/cpu_features.h"
+#include "backends/cpu/cpu_kernels.h"
 #include "engine/generate/greedy_generate.h"
 #include "int4_test_util.h"
 #include "loader_test_util.h"
 #include "models/cpu/llama_cpu_model.h"
+#include "models/cpu/open_model.h"
 #include "models/int4_checkpoint.h"
+#include "models/model_files.h"
 #include "tiny_model_util.h"
 #include "ulie/dtype.h"
 #include "ulie/loader.h"
@@ -175,6 +179,23 @@ TEST(Int4Model, EveryFormatEqualsItsFloatTwin) {
     const Output got = run(Kind::kGptqActOrder, true);
     EXPECT_EQ(got.tokens, reordered.tokens);
     EXPECT_EQ(got.logits, reordered.logits);
+}
+
+// generate, serve, bench and selftest open every model this way (RFC-0009).
+TEST(Int4Model, TheCommandsOpenAndLoadIt) {
+    const TempDir dir;
+    const ulie::cpu::CpuKernels kernels = ulie::cpu::select_cpu_kernels(
+        ulie::cpu::detect_cpu_features(), ulie::cpu::CpuKernelOptions{.logger = nullptr});
+    for (const Kind kind : {Kind::kGptq, Kind::kAwq}) {
+        write_checkpoint(dir, config_for(kind), tensors_for(kind, false));
+        const auto files = ulie::models::find_model_files(dir.path(), {});
+        ASSERT_TRUE(files.ok()) << files.status().to_string();
+        const auto open = ulie::models::cpu::open_model(*files);
+        ASSERT_TRUE(open.ok()) << open.status().to_string();
+        EXPECT_TRUE(open->int4);
+        const auto model = ulie::models::cpu::load_model(*open, {}, kernels, nullptr);
+        EXPECT_TRUE(model.ok()) << model.status().to_string();
+    }
 }
 
 // Tools leave chosen layers unquantised: those are plain float weights under the usual name.
