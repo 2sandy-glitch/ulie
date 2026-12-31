@@ -173,7 +173,8 @@ bool other_cpu_load() {
 
 bool other_gpu_load(const ops::MemoryStats& m) noexcept {
     constexpr uint64_t kOtherBytes = uint64_t{512} << 20;
-    return m.total - m.free > m.allocated + kOtherBytes;
+    const uint64_t used = m.total > m.free ? m.total - m.free : 0;
+    return used > m.allocated + kOtherBytes;
 }
 
 BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
