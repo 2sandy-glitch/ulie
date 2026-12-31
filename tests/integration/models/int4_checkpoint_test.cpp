@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // int4_checkpoint_test.cpp: real GPTQ and AWQ INT4 checkpoints from the Hugging Face cache (T46):
-// file hashes, every tensor, and sampled weights against tools/int4/dequant_reference.py. Each
-// model is skipped, with download instructions, when it is not on this machine.
+// file hashes, every tensor, and sampled weights against tools/int4/dequant_reference.py. The Qwen2
+// file was made with AutoGPTQ 0.6.0, which adds biases of zeros. Each model is skipped, with
+// download instructions, when it is not on this machine.
 
 #include "models/int4_checkpoint.h"
 
@@ -24,6 +25,7 @@
 #include "models/int4_weights.h"
 #include "ulie/dtype.h"
 #include "ulie/loader.h"
+#include "ulie/log.h"
 #include "ulie/model_weights.h"
 #include "ulie/status.h"
 
@@ -62,7 +64,8 @@ fs::path hub_dir() {
 struct Model {
     const char* manifest;  // under src/models/manifests, without .json
     Int4Format format;
-    std::size_t packed;  // projections stored as INT4: 7 per layer
+    std::size_t packed;           // projections stored as INT4: 7 per layer
+    std::size_t zero_biases = 0;  // of projections that have no bias in the model
 };
 
 void PrintTo(const Model& m, std::ostream* os) {
@@ -109,9 +112,16 @@ TEST_P(Int4Checkpoint, FilesMatchThePinnedRevision) {
 TEST_P(Int4Checkpoint, EveryWeightUnpacks) {
     EXPECT_EQ(config_.int4->format, GetParam().format);
     EXPECT_EQ(config_.int4->group_size, 128);
+    std::vector<std::size_t> ignored;  // biases, from each log line about them
+    ulie::Logger logger{ulie::LogOptions{
+        .level = ulie::LogLevel::kInfo, .format = ulie::LogFormat::kJson, .sink = [&](auto line) {
+            ignored.push_back(nlohmann::json::parse(line).value("tensors", std::size_t{0}));
+        }}};
     const ulie::Status s =
-        ulie::models::validate_int4_weights(config_.model, *config_.int4, *source_);
+        ulie::models::validate_int4_weights(config_.model, *config_.int4, *source_, &logger);
     ASSERT_TRUE(s.ok()) << s.to_string();
+    const std::size_t zeros = GetParam().zero_biases;
+    EXPECT_EQ(ignored, zeros == 0 ? std::vector<std::size_t>{} : std::vector<std::size_t>{zeros});
     std::size_t packed = 0;
     for (const auto& e : ulie::models::expected_weights(config_.model)) {
         const std::string module = ulie::models::int4_module(e.name, *source_);
@@ -162,7 +172,8 @@ INSTANTIATE_TEST_SUITE_P(
     Official, Int4Checkpoint,
     ::testing::Values(Model{"qwen2.5-0.5b-instruct-gptq-int4", Int4Format::kGptqV1, 24 * 7},
                       Model{"qwen2.5-0.5b-instruct-awq", Int4Format::kAwqGemm, 24 * 7},
-                      Model{"qwen3-4b-awq", Int4Format::kAwqGemm, 36 * 7}),
+                      Model{"qwen3-4b-awq", Int4Format::kAwqGemm, 36 * 7},
+                      Model{"qwen2-0.5b-instruct-gptq-int4", Int4Format::kGptqV1, 24 * 7, 24 * 4}),
     [](const auto& test) {
         std::string name = test.param.manifest;
         std::ranges::replace_if(name, [](char c) { return c == '-' || c == '.'; }, '_');

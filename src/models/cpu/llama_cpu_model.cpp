@@ -117,7 +117,7 @@ Result<LlamaCpuModel> LlamaCpuModel::load(const std::filesystem::path& model_dir
     // partly loaded store is freed by the unwind before the error is built.
     const auto load_weights = [&]() -> Result<WeightStore> {
         try {
-            return WeightStore::load(config, *source, int4);
+            return WeightStore::load(config, *source, int4, logger);
         } catch (const std::bad_alloc&) {
             std::size_t floats = 0;
             for (const ExpectedTensor& t : expected_weights(config)) {

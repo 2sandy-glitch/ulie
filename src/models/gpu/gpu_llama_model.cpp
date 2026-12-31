@@ -199,8 +199,9 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::load(const std::filesystem
     }
     ULIE_ASSIGN_OR_RETURN(const std::unique_ptr<loader::WeightSource> source,
                           loader::WeightSource::open_safetensors(model_dir));
-    ULIE_RETURN_IF_ERROR(int4 != nullptr ? validate_int4_weights(checkpoint.model, *int4, *source)
-                                         : validate_weights(checkpoint.model, *source));
+    ULIE_RETURN_IF_ERROR(int4 != nullptr
+                             ? validate_int4_weights(checkpoint.model, *int4, *source, logger)
+                             : validate_weights(checkpoint.model, *source));
     const TensorReader read = [&source, int4](const std::string& name, std::size_t rows,
                                               std::size_t cols) -> Result<HostTensor> {
         if (const std::string module = int4 != nullptr ? int4_module(name, *source) : std::string();
