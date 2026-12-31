@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // int4_model_test.cpp: whole INT4 checkpoints on the CPU: a tiny model packed as GPTQ or AWQ gives
-// the same logits and tokens as its FP32 twin, and broken checkpoints are refused (T46).
+// the same logits and tokens as its FP32 twin, also with the zero biases that AutoGPTQ adds, and
+// broken checkpoints are refused (T46).
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -19,7 +21,9 @@
 #include "models/cpu/llama_cpu_model.h"
 #include "models/int4_checkpoint.h"
 #include "tiny_model_util.h"
+#include "ulie/dtype.h"
 #include "ulie/loader.h"
+#include "ulie/log.h"
 #include "ulie/model_config.h"
 #include "ulie/model_weights.h"
 #include "ulie/status.h"
@@ -51,10 +55,18 @@ json base_config() {
       "tie_word_embeddings": false, "torch_dtype": "float16", "eos_token_id": 2})");
 }
 
+// The same sizes as Qwen2, which has a bias on q, k and v, and heads of hidden / heads = 4.
+json qwen2_config() {
+    json c = base_config();
+    c["architectures"] = {"Qwen2ForCausalLM"};
+    c["model_type"] = "qwen2";
+    c.erase("head_dim");
+    return c;
+}
+
 enum class Kind : uint8_t { kFloat, kGptq, kGptqActOrder, kGptqV2, kAwq };
 
-json config_for(Kind kind) {
-    json c = base_config();
+json config_for(Kind kind, json c = base_config()) {
     if (kind == Kind::kAwq) {
         c["quantization_config"] = {{"quant_method", "awq"},
                                     {"version", "gemm"},
@@ -76,8 +88,8 @@ json config_for(Kind kind) {
 
 // The same random model in the given form: every projection from the same codes, everything else
 // from the same floats. `act_order` picks the column groups, so a float twin exists for both.
-std::vector<StTensor> tensors_for(Kind kind, bool act_order) {
-    const auto config = ulie::models::parse_model_config(base_config().dump());
+std::vector<StTensor> tensors_for(Kind kind, bool act_order, const json& base = base_config()) {
+    const auto config = ulie::models::parse_model_config(base.dump());
     EXPECT_TRUE(config.ok()) << config.status().to_string();
     std::vector<StTensor> out;
     uint32_t seed = 1;
@@ -116,12 +128,14 @@ void write_checkpoint(const TempDir& dir, const json& config, const std::vector<
 struct Output {
     std::vector<int32_t> tokens;
     std::vector<float> logits;  // of every step
+    std::size_t weight_bytes = 0;
 };
 
-Output run(Kind kind, bool act_order) {
+Output run(const json& config, const std::vector<StTensor>& tensors,
+           ulie::Logger* logger = nullptr) {
     const TempDir dir;
-    write_checkpoint(dir, config_for(kind), tensors_for(kind, act_order));
-    const auto model = LlamaCpuModel::load(dir.path(), nullptr);
+    write_checkpoint(dir, config, tensors);
+    const auto model = LlamaCpuModel::load(dir.path(), logger);
     if (!model.ok()) {
         ADD_FAILURE() << model.status().to_string();
         return {};
@@ -139,7 +153,12 @@ Output run(Kind kind, bool act_order) {
     if (result.ok()) {
         out.tokens = result->tokens;
     }
+    out.weight_bytes = model->weights().bytes();
     return out;
+}
+
+Output run(Kind kind, bool act_order) {
+    return run(config_for(kind), tensors_for(kind, act_order));
 }
 
 TEST(Int4Model, EveryFormatEqualsItsFloatTwin) {
@@ -240,6 +259,133 @@ TEST(Int4Model, RefusesConfigAndTensorsThatDisagree) {
     expect_load_error(c, gptq, ErrorCode::kInvalidArgument, {"qzeros"});
     c["quantization_config"]["bits"] = 8;
     expect_load_error(c, gptq, ErrorCode::kUnsupported, {"config.json", "bits", "8"});
+}
+
+// AutoGPTQ up to 0.7.1 writes a bias for every packed projection, also where the model has none.
+// These are the ones that `tensors` lacks: zeros of both signs, in all three float types.
+std::vector<StTensor> missing_biases(const std::vector<StTensor>& tensors) {
+    std::vector<StTensor> out;
+    for (const StTensor& t : tensors) {
+        if (!t.name.ends_with(".scales")) {  // [groups, outputs] in every format
+            continue;
+        }
+        const std::string name = t.name.substr(0, t.name.size() - 6) + "bias";
+        if (std::ranges::any_of(tensors, [&](const StTensor& x) { return x.name == name; })) {
+            continue;
+        }
+        std::vector<float> zeros(static_cast<std::size_t>(t.shape[1]));
+        zeros.back() = -0.0F;
+        const std::size_t type = out.size() % 3;
+        out.push_back(type == 0 ? f32(name, {t.shape[1]}, zeros) : f16(name, {t.shape[1]}, zeros));
+        if (type == 1) {
+            out.back().dtype = "BF16";  // 0 and -0 have the same bits in both
+        }
+    }
+    return out;
+}
+
+std::vector<StTensor> joined(std::vector<StTensor> a, const std::vector<StTensor>& b) {
+    a.insert(a.end(), b.begin(), b.end());
+    return a;
+}
+
+// The number of biases in each log line that says some were ignored.
+struct IgnoredBiases {
+    std::vector<int64_t> lines;
+    ulie::Logger logger{ulie::LogOptions{.level = ulie::LogLevel::kInfo,
+                                         .format = ulie::LogFormat::kJson,
+                                         .sink = [this](auto text) {
+                                             const json line = json::parse(text);
+                                             if (line.at("msg") == "zero bias tensors ignored") {
+                                                 lines.push_back(line.at("tensors").get<int64_t>());
+                                             }
+                                         }}};
+};
+
+TEST(Int4Model, ZeroBiasesThatTheModelDoesNotHaveAreIgnored) {
+    struct Case {
+        json base;
+        std::size_t ignored;
+    };
+
+    // Qwen3 has no bias on its 2 x 7 projections. Qwen2 keeps its own on q, k and v.
+    for (const Case& c : {Case{base_config(), 14}, Case{qwen2_config(), 8}}) {
+        for (const Kind kind : {Kind::kGptq, Kind::kGptqV2, Kind::kAwq}) {
+            SCOPED_TRACE(c.base.at("model_type").get<std::string>() + " " +
+                         std::to_string(static_cast<int>(kind)));
+            const json config = config_for(kind, c.base);
+            const std::vector<StTensor> tensors = tensors_for(kind, false, c.base);
+            const std::vector<StTensor> zeros = missing_biases(tensors);
+            ASSERT_EQ(zeros.size(), c.ignored);
+            IgnoredBiases log;
+            const Output want = run(config, tensors, &log.logger);
+            ASSERT_EQ(want.tokens.size(), 12U);
+            EXPECT_TRUE(log.lines.empty());
+            const Output got = run(config, joined(tensors, zeros), &log.logger);
+            EXPECT_EQ(log.lines, std::vector<int64_t>{static_cast<int64_t>(c.ignored)});
+            EXPECT_EQ(got.tokens, want.tokens);
+            EXPECT_EQ(got.logits, want.logits);
+            EXPECT_EQ(got.weight_bytes, want.weight_bytes);
+        }
+    }
+}
+
+TEST(Int4Model, RefusesAnyOtherBiasThatTheModelDoesNotHave) {
+    const json config = config_for(Kind::kGptq);
+    const std::vector<StTensor> tensors = tensors_for(Kind::kGptq, false);
+    const std::string name = "model.layers.1.mlp.up_proj.bias";  // 24 outputs
+    std::vector<StTensor> others = missing_biases(tensors);
+    ASSERT_EQ(std::erase_if(others, [&](const StTensor& t) { return t.name == name; }), 1U);
+    const auto expect_refused = [&](const StTensor& bias, const std::string& why) {
+        expect_load_error(config, joined(tensors, joined(others, {bias})),
+                          ErrorCode::kInvalidArgument, {"1 problem\n", name + why});
+    };
+    const auto with = [](std::size_t at, float value) {
+        std::vector<float> v(24);
+        v[at] = value;
+        return v;
+    };
+    // The smallest numbers of each type, a large one, and one that is not a number.
+    expect_refused(f16(name, {24}, with(5, 0x1p-24F)), ": value 5 is not 0");
+    expect_refused(f32(name, {24}, with(23, -0x1p-149F)), ": value 23 is not 0");
+    expect_refused(f32(name, {24}, with(0, 2.0F)), ": value 0 is not 0");
+    StTensor bias = f16(name, {24}, with(1, std::numeric_limits<float>::quiet_NaN()));
+    expect_refused(bias, ": value 1 is not 0");
+    bias.dtype = "BF16";
+    expect_refused(bias, ": value 1 is not 0");
+    // Zeros, but not a bias of this projection.
+    expect_refused(f16(name, {16}, std::vector<float>(16)), ": shape [16], expected [24]");
+    expect_refused(f16(name, {24, 1}, std::vector<float>(24)), ": shape [24, 1], expected [24]");
+    expect_refused(i32(name, {24}, std::vector<uint32_t>(24)), ": i32, expected f32, f16 or bf16");
+}
+
+// The memory plan knows a checkpoint by its config and this layout, so it does not count them.
+TEST(Int4Model, ZeroBiasesAreNotInTheLayout) {
+    const TempDir dir;
+    const std::vector<StTensor> tensors = tensors_for(Kind::kGptq, false);
+    write_checkpoint(dir, config_for(Kind::kGptq), joined(tensors, missing_biases(tensors)));
+    const auto source = ulie::loader::WeightSource::open_safetensors(dir.path());
+    ASSERT_TRUE(source.ok()) << source.status().to_string();
+    const auto c = ulie::models::load_checkpoint_config(dir.path());
+    ASSERT_TRUE(c.ok()) << c.status().to_string();
+    ASSERT_TRUE(c->int4.has_value());
+    EXPECT_TRUE(ulie::models::int4_layout(c->model, *c->int4, **source).floats.empty());
+}
+
+// Only a packed projection may have one: nothing writes the others.
+TEST(Int4Model, RefusesAZeroBiasOfAnythingElse) {
+    for (const std::string name :
+         {"model.layers.1.mlp.up_proj.bias", "lm_head.bias", "model.layers.0.mlp.bias"}) {
+        expect_load_error(config_for(Kind::kAwq),
+                          joined(tensors_with_float("model.layers.1.mlp.up_proj"),
+                                 {f16(name, {24}, std::vector<float>(24))}),
+                          ErrorCode::kInvalidArgument, {"1 problem\n", "unexpected", name});
+    }
+    expect_load_error(
+        config_for(Kind::kFloat),
+        joined(tensors_for(Kind::kFloat, false),
+               {f16("model.layers.1.mlp.up_proj.bias", {24}, std::vector<float>(24))}),
+        ErrorCode::kInvalidArgument, {"1 problem\n", "unexpected"});
 }
 
 TEST(Int4Model, OnlyTheInt4ReaderAcceptsAQuantizationConfig) {
