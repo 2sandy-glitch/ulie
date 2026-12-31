@@ -271,4 +271,15 @@ Status gemm_q4_widen(ops::Device& device, const GemmQ4Args& g, const Q4WidenWork
     return {};
 }
 
+// Not built yet: the tests come first.
+Status dequant_q4_bf16(ops::Device& /*device*/, const Q4Weights& /*w*/, size_t /*first_row*/,
+                       size_t /*rows*/, uint16_t* /*out*/, ops::Stream& /*stream*/) {
+    return Status::unsupported("dequant_q4_bf16 is not built yet");
+}
+
+Status gemm_q4_widen_bf16(ops::Device& /*device*/, const GemmQ4Args& /*g*/,
+                          const Q4WidenBf16Work& /*work*/, ops::Stream& /*stream*/) {
+    return Status::unsupported("gemm_q4_widen_bf16 is not built yet");
+}
+
 }  // namespace ulie::gpu

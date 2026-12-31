@@ -214,7 +214,7 @@ Output run(const Forward& forward, const Steps& steps, bool traced) {
     return out;
 }
 
-// The CPU's GEMM after the rounding that q4_tensor_core gives its activations.
+// The CPU's GEMM after the rounding that a GPU kernel gives its activations.
 void gemm_bf16(const ulie::cpu::GemmArgs& g) {
     ASSERT_FALSE(g.trans_a);
     std::vector<float> a(g.m * g.k);
@@ -227,6 +227,23 @@ void gemm_bf16(const ulie::cpu::GemmArgs& g) {
     rounded.a = a.data();
     rounded.lda = g.k;
     ulie::cpu::gemm_blocked(rounded);
+}
+
+// The same with the weights rounded to BF16, for q4_widen_bf16: the vendor GEMM takes A in BF16
+// too, ULIE's own one in FP32.
+template <bool kRoundA>
+void gemm_bf16_weights(const ulie::cpu::GemmArgs& g) {
+    ASSERT_TRUE(g.trans_b);
+    std::vector<float> b(g.n * g.k);
+    for (std::size_t r = 0; r < g.n; ++r) {
+        for (std::size_t c = 0; c < g.k; ++c) {
+            b[(r * g.k) + c] = ulie::bf16_bits_to_f32(ulie::f32_to_bf16_bits(g.b[(r * g.ldb) + c]));
+        }
+    }
+    ulie::cpu::GemmArgs rounded = g;
+    rounded.b = b.data();
+    rounded.ldb = g.k;
+    kRoundA ? gemm_bf16(rounded) : ulie::cpu::gemm_blocked(rounded);
 }
 
 Output run_cpu(const TempDir& dir, const Steps& steps,
@@ -352,6 +369,24 @@ TEST_F(GpuInt4Model, TensorCoresStayCloseToTheCpuModel) {
         ASSERT_TRUE(gpu);
         expect_close(run_gpu(*gpu, kLongPrompt).trace, run_cpu(dir, kLongPrompt, gemm_bf16).trace,
                      kRounded);
+    }
+}
+
+// q4_widen_bf16 rounds the weights, and the vendor GEMM the activations.
+TEST_F(GpuInt4Model, WideningToBf16StaysCloseToTheCpuModel) {
+    if (!no_tensor_cores().empty()) {
+        GTEST_SKIP() << device_->id() << " widens to FP32: " << no_tensor_cores();
+    }
+    for (const Checkpoint& c : kCheckpoints) {
+        SCOPED_TRACE(c.text());
+        const TempDir dir;
+        write_checkpoint(dir, c);
+        const auto gpu = load_forced(dir, ulie::ops::kQ4WidenBf16);
+        ASSERT_TRUE(gpu);
+        const bool vendor = gpu->gemm_name() != "generic";
+        const Output want =
+            run_cpu(dir, kLongPrompt, vendor ? gemm_bf16_weights<true> : gemm_bf16_weights<false>);
+        expect_close(run_gpu(*gpu, kLongPrompt).trace, want.trace, kRounded);
     }
 }
 

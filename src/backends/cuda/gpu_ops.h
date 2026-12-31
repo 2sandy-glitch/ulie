@@ -118,6 +118,19 @@ struct Q4WidenWork {
 Status gemm_q4_widen(ops::Device& device, const GemmQ4Args& g, const Q4WidenWork& work,
                      ops::Stream& stream);
 
+// Scratch memory and the 16-bit GEMM for gemm_q4_widen_bf16.
+struct Q4WidenBf16Work {
+    uint16_t* rows = nullptr;  // device memory for `values` values, at least one row of W
+    size_t values = 0;
+    uint16_t* a16 = nullptr;  // vendor only: g.m * g.w.k values, for A in BF16
+    bool vendor = false;      // gemm_w16_vendor, else gemm_w16_generic
+};
+
+// "q4_widen_bf16" (T48): as gemm_q4_widen, with the rows widened to BF16 for the 16-bit GEMM, so
+// that the vendor's can use tensor cores. Rounds the weights, and with the vendor GEMM also A.
+Status gemm_q4_widen_bf16(ops::Device& device, const GemmQ4Args& g, const Q4WidenBf16Work& work,
+                          ops::Stream& stream);
+
 // The 16-bit values of scratch memory that gemm_q4_tensor_core needs for m rows of k columns: A in
 // BF16, padded to whole tiles.
 constexpr size_t q4_tile_values(size_t m, size_t k) noexcept {
@@ -137,6 +150,10 @@ Status gemm_q4_tensor_core(ops::Device& device, const GemmQ4Args& g, std::span<u
 // cpu::dequant_q4_ref.
 Status dequant_q4(ops::Device& device, const Q4Weights& w, size_t first_row, size_t rows,
                   float* out, ops::Stream& stream);
+
+// The same rows in BF16: the FP32 value rounded once, to nearest even.
+Status dequant_q4_bf16(ops::Device& device, const Q4Weights& w, size_t first_row, size_t rows,
+                       uint16_t* out, ops::Stream& stream);
 
 // ---- Kernels of T22 (kernels/basic_ops.cu), FP32, each the GPU form of its CPU twin -------------
 
@@ -321,8 +338,8 @@ Status sample(ops::Device& device, const float* logits, size_t n_rows, size_t vo
 // Adds this backend's entries to `registry`: gemm "cublas" / "hipblas" at rank 1 when the vendor
 // BLAS loaded, and "generic" at rank 3 for gemm, embedding, rms_norm, add, silu_mul and rope, all
 // FP32; plus bf16 and f16 entries for gemm (vendor when it has GemmEx, and generic) and embedding,
-// an i8 gemm, and the i4 gemms "q4_tensor_core" (rank 2, needs BF16 tensor cores), "q4_widen" and
-// "q4_direct" (rank 3; ops/q4_pick.h chooses between them).
+// an i8 gemm, and the i4 gemms "q4_tensor_core" (rank 2, needs BF16 tensor cores), "q4_widen",
+// "q4_direct" and "q4_widen_bf16" (rank 3; ops/q4_pick.h chooses between them).
 void register_gpu_ops(ops::OpsRegistry& registry);
 
 // The ops the GPU forward (models/gpu) selects from the registry. Attention and its softmax run in

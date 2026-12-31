@@ -186,6 +186,8 @@ enum class Maths {
     kFp32,
     kTensorCore,  // A rounded to BF16, sums of a group on tensor cores
     kWhole,       // the same with small whole numbers, where no step rounds
+    kWideBf16,    // weights widened to BF16, A in FP32, FP32 sums (ULIE's own 16-bit GEMM)
+    kVendorBf16,  // weights and A in BF16, sums of the vendor GEMM
 };
 
 struct GemmCase {
@@ -208,12 +210,19 @@ struct GemmCase {
 // additions of the groups cost groups + 1, and beta * C two. The RFC compares with the unrounded A
 // and adds 2 * 2^-9 * S, which is what rounding A may cost (2^-8 of each value). Here the reference
 // rounds A as well, so that part cannot hide an error of a sum.
+//
+// kWideBf16 and kVendorBf16: the reference rounds the widened weights (and A) too. One sum of k
+// products and beta * C is left, with u per addition for our kernel and 2u for the vendor's.
 size_t bound_terms(const Q4Weights& w, Maths maths) {
     switch (maths) {
         case Maths::kFp32:
             return w.k + w.groups() + 3;
         case Maths::kTensorCore:
             return (2 * std::min(w.group, w.k)) + w.groups() + 3;
+        case Maths::kWideBf16:
+            return w.k + 3;
+        case Maths::kVendorBf16:
+            return (2 * w.k) + 3;
         case Maths::kWhole:
             break;
     }
@@ -271,13 +280,19 @@ void check_gemm(ulie::ops::Device& dev, ulie::ops::Stream& stream, const RunGemm
         dev, stream, run, {.m = t.m, .lda = lda, .w = w.view, .beta = t.beta, .ldc = ldc}, a, c0);
     ASSERT_TRUE(got.ok()) << got.status().to_string();
 
-    if (t.maths != Maths::kFp32) {
-        for (float& x : a) {
+    const auto round = [](std::vector<float>& values) {
+        for (float& x : values) {
             x = ulie::bf16_bits_to_f32(ulie::f32_to_bf16_bits(x));
         }
+    };
+    if (t.maths != Maths::kFp32 && t.maths != Maths::kWideBf16) {
+        round(a);
     }
     std::vector<float> wide(s.n * s.k);
     ulie::cpu::dequant_q4_ref(host.view(), 0, s.n, wide.data());
+    if (t.maths == Maths::kWideBf16 || t.maths == Maths::kVendorBf16) {
+        round(wide);
+    }
     const double tu = static_cast<double>(bound_terms(host.view(), t.maths)) * 0x1p-24;
     const double gamma = tu / (1.0 - tu);
     for (size_t r = 0; r < t.m; ++r) {
@@ -402,6 +417,85 @@ TEST_F(GpuQ4Widen, ProductInPartsStaysWithinTheBound) {
             }
         }
     }
+}
+
+// Widening to BF16 is the exact FP32 value of the CPU twin, rounded once like the host rounds.
+TEST_F(GpuQ4Widen, RoundsToBf16LikeTheHost) {
+    uint32_t seed = 4850;
+    for (const size_t k : {1U, 127U, 128U, 129U, 2560U}) {
+        for (const Q4Shape& s : variants(7, k)) {
+            SCOPED_TRACE(s.text());
+            const Q4 host(s, seed++);
+            const DeviceQ4 w(*dev_, host);
+            const size_t count = 3 * k;  // rows 2 to 4
+            auto out = ulie_test::alloc_poisoned(*dev_, (count + 1) / 2);
+            ASSERT_TRUE(out.ok());
+            const ulie::Status st = ulie::gpu::dequant_q4_bf16(
+                *dev_, w.view, 2, 3, reinterpret_cast<uint16_t*>(out->data()), *stream_);
+            ASSERT_TRUE(st.ok()) << st.to_string();
+            ASSERT_TRUE(stream_->synchronize().ok());
+            const auto got = ulie_test::download_checked(*dev_, *out);
+            ASSERT_TRUE(got.ok()) << got.status().message();
+            std::vector<float> want(count);
+            ulie::cpu::dequant_q4_ref(host.view(), 2, 3, want.data());
+            for (size_t i = 0; i < count; ++i) {
+                const auto pair = std::bit_cast<uint32_t>((*got)[i / 2]);
+                ASSERT_EQ((pair >> (16 * (i % 2))) & 0xFFFFU, ulie::f32_to_bf16_bits(want[i]))
+                    << "element " << i;
+            }
+        }
+    }
+}
+
+// The scratch memory holds 5 of the 64 rows, so the product is made in 13 parts.
+TEST_F(GpuQ4Widen, Bf16ProductInPartsStaysWithinTheBound) {
+    uint32_t seed = 4860;
+    const auto* api = ulie::gpu::blas_api();
+    for (const bool vendor : {false, true}) {
+        if (vendor && (api == nullptr || api->gemm_ex == nullptr || !dev_->caps().bf16)) {
+            continue;
+        }
+        for (const Q4Shape& s : variants(64, 129)) {
+            const size_t values = (5 * s.k) + 7;
+            auto rows = ulie_test::alloc_poisoned(*dev_, values / 2);
+            auto a16 = ulie_test::alloc_poisoned(*dev_, ((33 * s.k) + 1) / 2);
+            ASSERT_TRUE(rows.ok() && a16.ok());
+            const ulie::gpu::Q4WidenBf16Work work{.rows = reinterpret_cast<uint16_t*>(rows->data()),
+                                                  .values = values,
+                                                  .a16 = reinterpret_cast<uint16_t*>(a16->data()),
+                                                  .vendor = vendor};
+            check_gemm(
+                *dev_, *stream_,
+                [&](const GemmQ4Args& g) {
+                    return ulie::gpu::gemm_q4_widen_bf16(*dev_, g, work, *stream_);
+                },
+                s,
+                {.m = 33,
+                 .beta = seed % 2 != 0 ? 1.0F : 0.0F,
+                 .pad = 3,
+                 .maths = vendor ? Maths::kVendorBf16 : Maths::kWideBf16},
+                seed);
+            seed += 3;
+            for (const auto& buffer : {&*rows, &*a16}) {
+                const auto used = ulie_test::download_checked(*dev_, *buffer);
+                ASSERT_TRUE(used.ok()) << used.status().message();
+            }
+            if (HasFatalFailure()) {
+                return;
+            }
+        }
+    }
+    const Q4 host({.n = 2, .k = 40, .group = 32}, 1);
+    const DeviceQ4 w(*dev_, host);
+    auto small = ulie_test::alloc_poisoned(*dev_, 80);
+    ASSERT_TRUE(small.ok());
+    const GemmQ4Args g{
+        .m = 1, .a = small->data(), .lda = 40, .w = w.view, .c = small->data() + 40, .ldc = 2};
+    EXPECT_EQ(
+        ulie::gpu::gemm_q4_widen_bf16(
+            *dev_, g, {.rows = reinterpret_cast<uint16_t*>(small->data()), .values = 39}, *stream_)
+            .code(),
+        ulie::ErrorCode::kInvalidArgument);
 }
 
 TEST_F(GpuQ4Direct, StaysWithinTheBoundOnSmallShapes) {
@@ -701,7 +795,7 @@ TEST_F(GpuQ4Direct, TheKernelsAreRegisteredForEveryDevice) {
     ulie::ops::OpsRegistry registry;
     ulie::gpu::register_gpu_ops(registry);
     const auto chain = registry.chain(ulie::ops::OpKind::kGemm, dev_->kind(), DType::kI4);
-    ASSERT_EQ(chain.size(), 3U);
+    ASSERT_EQ(chain.size(), 4U);
     EXPECT_EQ(chain[0].name, "q4_tensor_core");
     EXPECT_NE(ulie::ops::missing_caps(chain[0].needs, ulie::ops::DeviceCaps{}), "");
     EXPECT_EQ(chain[1].name, "q4_widen");
@@ -709,6 +803,7 @@ TEST_F(GpuQ4Direct, TheKernelsAreRegisteredForEveryDevice) {
     for (const std::size_t i : {std::size_t{1}, std::size_t{2}}) {
         EXPECT_EQ(ulie::ops::missing_caps(chain[i].needs, ulie::ops::DeviceCaps{}), "");
     }
+    EXPECT_EQ(chain[3].name, "q4_widen_bf16");
 }
 
 }  // namespace

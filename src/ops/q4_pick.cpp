@@ -37,7 +37,8 @@ void add_q4_kernels(OpsRegistry& registry, DeviceKind device) {
 }
 
 Result<Q4Choice> choose_q4(const OpsRegistry& registry, const DeviceCaps& caps,
-                           std::string_view device_id, const SelectOptions& options) {
+                           std::string_view device_id, const SelectOptions& options,
+                           const Q4SwitchPoints& /*at*/) {
     ULIE_ASSIGN_OR_RETURN(const Selection s,
                           registry.select(OpKind::kGemm, DType::kI4, caps, device_id, options));
     const bool forced = s.wanted == s.impl;

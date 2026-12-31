@@ -71,6 +71,43 @@ TEST(Q4Pick, KernelsPerDeviceAndRowCount) {
     }
 }
 
+// Three ranges on a GPU with BF16 tensor cores. The upper one is off until a measurement sets it.
+TEST(Q4Pick, AnUpperSwitchPointGivesTheLongestBatchesToWidening) {
+    const DeviceCaps ampere = ulie_test::fake_cuda_caps(8, 6);
+    const auto plain = ulie::ops::choose_q4(registry(), ampere, "cuda:0", {});
+    ASSERT_TRUE(plain.ok()) << plain.status().to_string();
+    EXPECT_EQ(plain->kernel(std::size_t{1} << 20), ulie::ops::kQ4TensorCore);
+    EXPECT_FALSE(plain->uses(ulie::ops::kQ4WidenBf16, std::size_t{1} << 20));
+
+    const ulie::ops::Q4SwitchPoints at{.direct_rows = 32, .tensor_core_rows = 256};
+    const auto pick = ulie::ops::choose_q4(registry(), ampere, "cuda:0", {}, at);
+    ASSERT_TRUE(pick.ok()) << pick.status().to_string();
+    EXPECT_EQ(pick->kernel(32), ulie::ops::kQ4Direct);
+    EXPECT_EQ(pick->kernel(33), ulie::ops::kQ4TensorCore);
+    EXPECT_EQ(pick->kernel(256), ulie::ops::kQ4TensorCore);
+    EXPECT_EQ(pick->kernel(257), ulie::ops::kQ4WidenBf16);
+    // What a model with steps of up to that many rows needs scratch memory for.
+    EXPECT_FALSE(pick->uses(ulie::ops::kQ4TensorCore, 32));
+    EXPECT_TRUE(pick->uses(ulie::ops::kQ4TensorCore, 33));
+    EXPECT_FALSE(pick->uses(ulie::ops::kQ4WidenBf16, 256));
+    EXPECT_TRUE(pick->uses(ulie::ops::kQ4WidenBf16, 257));
+    EXPECT_TRUE(pick->uses(ulie::ops::kQ4TensorCore, 512));
+    EXPECT_TRUE(pick->uses(ulie::ops::kQ4Direct, 512));
+
+    // No middle range: the point is ignored where there is no tensor-core kernel, and a forced
+    // kernel keeps every row count.
+    const auto turing =
+        ulie::ops::choose_q4(registry(), ulie_test::fake_cuda_caps(7, 5), "cuda:0", {}, at);
+    ASSERT_TRUE(turing.ok()) << turing.status().to_string();
+    EXPECT_EQ(turing->kernel(512), ulie::ops::kQ4Widen);
+    const std::vector<ForcedImpl> forced = {
+        {.op = OpKind::kGemm, .impl = std::string(ulie::ops::kQ4TensorCore)}};
+    const auto one =
+        ulie::ops::choose_q4(registry(), ampere, "cuda:0", {.forced_impls = forced}, at);
+    ASSERT_TRUE(one.ok()) << one.status().to_string();
+    EXPECT_EQ(one->kernel(512), ulie::ops::kQ4TensorCore);
+}
+
 // The fallback is never silent: one line names the kernel that is used and why the better one is
 // not.
 TEST(Q4Pick, FallbackIsLoggedWithItsReason) {
@@ -105,8 +142,8 @@ TEST(Q4Pick, FallbackIsLoggedWithItsReason) {
 }
 
 TEST(Q4Pick, ForcedKernelTakesEveryRowCount) {
-    for (const std::string_view name :
-         {ulie::ops::kQ4Direct, ulie::ops::kQ4Widen, ulie::ops::kQ4TensorCore}) {
+    for (const std::string_view name : {ulie::ops::kQ4Direct, ulie::ops::kQ4Widen,
+                                        ulie::ops::kQ4TensorCore, ulie::ops::kQ4WidenBf16}) {
         SCOPED_TRACE(name);
         const std::vector<ForcedImpl> forced = {{.op = OpKind::kGemm, .impl = std::string(name)}};
         const auto pick = ulie::ops::choose_q4(registry(), ulie_test::fake_cuda_caps(8, 6),
