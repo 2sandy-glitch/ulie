@@ -437,9 +437,18 @@ record of the groups. It must put exactly `group_size` columns in each group.
 | Other methods, bits other than 4, AWQ `gemv` and others, Marlin | Other layouts |
 | `dynamic`, `lm_head: true`, `rotation`, `activation`, `adapter` | They change the weights or the layout |
 | AWQ without a `version`, or `zero_point: false` | The file does not say how to read it |
-| A GPTQ v1 zero point stored as 15 | AutoGPTQ reads 16, GPTQModel reads 0 |
-| `sym: true` with a zero point other than 8 | The file contradicts itself |
+| A GPTQ v1 zero point stored as 15 | AutoGPTQ reads 16, GPTQModel reads 0. The file is probably damaged too: [AutoGPTQ](https://github.com/AutoGPTQ/AutoGPTQ/blob/9f7d37072917ab3a7545835f23e808294a542153/auto_gptq/nn_modules/qlinear/qlinear_cuda.py#L169-L177) overwrites the zero points after a 0 in the same word. Ways out: a symmetric file, `gptq_v2` or AWQ |
+| `sym: true` with a zero point other than 8 | The file contradicts itself. The message names the likely cause: v2 words without the label (9), v1 words labelled v2 (7), or a wrong `sym` |
+| A bias that the model does not have, unless it is all zeros | It would change the output |
 | A projection with both `weight` and `qweight` | Two sources for one weight |
+
+**Biases of zeros (2026-12-31).** AutoGPTQ up to 0.7.1 creates every packed layer with a bias, also where the
+model has none ([source](https://github.com/AutoGPTQ/AutoGPTQ/blob/v0.7.1/auto_gptq/modeling/_utils.py#L111)),
+and writes it as zeros. `validate_int4_weights` accepts such a tensor when it belongs to a packed projection
+and has the right shape, a float type and only zeros, and logs one line with their number (`zero bias tensors
+ignored`). Any other value is an error that names the tensor. Only these biases are read (0.55 MB in the
+Qwen2 file below), before any memory is taken. The memory plan and the GPU upload go by the names of
+`expected_weights`, so they never see them.
 
 A 4-bit step times an FP16 or BF16 scale is exact in FP32. AutoAWQ multiplies in FP16, which is the same
 number rounded once.
@@ -464,6 +473,7 @@ Results on the CPU, 2026-12-29:
 | Qwen2.5-0.5B-Instruct-GPTQ-Int4 | 168 of 168 | Bit for bit | 3 of 3 prompts (same text) |
 | Qwen2.5-0.5B-Instruct-AWQ | 168 of 168 | Bit for bit | 3 of 3 prompts (same text) |
 | Qwen3-4B-AWQ | 252 of 252 | Bit for bit | Not run: FP32 needs about 16 GB |
+| Qwen2-0.5B-Instruct-GPTQ-Int4 (2026-12-31) | 168 of 168; 96 zero biases ignored | Bit for bit | Not run |
 
 The reference is [tools/int4](../../../tools/int4/README.md); Transformers ran in FP32 on its weights. Not
 tested on a real file: a Qwen3 GPTQ INT4 checkpoint (we found no small official one), activation order,
