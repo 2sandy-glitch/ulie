@@ -128,6 +128,8 @@ ulie serve --model qwen3/Qwen3-0.6B-Q8_0.gguf
 - **Which files run:** GGUF version 3, one file (not split), architecture `qwen3` without extra settings
   such as RoPE scaling, tensor types F32, F16, BF16, Q8_0, Q4_K, Q5_K and Q6_K. For any other file the
   message names the key or tensor that ULIE does not support (exit code 4).
+- **Two or four dimensions per tensor.** Both forms load. llama.cpp writes four for every tensor since
+  [pull request 31845](https://github.com/ggml-org/llama.cpp/pull/31845), merged on 2026-12-15; older files have only as many as needed.
 - **CPU only for now.** `--device auto` takes the CPU, and warns when it found a GPU. `cuda:N` and `hip:N`
   stop with exit code 3.
 - **Memory and speed.** ULIE widens the weights to FP32 at load. The text is exact for the file, but the
@@ -148,7 +150,7 @@ To compare a GGUF file with the tokens of llama.cpp: [test kit](../developer-gui
 |---|---|---|
 | 1. Read settings | Flags, then env vars, then the config file, then defaults. Unknown keys are errors | Exit 2 before loading anything |
 | 2. Detect devices | Same checks as `ulie doctor` | Exit 3 with "found / needed / fix" message |
-| 3. Plan memory | On a GPU (T49): logs the bytes for weights, KV cache and workspace, the free memory, and the largest KV cache that fits ("memory plan") | Exit 5 if it cannot fit, with settings that fit |
+| 3. Plan memory | On a GPU (T49): logs the bytes for weights, KV cache and workspace, the free memory, and the largest KV cache that fits ("memory plan"). On the CPU: the FP32 weights and the KV cache against the free memory or the limit of the container; not on macOS | Exit 5 if it cannot fit, with settings that fit |
 | 4. Load model | Reads safetensors (memory-mapped), checks every tensor name, shape and dtype | Exit 4 naming the bad file or tensor |
 | 5. Pick kernels | Fastest kernel each device supports; fallbacks are logged | Never fails for lack of a fast kernel |
 | 6. Warm up | Runs a few steps to check the path | Exit 1 |
