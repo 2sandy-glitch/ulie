@@ -136,6 +136,10 @@ def seeds():
                                                     tensor("first", [8], T_F32, 0)], data=64),
         "valid_no_final_padding": one([3], data=12),
         "valid_name_63_bytes": one([8], name="n" * 63),
+        # A reader that keeps names as C strings takes these two for one tensor (llama.cpp's pull
+        # request 33355). ULIE compares whole names; the model check refuses the second one.
+        "valid_name_nul": file(tensors=[tensor("w", [8], T_F32, 0),
+                                        tensor("w\0x", [8], T_F32, 32)], data=64),
         "valid_key_characters": with_kv(kv(bytes(range(0x20, 0x7F)), U8, 0)),
         "valid_string_ends_the_file": file(kvs=[kv("k", STRING, "x" * 19)]),
         "valid_empty_strings_end_the_file": file(kvs=[kv("8 bytes.", ARRAY,
@@ -225,6 +229,7 @@ def seeds():
         "bad_key_not_ascii": with_kv(kv("k\xe9", U8, 0)),
         "bad_key_control": with_kv(kv("k\x1f", U8, 0)),
         "bad_key_delete": with_kv(kv("k\x7f", U8, 0)),
+        "bad_key_nul": with_kv(kv("k", U8, 0), kv("k\0x", U8, 0)),
         "bad_key_over_cap": with_kv(string("k", 65536) + struct.pack("<IB", U8, 0)),
         "bad_key_at_cap": with_kv(string("k", 65535) + struct.pack("<IB", U8, 0)),
         "bad_key_duplicate": with_kv(kv("k", U8, 0), kv("k", U8, 1)),

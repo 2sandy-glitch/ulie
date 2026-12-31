@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // gguf_dims_test.cpp: a GGUF file gives the same model in every form in which programs write the
-// shapes of its weights (T44). A weight with one row matches too; a wrong shape does not.
+// shapes of its weights (T44). A weight with one row matches too; a wrong shape does not. Counts of
+// 0 in the metadata and tensor names with a NUL byte are refused.
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -57,9 +59,12 @@ ModelConfig tiny(int64_t ffn) {
     return c;
 }
 
-// The model as a GGUF file with F32 weights. `changed` holds other dims for some of them.
+// The model as a GGUF file with F32 weights. `changed` holds other dims for some of them, `zeros`
+// the keys (without "qwen3.") whose value is 0, `extra` the name of one more tensor.
 std::vector<std::byte> gguf(const ModelConfig& c, Form form,
-                            const std::map<std::string, Dims>& changed = {}) {
+                            const std::map<std::string, Dims>& changed = {},
+                            const std::set<std::string>& zeros = {},
+                            const std::string& extra = "") {
     GgufBuilder b;
     b.kv_string("general.architecture", "qwen3");
     const std::vector<std::pair<std::string, int64_t>> counts = {
@@ -72,10 +77,13 @@ std::vector<std::byte> gguf(const ModelConfig& c, Form form,
         {"attention.key_length", c.head_dim},
         {"attention.value_length", c.head_dim}};
     for (const auto& [key, value] : counts) {
-        b.kv_u32("qwen3." + key, static_cast<uint32_t>(value));
+        b.kv_u32("qwen3." + key, zeros.contains(key) ? 0U : static_cast<uint32_t>(value));
     }
-    b.kv_f32("qwen3.rope.freq_base", 1000000.0F);
-    b.kv_f32("qwen3.attention.layer_norm_rms_epsilon", 1e-6F);
+    const std::vector<std::pair<std::string, float>> numbers = {
+        {"rope.freq_base", 1000000.0F}, {"attention.layer_norm_rms_epsilon", 1e-6F}};
+    for (const auto& [key, value] : numbers) {
+        b.kv_f32("qwen3." + key, zeros.contains(key) ? 0.0F : value);
+    }
     b.min_dims = form == Form::kFour ? 4 : 0;
     for (const auto& weight : ulie::models::expected_weights(c)) {
         if (weight.name == "lm_head.weight") {
@@ -94,6 +102,9 @@ std::vector<std::byte> gguf(const ModelConfig& c, Form form,
             ne.pop_back();
         }
         b.tensor({.name = name, .ne = std::move(ne), .nbytes = nbytes});
+    }
+    if (!extra.empty()) {
+        b.tensor({.name = extra, .ne = {1}, .nbytes = 4});
     }
     return b.build();
 }
@@ -162,6 +173,44 @@ TEST(GgufDims, AWrongShapeIsRefusedInEveryForm) {
             EXPECT_NE(m.find("1 problem(s): " + t.name + ": " + t.message), std::string::npos) << m;
         }
     }
+}
+
+// The sizes of the model come from these keys, and some of them divide others: llama.cpp's pull
+// request 35489 fixes a division by a 0 that came from a file.
+TEST(GgufDims, ACountOfZeroIsRefused) {
+    const ModelConfig c = tiny(128);
+    ASSERT_TRUE(load(gguf(c, Form::kFour), c).ok());
+    const std::vector<std::set<std::string>> cases = {
+        {"block_count"},
+        {"context_length"},
+        {"embedding_length"},
+        {"feed_forward_length"},
+        {"attention.head_count"},
+        {"attention.head_count_kv"},
+        {"attention.head_count", "attention.head_count_kv"},
+        {"attention.key_length", "attention.value_length"},
+        {"rope.freq_base"},
+        {"attention.layer_norm_rms_epsilon"},
+    };
+    for (const auto& zeros : cases) {
+        const auto got = load(gguf(c, Form::kFour, {}, zeros), c);
+        ASSERT_FALSE(got.ok()) << *zeros.begin();
+        EXPECT_EQ(got.status().code(), ErrorCode::kOutOfRange)
+            << *zeros.begin() << ": " << got.status().to_string();
+    }
+}
+
+// As a C string, the name of the second tensor is the name of the first one, and one of the two
+// would hide the other. Whole names are compared, so it is a tensor that the model does not have.
+TEST(GgufDims, ANameWithANulByteIsAnotherName) {
+    const ModelConfig c = tiny(128);
+    const std::string name = std::string("output_norm.weight") + '\0';
+    const auto got = load(gguf(c, Form::kFour, {}, {}, name), c);
+    ASSERT_FALSE(got.ok());
+    EXPECT_EQ(got.status().code(), ErrorCode::kInvalidArgument);
+    const std::string m(got.status().message());
+    EXPECT_NE(m.find("1 problem(s): output_norm.weight"), std::string::npos) << m;
+    EXPECT_NE(m.find("unexpected"), std::string::npos) << m;
 }
 
 }  // namespace
