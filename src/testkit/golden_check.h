@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // testkit/golden_check.h: the golden subset of `ulie selftest`: greedy ids of golden prompts
-// (tools/golden/make_goldens.py manifests) on each device, judged by the locked rules of
-// tests/golden/tolerances.json: exact on the CPU; on a GPU exact except at near-ties, and the
-// FP32 logits at the golden top-k ids within "gpu" "fp32" "logits" (decision #44).
+// (tools/golden/make_goldens.py manifests, or a llama.cpp reference of a GGUF file) on each device,
+// judged by the locked rules of tests/golden/tolerances.json: exact on the CPU; on a GPU exact
+// except at near-ties, and the FP32 logits at the golden top-k ids within "gpu" "fp32" "logits"
+// (decision #44).
 #pragma once
 
 #include <cstddef>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "models/cpu/llama_cpu_model.h"
@@ -23,7 +25,7 @@ namespace ulie::testkit {
 struct GoldenPrompt {
     std::string id;
     std::vector<int32_t> input;
-    std::vector<int32_t> want;  // Hugging Face's greedy ids
+    std::vector<int32_t> want;  // the reference's greedy ids
     std::vector<float> gap;     // each step's golden top-1 minus top-2 logit
     // Hugging Face's top-k ids and logits per step, [steps, k] row-major, from the prompt's
     // safetensors file. Empty (k == 0) when the manifest names no file.
@@ -52,13 +54,22 @@ struct GoldenSet {
     std::optional<LogitLimit> gpu_logits;
 
     [[nodiscard]] bool is_gguf() const noexcept { return !file.empty(); }
+
+    // Tokens of the longest prompt with its answer: the KV cache that one prompt needs.
+    [[nodiscard]] std::size_t longest() const noexcept;
+
+    // Who gave the ids, for messages.
+    [[nodiscard]] std::string_view source() const noexcept {
+        return is_gguf() ? "llama.cpp" : "Hugging Face";
+    }
 };
 
-// Reads <dir>/manifest.json, each prompt's top-k logits from the file it names, and the GPU
-// rules from <dir>/../tolerances.json: the near-tie gap ("gpu" "near_tie_gap_abs"; else the
-// manifest's settings.near_tie_gap) and the FP32 logit limit ("gpu" "fp32" "logits" rtol and
-// atol, when present). kNotFound (no manifest, or a named file is missing) or kParseError.
-Result<GoldenSet> load_golden(const std::filesystem::path& dir);
+// `golden` is a folder with a manifest.json, or a manifest of any name. Reads it, each prompt's
+// top-k logits from the file it names, and the GPU rules from tolerances.json one folder up: the
+// near-tie gap ("gpu" "near_tie_gap_abs"; else the manifest's settings.near_tie_gap) and the FP32
+// logit limit ("gpu" "fp32" "logits" rtol and atol, when present). kNotFound (no manifest, or a
+// named file is missing) or kParseError.
+Result<GoldenSet> load_golden(const std::filesystem::path& golden);
 
 // The snapshot folder of the golden's pinned revision in the Hugging Face cache (HF_HUB_CACHE,
 // HF_HOME/hub, XDG_CACHE_HOME/huggingface/hub, ~/.cache/huggingface/hub); it may not exist.
@@ -71,7 +82,7 @@ using ForwardFn =
 // Runs the first `max_prompts` prompts greedily (prefill, then one decode step per token) with
 // `forward` (a fresh cache per prompt: `reset` is called before each prompt) and adds one check
 // per prompt. When the prompt has top-k logits, the check's max_error is the largest |ULIE -
-// Hugging Face| logit at the golden top-k ids over the compared steps. `allow_near_ties` applies
+// reference| logit at the golden top-k ids over the compared steps. `allow_near_ties` applies
 // the GPU rules: ids exact except at near-ties, and max_error within set.gpu_logits (atol + rtol
 // * the largest |golden| top-k logit of the compared steps) when both are present. Otherwise (the
 // CPU rule) every id must be exact and max_error is information only.
