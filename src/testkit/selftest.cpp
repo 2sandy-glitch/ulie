@@ -3,10 +3,10 @@
 
 #include "testkit/selftest.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -16,6 +16,8 @@
 #include "models/cpu/llama_cpu_model.h"
 #include "testkit/cpu_checks.h"
 #include "testkit/golden_check.h"
+#include "testkit/golden_model.h"
+#include "ulie/status.h"
 
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
 #include "testkit/gpu_checks.h"
@@ -55,55 +57,59 @@ SelftestOutcome run_selftest(std::span<const std::unique_ptr<ops::Device>> devic
     }
 
     std::vector<std::string> models;
-    for (const std::filesystem::path& dir : options.goldens) {
-        auto set = load_golden(dir);
+    nlohmann::json weights = nlohmann::json::array();
+    for (const std::filesystem::path& golden : options.goldens) {
+        auto set = load_golden(golden);
         if (!set.ok()) {
             out.checks.push_back(
-                failed("golden." + dir.filename().string(), "cpu", set.status().to_string()));
+                failed("golden." + golden.filename().string(), "cpu", set.status().to_string()));
             out.model_missing = true;
             continue;
         }
-        const std::filesystem::path weights = hf_snapshot(*set);
         models.push_back(set->repo + "@" + set->revision);
-        if (!std::filesystem::exists(weights / "config.json")) {
-            out.checks.push_back(failed("golden." + set->model, "cpu",
-                                        "weights not found at " + weights.string() +
-                                            "; download them with `hf download " + set->repo +
-                                            " --revision " + set->revision + "`"));
+        const auto files = golden_model_files(*set, options.model);
+        if (!files.ok()) {
+            out.checks.push_back(failed("golden." + set->model, "cpu", files.status().to_string()));
             out.model_missing = true;
             continue;
         }
-        auto host = models::cpu::LlamaCpuModel::load(weights, options.logger, kernels);
+        constexpr std::size_t kBlock = 16;
+        const std::size_t blocks = (set->longest() + kBlock - 1) / kBlock;
+        auto host = load_golden_model(*set, *files, blocks * kBlock, kernels, options.logger);
         if (!host.ok()) {
             out.checks.push_back(failed("golden." + set->model, "cpu", host.status().to_string()));
-            out.model_missing = true;
+            const bool memory = host.status().code() == ErrorCode::kResourceExhausted;
+            (memory ? out.out_of_memory : out.model_missing) = true;
             continue;
         }
-        const auto vocab = static_cast<std::size_t>(host->config().vocab_size);
+        host->weights["model"] = models.back();
+        weights.push_back(std::move(host->weights));
+        const models::cpu::LlamaCpuModel& model = host->model;
+        const auto vocab = static_cast<std::size_t>(model.config().vocab_size);
         for (const std::unique_ptr<ops::Device>& d : devices) {
             if (d->kind() == ops::DeviceKind::kCpu) {
-                constexpr std::size_t kBlock = 16;
-                std::size_t longest = 0;
-                for (const GoldenPrompt& p : set->prompts) {
-                    longest = std::max(longest, p.input.size() + p.want.size());
-                }
-                const std::size_t blocks = (longest + kBlock - 1) / kBlock;
                 std::unique_ptr<cpu::CpuPagedKvCache> cache;
                 run_golden(
                     *set, max_prompts, vocab, kBlock,
                     [&]() -> Status {
                         ULIE_ASSIGN_OR_RETURN(cpu::CpuPagedKvCache c,
-                                              host->new_paged_cache(blocks, kBlock));
+                                              model.new_paged_cache(blocks, kBlock));
                         cache = std::make_unique<cpu::CpuPagedKvCache>(std::move(c));
                         return {};
                     },
                     [&](const models::cpu::PagedBatch& batch, std::span<float> logits) {
-                        return host->forward_paged(batch, *cache, logits);
+                        return model.forward_paged(batch, *cache, logits);
                     },
                     d->id(), /*allow_near_ties=*/false, out.checks);
+            } else if (set->is_gguf()) {
+                out.checks.push_back({.name = "golden." + set->model,
+                                      .device = d->id(),
+                                      .status = "skipped",
+                                      .detail = "a GGUF model runs on the CPU only for now",
+                                      .max_error = std::nullopt});
             } else {
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
-                gpu_golden_checks(*set, *host, *d, max_prompts, out.checks);
+                gpu_golden_checks(*set, model, *d, max_prompts, out.checks);
 #endif
             }
         }
@@ -123,6 +129,7 @@ SelftestOutcome run_selftest(std::span<const std::unique_ptr<ops::Device>> devic
     out.section = {
         {"suite", options.suite},
         {"model", model_text.empty() ? nlohmann::json(nullptr) : nlohmann::json(model_text)},
+        {"weights", weights},
         {"passed", out.passed},
         {"failed", out.failed},
         {"skipped", out.skipped},

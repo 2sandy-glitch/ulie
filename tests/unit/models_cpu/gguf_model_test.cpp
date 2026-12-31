@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // gguf_model_test.cpp: a tiny Qwen3 GGUF built in memory maps to the right config and weights
-// (T44); unsupported architectures, missing keys, extra, misshapen and unsupported-type tensors
-// are refused with errors that name them.
+// (T44); unsupported architectures, missing and unknown keys, split files, extra, misshapen and
+// unsupported-type tensors are refused with errors that name them, and never with raw text from the
+// file (RFC-0009).
 
 #include "models/gguf_model.h"
 
@@ -10,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -47,12 +49,14 @@ constexpr uint64_t kHeads = 2;
 constexpr uint64_t kKvHeads = 1;
 
 struct Options {
-    std::string arch = "qwen3";
+    std::string arch = "qwen3";  // general.architecture; the keys keep the prefix "qwen3."
     bool head_count = true;
     bool output = false;           // an untied output.weight
     bool extra = false;            // a tensor the model does not use
     bool bad_shape = false;        // ffn_up one column short
     uint32_t ffn_up_type = kQ8_0;  // Q8_0 exercises dequantisation
+    uint32_t version = 3;
+    std::function<void(GgufBuilder&)> more{};  // adds metadata or tensors
 };
 
 GgufBuilder::Tensor f32(std::string name, std::vector<uint64_t> ne) {
@@ -66,7 +70,8 @@ GgufBuilder::Tensor f32(std::string name, std::vector<uint64_t> ne) {
 // A one-layer Qwen3 with every weight F32 except ffn_up. ne is innermost first.
 GgufBuilder tiny(const Options& o) {
     GgufBuilder b;
-    const std::string p = o.arch + ".";
+    b.version = o.version;
+    const std::string p = "qwen3.";
     b.kv_string("general.architecture", o.arch);
     b.kv_u32(p + "block_count", 1);
     b.kv_u32(p + "context_length", 128);
@@ -105,6 +110,9 @@ GgufBuilder tiny(const Options& o) {
     }
     if (o.extra) {
         b.tensor(f32("blk.0.extra.weight", {kHidden}));
+    }
+    if (o.more) {
+        o.more(b);
     }
     return b;
 }
@@ -242,8 +250,105 @@ TEST_F(GgufModel, ATypeWithoutDequantisationIsUnsupported) {
     auto store = ulie::models::cpu::WeightStore::load_gguf(*c, *file);
     ASSERT_FALSE(store.ok());
     EXPECT_EQ(store.status().code(), ErrorCode::kUnsupported);
-    EXPECT_NE(store.status().message().find("Q4_0"), std::string_view::npos)
-        << store.status().message();
+    const std::string m(store.status().message());
+    EXPECT_NE(m.find("blk.0.ffn_up.weight: type Q4_0"), std::string::npos) << m;
+    for (const char* type : {" F32", " F16", " BF16", " Q8_0", " Q4_K", " Q5_K", " Q6_K"}) {
+        EXPECT_NE(m.find(type), std::string::npos) << type << " is not listed (FR-M84): " << m;
+    }
+}
+
+// The answer of gguf_model_config, which must be kUnsupported, for a file with one thing changed.
+std::string unsupported(const std::unique_ptr<GgufFile>& file) {
+    if (file == nullptr) {
+        return "the file did not open";
+    }
+    const auto c = gguf_model_config(*file);
+    EXPECT_FALSE(c.ok());
+    EXPECT_EQ(c.status().code(), ErrorCode::kUnsupported) << c.status().to_string();
+    return std::string(c.status().message());
+}
+
+// A key of the architecture that ULIE does not read can change the output, as a sliding window
+// does.
+TEST_F(GgufModel, AnUnknownArchitectureKeyIsRefusedByName) {
+    const std::string m = unsupported(
+        open({.more = [](GgufBuilder& b) { b.kv_u32("qwen3.attention.sliding_window", 4096); }}));
+    EXPECT_NE(m.find("qwen3.attention.sliding_window"), std::string::npos) << m;
+    EXPECT_NE(m.find("attention.head_count_kv"), std::string::npos) << m;  // lists what it reads
+}
+
+TEST_F(GgufModel, RopeScalingIsRefusedByName) {
+    const std::string m = unsupported(
+        open({.more = [](GgufBuilder& b) { b.kv_f32("qwen3.rope.scaling.factor", 4.0F); }}));
+    EXPECT_NE(m.find("qwen3.rope.scaling.factor"), std::string::npos) << m;
+}
+
+// Keys of other namespaces do not change the maths.
+TEST_F(GgufModel, OtherKeysAreIgnored) {
+    auto file = open({.more = [](GgufBuilder& b) {
+        b.kv_string("general.name", "tiny");
+        b.kv_f32("general.sampling.temp", 0.6F);
+        b.kv_string("quantize.imatrix.file", "x.dat");
+        b.kv_u32("split.count", 1);  // one part: the whole model
+    }});
+    ASSERT_NE(file, nullptr);
+    const auto c = gguf_model_config(*file);
+    EXPECT_TRUE(c.ok()) << c.status().to_string();
+}
+
+TEST_F(GgufModel, ASplitFileIsRefused) {
+    const std::string m =
+        unsupported(open({.more = [](GgufBuilder& b) { b.kv_u32("split.count", 3); }}));
+    EXPECT_NE(m.find("split.count"), std::string::npos) << m;
+    EXPECT_NE(m.find("3"), std::string::npos) << m;
+}
+
+TEST_F(GgufModel, OnlyVersion3IsAModel) {
+    const std::string m = unsupported(open({.version = 2}));
+    EXPECT_NE(m.find("version 2"), std::string::npos) << m;
+}
+
+// Names from the file reach the terminal escaped and cut, whoever reports them.
+TEST_F(GgufModel, TextFromTheFileIsEscaped) {
+    const std::string clear = "\x1b[2J";  // clears a terminal when printed raw
+    auto file = open({.arch = clear + std::string(5000, 'a')});
+    std::string m = unsupported(file);
+    EXPECT_NE(m.find("\\x1b[2Jaaa"), std::string::npos) << m;
+    EXPECT_LT(m.size(), 300U);
+
+    file = open({.more = [&](GgufBuilder& b) { b.tensor(f32(clear + "x", {kHidden})); }});
+    ASSERT_NE(file, nullptr);
+    const auto c = gguf_model_config(*file);
+    ASSERT_TRUE(c.ok()) << c.status().to_string();
+    const auto store = ulie::models::cpu::WeightStore::load_gguf(*c, *file);
+    ASSERT_FALSE(store.ok());
+    m = store.status().message();
+    EXPECT_NE(m.find("\\x1b[2Jx: unexpected"), std::string::npos) << m;
+    EXPECT_EQ(m.find('\x1b'), std::string::npos) << m;
+}
+
+// The reader's messages name keys and tensors too; a long key must not hide the reason.
+TEST_F(GgufModel, TheReadersMessagesAreEscapedAndCut) {
+    const auto message = [&](const std::function<void(GgufBuilder&)>& more) {
+        const auto bytes = tiny({.more = more}).build();
+        std::ofstream(path_, std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()),  // NOLINT: byte I/O
+                   static_cast<std::streamsize>(bytes.size()));
+        const auto f = GgufFile::open(path_);
+        EXPECT_FALSE(f.ok());
+        return std::string(f.status().message());
+    };
+    const std::string name = "\x1b[2Jx";
+    std::string m = message([&](GgufBuilder& b) {
+        b.tensor(f32(name, {4}));
+        b.tensor(f32(name, {4}));
+    });
+    EXPECT_EQ(m.find('\x1b'), std::string::npos) << m;
+    EXPECT_NE(m.find("duplicate tensor '\\x1b[2Jx'"), std::string::npos) << m;
+
+    m = message([](GgufBuilder& b) { b.kv(std::string(60000, 'k'), 99, {}); });
+    EXPECT_LT(m.size(), 700U);
+    EXPECT_NE(m.find("unknown metadata value type 99"), std::string::npos) << m;
 }
 
 TEST(GgufTensorName, MapsHuggingFaceNames) {

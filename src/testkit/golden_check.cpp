@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 #include <nlohmann/json.hpp>
 
@@ -80,19 +81,37 @@ Status read_topk(const fs::path& file, GoldenPrompt& p) {
 
 }  // namespace
 
-Result<GoldenSet> load_golden(const fs::path& dir) {
-    const json m = read_json(dir / "manifest.json");
+std::size_t GoldenSet::longest() const noexcept {
+    std::size_t tokens = 0;
+    for (const GoldenPrompt& p : prompts) {
+        tokens = std::max(tokens, p.input.size() + p.want.size());
+    }
+    return tokens;
+}
+
+Result<GoldenSet> load_golden(const fs::path& golden) {
+    std::error_code ec;
+    const fs::path manifest = fs::is_regular_file(golden, ec) ? golden : golden / "manifest.json";
+    const fs::path dir = manifest.parent_path();
+    const json m = read_json(manifest);
     if (m.is_null()) {
-        return Status::not_found("no golden manifest at " + (dir / "manifest.json").string());
+        return Status::not_found("no golden manifest at " + manifest.string());
     }
     if (!m.is_object() || !m.contains("prompts") || !m.contains("repo")) {
-        return Status::parse_error((dir / "manifest.json").string() + " is not a golden manifest");
+        return Status::parse_error(manifest.string() + " is not a golden manifest");
     }
     GoldenSet set;
     try {
         set.model = m.value("model", dir.filename().string());
         set.repo = m.at("repo").get<std::string>();
         set.revision = m.at("revision").get<std::string>();
+        set.file = m.value("file", std::string());
+        set.sha256 = m.value("sha256", std::string());
+        if (set.file.empty() != set.sha256.empty()) {
+            return Status::parse_error(manifest.string() +
+                                       ": the golden of a GGUF file needs both \"file\" and "
+                                       "\"sha256\"");
+        }
         set.near_tie = m.at("settings").value("near_tie_gap", 1e-3);
         const json tol = read_json(dir.parent_path() / "tolerances.json");
         if (tol.is_object() && tol.contains("gpu")) {
@@ -122,7 +141,7 @@ Result<GoldenSet> load_golden(const fs::path& dir) {
             set.prompts.push_back(std::move(g));
         }
     } catch (const json::exception& e) {
-        return Status::parse_error((dir / "manifest.json").string() + ": " + e.what());
+        return Status::parse_error(manifest.string() + ": " + e.what());
     }
     return set;
 }
@@ -222,8 +241,8 @@ void run_golden(const GoldenSet& set, std::size_t max_prompts, std::size_t vocab
                     break;
                 }
                 std::ostringstream why;
-                why << "step " << s << ": got id " << top << ", Hugging Face gives " << p.want[s]
-                    << " with a top-2 gap of " << p.gap[s]
+                why << "step " << s << ": got id " << top << ", " << set.source() << " gives "
+                    << p.want[s] << " with a top-2 gap of " << p.gap[s]
                     << (allow_near_ties ? " (not a near-tie)" : " (the CPU rule is exact)");
                 fail(why.str());
                 break;

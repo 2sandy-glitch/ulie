@@ -120,6 +120,10 @@ Result<ModelConfig> parse_model_config(std::string_view config_json);
 // kParseError naming the field. The result has present = true.
 Result<GenerationDefaults> parse_generation_config(std::string_view generation_json);
 
+// Reads `dir`/generation_config.json. Without that file the result is empty (present = false).
+// Errors start with the file path.
+Result<GenerationDefaults> load_generation_config(const std::filesystem::path& dir);
+
 // Reads `dir`/config.json (required) and `dir`/generation_config.json (optional) and returns the
 // normalised config with `generation` filled. Errors start with the file path; a missing
 // config.json is kNotFound.

@@ -98,6 +98,20 @@
       "properties": {
         "suite": {"type": "string"},
         "model": {"type": ["string", "null"]},
+        "weights": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["model", "format", "file", "sha256", "tensor_types"],
+            "properties": {
+              "model": {"type": "string"},
+              "format": {"enum": ["safetensors", "gguf"]},
+              "file": {"type": ["string", "null"]},
+              "sha256": {"type": ["string", "null"]},
+              "tensor_types": {"type": "object", "additionalProperties": {"type": "integer"}}
+            }
+          }
+        },
         "passed": {"type": "integer"}, "failed": {"type": "integer"}, "skipped": {"type": "integer"},
         "checks": {
           "type": "array",
@@ -124,6 +138,16 @@
       "required": ["model", "dtype", "environment", "device_limits", "scenarios"],
       "properties": {
         "model": {"type": "string"},
+        "weights": {
+          "type": "object",
+          "required": ["format", "file", "sha256", "tensor_types"],
+          "properties": {
+            "format": {"enum": ["safetensors", "gguf"]},
+            "file": {"type": ["string", "null"]},
+            "sha256": {"type": ["string", "null"]},
+            "tensor_types": {"type": "object", "additionalProperties": {"type": "integer"}}
+          }
+        },
         "dtype": {"type": "string"},
         "environment": {
           "type": "object",

@@ -65,7 +65,7 @@ std::string footer() {
     std::string text =
         "Precedence: default < config file < ULIE_* env < flag. Unknown keys are errors.\n"
         "Exit codes: 0 ok, 1 runtime error, 2 usage error, 3 unsupported or not implemented, "
-        "4 model load failure.\n"
+        "4 model load failure, 5 out of memory at start, 7 a check failed.\n"
         "Built backends: cpu";
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
     text += ' ';
@@ -187,6 +187,10 @@ std::unique_ptr<CLI::App> make_app(Parsed& parsed) {
             sub->add_option("--golden", parsed.selftest.goldens,
                             "A golden folder (manifest.json) to check on every device; repeatable")
                 ->type_name("DIR");
+            sub->add_option("--model", parsed.selftest.model,
+                            "The model of the one --golden: a folder or a GGUF file (default: the "
+                            "golden's pinned revision in the HF cache)")
+                ->type_name("PATH");
             sub->add_option("--output", parsed.selftest.output,
                             "Add the results to this results file (created if missing)")
                 ->type_name("FILE");
@@ -200,8 +204,9 @@ std::unique_ptr<CLI::App> make_app(Parsed& parsed) {
                             "The model's golden folder (manifest.json): the correctness gate")
                 ->type_name("DIR");
             sub->add_option("--model", parsed.bench.model,
-                            "Model folder (default: the golden's pinned snapshot in the HF cache)")
-                ->type_name("DIR");
+                            "The model: a folder or a GGUF file (default: the golden's pinned "
+                            "revision in the HF cache)")
+                ->type_name("PATH");
             sub->add_option("--repetitions", parsed.bench.repetitions,
                             "Measured runs per scenario, after one warm-up (default 5)")
                 ->type_name("N");

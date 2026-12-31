@@ -1,6 +1,6 @@
 # Models
 
-**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-11-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
+**Owner:** Santhosh · **Status:** planned · **Last updated:** 2026-12-30 · **Applies to:** v0.1.0-v0.6.0 (December 2026)
 
 > **Planned for v0.1.0 to v0.6.0.** "Supported" will mean: greedy output checked against Hugging Face
 > `transformers` with locked golden tests ([testing](../developer-guide/testing.md)). Until a row
@@ -29,7 +29,7 @@ models (GPTQ, AWQ, GGUF Q4_K) arrive in v0.3. Larger MoE models can keep some ex
 | `config.json`, `generation_config.json` | v0.1 | Normalised into one internal config. Settings ULIE has not built yet (RoPE types other than `default` and `llama3`, activations other than SiLU, quantization) stop loading with a message naming the key. An end-of-sequence id outside the vocabulary stops loading too. Sampling settings in `generation_config.json` are read but never applied by themselves |
 | `tokenizer.json`, chat template from `tokenizer_config.json` | v0.1 | Through the Hugging Face tokenizers library (Rust C shim) |
 | Pre-quantized INT4 checkpoints (GPTQ, AWQ) | v0.3 | Weight-only INT4: GPTQ v1 and v2, AWQ version `gemm`. The extra biases of zeros in files of AutoGPTQ up to 0.7.1, such as the official Qwen2 ones, are ignored. On a GPU the projections stay in 4 bits; it takes groups of 32, 64, 128 or a whole row, without an activation order (`desc_act`). On the CPU any group size and order load, but run as FP32 and need FP32 memory. Not run on a GPU yet |
-| GGUF | v0.3 | Tensor types F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K. Files from older and current llama.cpp versions (four dimensions for every tensor, since December 2026) |
+| GGUF | v0.3 | On the CPU, in all four model commands: architecture `qwen3`, one file, tensor types F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K, widened to FP32 at load. Files from older and current llama.cpp versions (four dimensions for every tensor, since December 2026). Needs the model's `tokenizer.json` beside it ([how](running.md#1c-run-a-gguf-file-cpu-rfc-0009)) |
 
 ## 3. Architectures
 

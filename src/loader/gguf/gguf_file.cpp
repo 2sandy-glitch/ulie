@@ -17,6 +17,7 @@
 #include "common/mapped_file.h"
 #include "gguf/gguf_parser.h"
 #include "ulie/gguf.h"
+#include "ulie/printable.h"
 #include "ulie/status.h"
 
 namespace ulie::loader {
@@ -25,6 +26,18 @@ namespace {
 
 Status with_file(const Status& s, const std::filesystem::path& path) {
     return {s.code(), path.string() + ": " + std::string(s.message())};
+}
+
+// The parser names keys and tensors as the file spells them. Here they are escaped, and of a very
+// long message the start and the end are kept, because the end holds the reason.
+Status escaped(const Status& s) {
+    constexpr size_t kKept = 2 * kMaxPrintedBytes;
+    const std::string_view m = s.message();
+    std::string text = printable(m, m.size() > 2 * kKept ? kKept : m.size());
+    if (m.size() > 2 * kKept) {
+        text += printable(m.substr(m.size() - kKept), kKept);
+    }
+    return {s.code(), std::move(text)};
 }
 
 }  // namespace
@@ -51,7 +64,7 @@ Result<std::unique_ptr<GgufFile>> GgufFile::open(const std::filesystem::path& pa
     }
     auto header = detail::parse_gguf(mapped->bytes());
     if (!header.ok()) {
-        return with_file(header.status(), path);
+        return with_file(escaped(header.status()), path);
     }
     auto state = std::make_unique<State>(State{
         .path = path, .file = std::move(mapped).value(), .header = std::move(header).value()});
@@ -182,6 +195,12 @@ std::span<const std::byte> GgufFile::bytes(const GgufTensorInfo& info) const noe
     }
     return state_->file.bytes().subspan(static_cast<size_t>(info.offset),
                                         static_cast<size_t>(info.nbytes));
+}
+
+void GgufFile::release(const GgufTensorInfo& info) const noexcept {
+    if (find(info.name) == &info) {
+        state_->file.drop_pages(static_cast<size_t>(info.offset), static_cast<size_t>(info.nbytes));
+    }
 }
 
 }  // namespace ulie::loader

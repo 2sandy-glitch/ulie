@@ -1,6 +1,6 @@
 # Portable test kit: `ulie doctor`, `selftest`, `bench`
 
-**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-11 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** accepted · **Last updated:** 2026-12-30 · **Applies to:** v0.1.0 (December 2026)
 
 Decision: D33 and [ADR-0024](../adr/0024-portable-test-kit-and-compatibility-matrix.md) ([decisions](../decisions.md)). Module
 design: [design/modules/test-kit.md](../design/modules/test-kit.md).
@@ -42,9 +42,10 @@ Runs correctness checks against locked golden data shipped with the test kit.
 | `full` | Full kernel shape grid; every prompt of each `--golden` | The golden models in the Hugging Face cache |
 | `--mutants` | Planned: runs the suite against deliberately broken kernels; every mutant must be caught. Not built yet (the results file writes `"mutants": null`) | Same as chosen suite |
 
-Options: `--golden DIR` (a golden folder with `manifest.json`; repeatable), `--output FILE`,
-`--label TEXT` (machine label; no host name by default), `--json` (print the results section).
-The global `--cpu-simd` and `--force-impl` settings apply.
+Options: `--golden DIR` (a golden folder with `manifest.json`, or the manifest file itself;
+repeatable), `--model PATH` (the model of the one `--golden`: a folder or a GGUF file; default its
+pinned files), `--output FILE`, `--label TEXT` (machine label; no host name by default), `--json`
+(print the results section). The global `--cpu-simd` and `--force-impl` settings apply.
 
 Kernel checks run on the CPU and on every GPU found. A CPU op whose only kernel is the scalar
 reference reports `skipped` (nothing to compare it with). Attention is checked only through the
@@ -59,9 +60,33 @@ information only.
 
 Each check reports `pass`, `fail` or `skipped` (with reason, for example "device has no BF16").
 
-Exit codes: 0 all checks pass or are validly skipped; 7 one or more checks failed; 3 no usable
-device; 4 a golden's manifest or model files are missing or invalid; 2 usage error (for example
-an unknown `--suite`, or an `--output` file that is not a results file).
+Exit codes: 0 all checks pass or are validly skipped; 7 one or more checks failed; 5 a golden's
+model does not fit in the free memory; 3 no usable device; 4 a golden's manifest or model files are
+missing or invalid; 2 usage error (for example an unknown `--suite`, or an `--output` file that is
+not a results file).
+
+### The golden of a GGUF file (RFC-0009)
+
+A GGUF file has other weights than the safetensors model, so it needs a golden of its own: the greedy
+ids that llama.cpp gives with the same file. Its manifest has the fields of every golden plus two:
+
+| Field | Meaning |
+|---|---|
+| `repo`, `revision`, `settings`, `prompts` | As for a safetensors model. A prompt has `id`, `input_ids`, `generated_ids` and, when known, `top2_gaps` |
+| `file` | The name of the GGUF file in the repo |
+| `sha256` | Its SHA-256, checked before the model loads; another file stops the run with exit code 4 |
+
+```sh
+ulie selftest --suite full --golden GOLDEN_DIR                       # the file from the Hugging Face cache
+ulie selftest --suite full --golden GOLDEN_DIR --model FILE.gguf
+ulie bench    --golden GOLDEN_DIR --model FILE.gguf --output results.json
+```
+
+- The CPU rule holds: every id must be equal. Checks on a GPU show as `skipped`, because GGUF models run
+  on the CPU for now.
+- No tokenizer is needed: the prompts are token ids.
+- The golden of one format is refused for a model of the other (exit code 4).
+- The repository has no locked golden of a GGUF model yet ([status](../plan/status.md), T44).
 
 ## 3. `ulie bench`
 
@@ -72,8 +97,8 @@ the first GPU, else the CPU). Method and honesty rules: [benchmarking](benchmark
 ulie --device cuda:0 bench --golden tests/golden/qwen3-0.6b --output results.json
 ```
 
-Options: `--golden DIR` (required: the model's correctness gate and its id), `--model DIR`
-(weights; default the golden's pinned snapshot in the Hugging Face cache), `--repetitions N`
+Options: `--golden DIR` (required: the model's correctness gate and its id), `--model PATH`
+(a folder or a GGUF file; default the golden's pinned files in the Hugging Face cache), `--repetitions N`
 (measured runs per scenario after one warm-up run, default 5), `--decode-tokens N` (default 128),
 `--output FILE`, `--label TEXT`, `--json`.
 
@@ -109,7 +134,8 @@ Not measured yet: GPU clocks, temperature, power limit and throttle reasons (wri
 GPU `other_load` is true when more than 512 MiB of device memory is used outside ULIE).
 
 Exit codes: 0 every scenario ran; 7 a scenario failed its correctness gate (speed is not reported
-for it); 4 the golden or the model cannot be loaded; 3 the device is not present; 2 bad flags.
+for it); 5 the model does not fit in the free memory; 4 the golden or the model cannot be loaded; 3 the
+device is not present, or it is a GPU and the model a GGUF file; 2 bad flags.
 
 ## 4. Results JSON schema (version 1)
 
@@ -153,6 +179,7 @@ lands with the code at `src/testkit/results.schema.json`.
 |---|---|
 | `suite` | string |
 | `model` | string or null (model id and revision) |
+| `weights` | array, one entry for each golden model that was loaded: `model` (string) and the fields of `bench.weights` below |
 | `passed`, `failed`, `skipped` | int |
 | `checks` | array of `{ "name": string, "device": string, "status": "pass"\|"fail"\|"skipped", "detail": string, "max_error": number or null }` |
 | `mutants` | object or null: `total` (int), `caught` (int) |
@@ -162,6 +189,7 @@ lands with the code at `src/testkit/results.schema.json`.
 | Field | Type |
 |---|---|
 | `model` | string (id and revision) |
+| `weights` | object: `format` (`safetensors` or `gguf`), `file` and `sha256` (string; null for a folder), `tensor_types` (object: how many tensors of each type the files hold) |
 | `dtype` | string |
 | `weight_bytes_per_param` | number: bytes per projection weight, 0.523 for INT4 in groups of 128 with zero points |
 | `environment` | object: `gpu_clocks_mhz` (int or null), `temperature_c` (number or null), `throttle_reasons` (array of string), `power_limit_w` (number or null), `other_load` (bool) |

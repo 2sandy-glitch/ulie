@@ -359,6 +359,7 @@ jobs:
         run: >-
           cmake --build build/fuzz --target safetensors_fuzz kv_ops_fuzz model_config_fuzz
           request_json_fuzz chat_template_fuzz gguf_fuzz gguf_diff_fuzz
+          gguf_model_fuzz
 
       - name: Fuzz
         run: scripts/run_fuzzers.sh build/fuzz 60 build/fuzz/fuzz-artifacts

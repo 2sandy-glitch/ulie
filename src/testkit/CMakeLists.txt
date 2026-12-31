@@ -1,6 +1,6 @@
 # The portable test kit (T28-T29): results file, selftest checks, bench. GPU checks only in GPU builds.
 set(ulie_testkit_sources machine_info.cpp results.cpp checks.cpp cpu_checks.cpp golden_check.cpp
-    schema_check.cpp
+    golden_model.cpp schema_check.cpp
     selftest.cpp roofline.cpp bench.cpp bench_cpu.cpp bench_engine.cpp)
 set(ulie_testkit_deps ulie::models_cpu ulie::backend_cpu ulie::ops ulie::loader ulie::engine
     nlohmann_json::nlohmann_json)

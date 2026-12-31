@@ -33,6 +33,11 @@ int run_selftest(const Config& config, const SelftestArgs& args, std::ostream& o
             << "\"\n";
         return kExitUsage;
     }
+    if (!args.model.empty() && args.goldens.size() != 1) {
+        err << "ulie selftest: error: --model is the model of one --golden, and there are "
+            << args.goldens.size() << '\n';
+        return kExitUsage;
+    }
     const Result<std::vector<ops::ForcedImpl>> forced = ops::parse_force_impl(config.force_impl);
     if (!forced.ok()) {
         err << "ulie selftest: error: " << forced.status().message() << '\n';
@@ -52,6 +57,7 @@ int run_selftest(const Config& config, const SelftestArgs& args, std::ostream& o
     for (const std::string& g : args.goldens) {
         options.goldens.emplace_back(g);
     }
+    options.model = args.model;
     options.simd_request = config.cpu_simd;
     options.forced_impls = *forced;
     const testkit::SelftestOutcome outcome = testkit::run_selftest(registry.devices(), options);
@@ -82,6 +88,9 @@ int run_selftest(const Config& config, const SelftestArgs& args, std::ostream& o
     }
     if (outcome.model_missing) {
         return kExitModelLoad;
+    }
+    if (outcome.out_of_memory) {
+        return kExitOutOfMemory;
     }
     return outcome.failed > 0 ? kExitCheckFailed : kExitOk;
 }

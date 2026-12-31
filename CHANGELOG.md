@@ -48,6 +48,12 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 - Docker images, task ST5 (#9): `docker/Dockerfile.cpu`, `.cuda` and `.rocm` (multi-stage, non-root,
   no model weights, health check on `/ready`), a compose file, `make images` and `make image-test`,
   `scripts/smoke_test.sh`, and a CI job that builds them. The ROCm image is build only.
+- GGUF files in the commands, RFC-0009 (T44): `ulie generate`, `serve`, `bench` and `selftest` take a
+  llama.cpp GGUF file in `--model` and run it on the CPU in FP32 (architecture `qwen3`). The tokenizer, the
+  chat template and the stop ids come from the model's Hugging Face files, in the folder of the GGUF file or
+  the one of the new setting `tokenizer` (`--tokenizer`, `ULIE_TOKENIZER`); ULIE checks that the two belong
+  together. `ulie selftest --model` is new, and a golden can be one for a GGUF file (`file` and `sha256` in
+  its manifest). The results file says in `weights` what a model was read from.
 - Decode graphs, task ST1 (#60): new setting `decode-graphs` (`auto`, `on`, `off`; default `auto`:
   on with CUDA, off with HIP; `ULIE_DECODE_GRAPHS`, `--decode-graphs`) for `ulie serve` and
   `ulie bench`. Decode steps are replayed from a CUDA/HIP graph with one launch call; the output
@@ -103,6 +109,11 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `Content-Type: application/json`. Before, any web page could use a local server without an API key,
   because a browser sends other types without a CORS preflight. The OpenAI SDKs send the header;
   scripts with `curl -d` have to add it.
+- On the CPU, `ulie generate`, `serve`, `bench` and `selftest` compare the FP32 weights and the KV cache with
+  the free memory, or the memory limit of the container, before they load a model. One that does not fit is
+  refused with exit code 5, and `generate` and `serve` name a setting that fits (RFC-0009). Not on macOS yet.
+- Loading a model on the CPU gives back the memory of the model file as it goes, so the peak is no longer
+  the FP32 weights plus the file.
 
 ### Fixed
 

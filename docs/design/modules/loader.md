@@ -248,10 +248,12 @@ stepping by 1, a Q6_K offset of 31) each fail the golden test.
 | Config | `gguf_model_config` (`src/models/gguf_model.h`) writes the GGUF metadata as the `config.json` of the same Hugging Face model and parses it with `parse_model_config`, so GGUF models get the same checks and caps. `vocab_size` is the first dim of `token_embd.weight`; no `output.weight` means tied embeddings. |
 | Architectures | `qwen3` only. `llama` GGUF files store q and k permuted for llama.cpp's RoPE; they are `kUnsupported` until that is undone and tested. |
 | Weights | `WeightStore::load_gguf` finds each tensor of `expected_weights` under its GGUF name (`gguf_tensor_name`, e.g. `blk.3.attn_q.weight`) and dequantises it to FP32 once. Missing, misshapen, unexpected and unsupported-type tensors are all listed before any memory is used. |
-| Tokenizer | Not read from the GGUF: the matching Hugging Face `tokenizer.json`. The test checks the two vocabularies are equal id for id. |
+| Tokenizer | Not read from the GGUF: the matching Hugging Face `tokenizer.json`. The commands compare the two vocabularies id for id at every start (RFC-0009). |
 
 FP32 weights cost 4 bytes a weight (Qwen3-0.6B: about 2.4 GB); running quantised weights
 directly is later work.
+
+The `ulie` commands take such a file in `--model` since RFC-0009: [models](models.md#as-built-rfc-0009-gguf-files-in-the-ulie-commands-2026-12-30).
 
 Tests: 9 unit tests on a tiny GGUF built in memory (config, names, tied and untied head, Q8_0
 weights, each refusal). On the real Qwen3-0.6B Q8_0 and Q4_K_M files: config equal to the

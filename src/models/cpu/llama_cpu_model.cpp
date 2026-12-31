@@ -151,25 +151,44 @@ Result<LlamaCpuModel> LlamaCpuModel::load(const std::filesystem::path& model_dir
     return model;
 }
 
+Result<OpenGguf> open_gguf_model(const std::filesystem::path& path) {
+    Result<std::unique_ptr<loader::GgufFile>> file = loader::GgufFile::open(path);
+    if (!file.ok()) {
+        const Status& s = file.status();
+        if (s.code() != ErrorCode::kUnsupported) {
+            return s;
+        }
+        return Status::unsupported(std::string(s.message()) +
+                                   "; ULIE runs little-endian GGUF version 3 files with the tensor "
+                                   "types " +
+                                   supported_gguf_types());
+    }
+    Result<ModelConfig> config = gguf_model_config(**file);
+    if (!config.ok()) {
+        return Status(config.status().code(),
+                      path.string() + ": " + std::string(config.status().message()));
+    }
+    return OpenGguf{.file = std::move(file).value(), .config = std::move(config).value()};
+}
+
 Result<LlamaCpuModel> LlamaCpuModel::load_gguf(const std::filesystem::path& gguf_path,
                                                Logger* logger,
                                                const ulie::cpu::CpuKernels& kernels) {
+    ULIE_ASSIGN_OR_RETURN(OpenGguf gguf, open_gguf_model(gguf_path));
+    return load_gguf(*gguf.file, std::move(gguf.config), logger, kernels);
+}
+
+Result<LlamaCpuModel> LlamaCpuModel::load_gguf(const loader::GgufFile& file, ModelConfig config,
+                                               Logger* logger,
+                                               const ulie::cpu::CpuKernels& kernels) {
     const auto start = std::chrono::steady_clock::now();
-    ULIE_ASSIGN_OR_RETURN(const std::unique_ptr<loader::GgufFile> file,
-                          loader::GgufFile::open(gguf_path));
-    ULIE_ASSIGN_OR_RETURN(ModelConfig config, gguf_model_config(*file));
     const auto load_weights = [&]() -> Result<WeightStore> {
         try {
-            return WeightStore::load_gguf(config, *file);
+            return WeightStore::load_gguf(config, file);
         } catch (const std::bad_alloc&) {
-            std::size_t floats = 0;
-            for (const loader::GgufTensorInfo& t : file->tensors()) {
-                floats += static_cast<std::size_t>(std::accumulate(
-                    t.shape.begin(), t.shape.end(), int64_t{1}, std::multiplies<>()));
-            }
             return Status::resource_exhausted("model load: out of memory: the FP32 weights of " +
-                                              gguf_path.string() + " need about " +
-                                              std::to_string(floats * sizeof(float)) + " bytes");
+                                              file.path().string() + " need about " +
+                                              std::to_string(f32_weight_bytes(config)) + " bytes");
         }
     };
     ULIE_ASSIGN_OR_RETURN(WeightStore weights, load_weights());

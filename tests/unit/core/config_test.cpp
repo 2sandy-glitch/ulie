@@ -55,6 +55,7 @@ const std::map<std::string, std::array<std::string, 3>>& sample_values() {
         {"host", {"10.0.0.1", "0.0.0.0", "::1"}},
         {"port", {"8001", "8002", "8003"}},
         {"model", {"/models/a", "/models/b", "/models/c"}},
+        {"tokenizer", {"/text/a", "/text/b", "/text/c"}},
         {"dtype", {"f32", "f16", "bf16"}},
         {"cpu-simd", {"scalar", "avx2", "neon"}},
         {"force-impl", {"gemm:blocked", "rms_norm:scalar", "gemm:blas,add:scalar"}},
@@ -154,6 +155,7 @@ TEST(LoadConfig, DefaultsComeFromTheTable) {
     EXPECT_EQ(config.host, "127.0.0.1");
     EXPECT_EQ(config.port, 8000);
     EXPECT_EQ(config.model, "");
+    EXPECT_EQ(config.tokenizer, "");
     EXPECT_FALSE(config.dtype.has_value());
     EXPECT_EQ(config.max_num_seqs, 64);
     EXPECT_EQ(config.max_num_batched_tokens, 2048);
@@ -163,6 +165,14 @@ TEST(LoadConfig, DefaultsComeFromTheTable) {
     for (const ulie::ConfigEntry& entry : config.entries) {
         EXPECT_EQ(entry.source, ConfigSource::kDefault) << entry.key;
     }
+}
+
+// RFC-0009: a GGUF file holds the weights only, so the folder of its text files has its own key.
+TEST(LoadConfig, TheTokenizerFolderIsSetApartFromTheModel) {
+    const Config config = load_ok(
+        {.config_file = "", .env = {{"ULIE_TOKENIZER", "/text"}}, .flags = {{"model", "m.gguf"}}});
+    EXPECT_EQ(config.model, "m.gguf");
+    EXPECT_EQ(config.tokenizer, "/text");
 }
 
 // For every key: file beats default, env beats file, flag beats env, and the source is tracked.
@@ -374,6 +384,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
         "host = \"0.0.0.0\"        # string\n"
         "port = 8080              # int\n"
         "model = \"/models/qwen3 0.6b\"  # path with a space\n"
+        "tokenizer = \"/models/text\"\n"
         "dtype = \"bf16\"\n"
         "cpu-simd = \"scalar\"\n"
         "force-impl = \"gemm:blocked\"\n"
@@ -408,6 +419,7 @@ TEST(LoadConfig, TomlFileWithEveryKeyType) {
     EXPECT_EQ(config.host, "0.0.0.0");
     EXPECT_EQ(config.port, 8080);
     EXPECT_EQ(config.model, "/models/qwen3 0.6b");
+    EXPECT_EQ(config.tokenizer, "/models/text");
     EXPECT_EQ(config.dtype, ulie::DType::kBF16);
     EXPECT_EQ(config.cpu_simd, "scalar");
     EXPECT_EQ(config.force_impl, "gemm:blocked");

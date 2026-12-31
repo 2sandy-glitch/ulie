@@ -80,7 +80,8 @@ void scale_min_k4(int j, const std::byte* q, uint8_t* sc, uint8_t* m) {
         *sc = b(j) & 63U;
         *m = b(j + 4) & 63U;
     } else {
-        *sc = static_cast<uint8_t>((b(j + 4) & 0xFU) | ((b(j - 4) >> 6U) << 4U));
+        *sc = static_cast<uint8_t>((b(j + 4) & 0xFU) |
+                                   ((static_cast<uint32_t>(b(j - 4)) >> 6U) << 4U));
         *m = static_cast<uint8_t>((b(j + 4) >> 4U) | ((b(j) >> 6U) << 4U));
     }
 }

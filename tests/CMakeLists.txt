@@ -26,6 +26,7 @@ ulie_add_gtest(ulie_core_tests
     unit/core/checked_math_test.cpp
     unit/core/config_test.cpp
     unit/core/log_test.cpp
+    unit/core/printable_test.cpp
   LINK ulie::core nlohmann_json::nlohmann_json
   LABELS unit)
 # checked_math.h is private to src/core; its unit test reaches it directly. The temp folders
@@ -80,11 +81,16 @@ ulie_add_gtest(ulie_models_tests
     unit/models/memory_plan_test.cpp
     unit/models/memory_plan_int4_test.cpp
     unit/models/memory_fit_test.cpp
+    unit/models/model_files_test.cpp
+    unit/models/gguf_text_test.cpp
   LINK ulie::models nlohmann_json::nlohmann_json
   LABELS unit)
-# Config samples live in tests/data/configs; the safetensors builders come from the loader tests.
+# Config samples live in tests/data/configs; the safetensors builders come from the loader tests, the
+# tiny GGUF model from the CPU model tests.
 target_include_directories(ulie_models_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
                                                      "${CMAKE_CURRENT_SOURCE_DIR}/unit/models"
+                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu"
+                                                     "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer"
                                                      "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(ulie_models_tests PRIVATE "ULIE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 
@@ -120,9 +126,16 @@ ulie_add_gtest(ulie_models_cpu_tests
     unit/models_cpu/gguf_model_test.cpp
     unit/models_cpu/gguf_dims_test.cpp
     unit/models_cpu/int4_model_test.cpp
+    unit/models_cpu/gguf_twin_test.cpp
+    unit/models_cpu/gguf_recipe_test.cpp
+    unit/models_cpu/file_pages_test.cpp
+    unit/models_cpu/host_memory_fit_test.cpp
   LINK ulie::models_cpu ulie::engine nlohmann_json::nlohmann_json
   LABELS unit)
-target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
+# The tiny GGUF model (tiny_gguf_util.h) takes its tokens from the tokenizer tests' helper, and
+# CapturedLog lives with the ops tests.
+target_include_directories(ulie_models_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer" "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
 
 # Engine loop (T15): continuous batching equals each request alone, preemption, stop ids,
 # random cancels give back every block and row, the threaded engine (ThreadSanitizer target).
@@ -231,11 +244,14 @@ ulie_add_gtest(ulie_backend_cpu_tests
     unit/backend_cpu/paged_kv_int8_test.cpp
     unit/backend_cpu/dispatch_test.cpp
     unit/backend_cpu/cpu_device_test.cpp
+    unit/backend_cpu/usable_memory_test.cpp
     unit/backend_cpu/gguf_dequant_test.cpp
   LINK ulie::backend_cpu nlohmann_json::nlohmann_json
   LABELS unit)
-# The device-layer test helpers (FakeDevice, CapturedLog) live with the ops tests.
-target_include_directories(ulie_backend_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops")
+# The device-layer test helpers (FakeDevice, CapturedLog) live with the ops tests, the temp folders
+# with the loader tests.
+target_include_directories(ulie_backend_cpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops"
+                                                          "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader")
 
 # GGUF dequantisation on the CPU (T42, T43) against llama.cpp's reference values, captured by
 # tools/gguf/make_dequant_refs.py into tests/golden/gguf-dequant/ and locked by Santhosh (D27).
@@ -402,6 +418,19 @@ ulie_add_gtest(ulie_app_tests
 target_compile_definitions(ulie_app_tests PRIVATE
   ULIE_RESULTS_SCHEMA="${PROJECT_SOURCE_DIR}/src/testkit/results.schema.json"
   ULIE_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden")
+
+# The commands on the tiny GGUF model (RFC-0009); its safetensors twin is the oracle.
+ulie_add_gtest(ulie_gguf_command_tests
+  SOURCES integration/app/model_start_test.cpp integration/app/generate_gguf_test.cpp
+          integration/app/serve_gguf_test.cpp integration/app/check_gguf_test.cpp
+  LINK ulie_cli ulie::testkit ulie::engine ulie::models_cpu ulie::tokenizer httplib::httplib
+       nlohmann_json::nlohmann_json
+  LABELS integration)
+target_compile_definitions(ulie_gguf_command_tests PRIVATE
+  ULIE_RESULTS_SCHEMA="${PROJECT_SOURCE_DIR}/src/testkit/results.schema.json")
+target_include_directories(ulie_gguf_command_tests PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/ops" "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer")
 
 # The test kit's parts (T28): results file and schema, CPU kernel grid with planted bugs, the
 # golden rules with a scripted model; the bench roofline arithmetic (T29).
@@ -603,6 +632,23 @@ add_test(NAME sdk.openai_tiny_qwen3
           -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
 set_tests_properties(sdk.openai_tiny_qwen3 PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
   TIMEOUT 600)
+# The same with the tiny GGUF model (RFC-0009), which the test before it writes.
+add_executable(ulie_write_tiny_gguf sdk/write_tiny_gguf.cpp)
+target_link_libraries(ulie_write_tiny_gguf PRIVATE ulie::core GTest::gtest
+  nlohmann_json::nlohmann_json)
+target_include_directories(ulie_write_tiny_gguf PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader"
+  "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu" "${CMAKE_CURRENT_SOURCE_DIR}/unit/tokenizer")
+ulie_set_warnings(ulie_write_tiny_gguf)
+ulie_enable_sanitizers(ulie_write_tiny_gguf)
+add_test(NAME sdk.write_tiny_gguf
+  COMMAND ulie_write_tiny_gguf "${CMAKE_CURRENT_BINARY_DIR}/tiny-gguf")
+set_tests_properties(sdk.write_tiny_gguf PROPERTIES LABELS sdk FIXTURES_SETUP tiny_gguf)
+add_test(NAME sdk.openai_tiny_gguf
+  COMMAND ${CMAKE_COMMAND} -DULIE=$<TARGET_FILE:ulie> "-DSDK_DIR=${PROJECT_SOURCE_DIR}/tools/sdk-test"
+          "-DMODEL_GLOB=${CMAKE_CURRENT_BINARY_DIR}/tiny-gguf/tiny.gguf"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/sdk/run_sdk.cmake")
+set_tests_properties(sdk.openai_tiny_gguf PROPERTIES LABELS sdk SKIP_REGULAR_EXPRESSION "SKIPPED:"
+  TIMEOUT 600 FIXTURES_REQUIRED tiny_gguf ENVIRONMENT "ULIE_KV_CACHE_MIB=64")
 # T25: the same with the model on the first GPU (`--device cuda:0` / `hip:0`), GPU builds only.
 if(TARGET ulie_engine_gpu)
   if(ULIE_BACKEND_HIP)

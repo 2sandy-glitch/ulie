@@ -20,6 +20,8 @@ ulie_add_module(models SOURCES
   memory_plan.cpp
   memory_plan_int4.cpp
   memory_fit.cpp
+  gguf_text.cpp
+  model_files.cpp
   DEPENDS ulie::core ulie::loader)
 # nlohmann/json reads config.json; the strict parse (size, depth, duplicate keys) and the file
 # reader are the loader's private helpers, reached through a private include path, as is
@@ -33,10 +35,12 @@ target_include_directories(ulie_models PRIVATE "${PROJECT_SOURCE_DIR}/src/loader
 add_library(ulie_models_cpu STATIC
   cpu/aligned_floats.cpp
   cpu/weight_store.cpp
+  cpu/host_memory_fit.cpp
   cpu/contiguous_kv_cache.cpp
   cpu/linear.cpp
   cpu/decoder_layer.cpp
-  cpu/llama_cpu_model.cpp)
+  cpu/llama_cpu_model.cpp
+  cpu/open_model.cpp)
 add_library(ulie::models_cpu ALIAS ulie_models_cpu)
 # Other modules include these headers as "models/cpu/<name>.h".
 target_include_directories(ulie_models_cpu PUBLIC "${PROJECT_SOURCE_DIR}/include"

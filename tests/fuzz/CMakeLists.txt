@@ -55,3 +55,13 @@ target_include_directories(gguf_diff_fuzz PRIVATE "${PROJECT_SOURCE_DIR}/src/loa
                                                   "${PROJECT_SOURCE_DIR}/tests/unit/loader")
 target_link_options(gguf_diff_fuzz PRIVATE -fsanitize=fuzzer)
 ulie_set_warnings(gguf_diff_fuzz)
+
+# GGUF models behind the parser (RFC-0009): config, token list, stop ids, weights and one step of a
+# small file that the input changes. The same driver as tests/unit/models_cpu/gguf_recipe_test.cpp.
+# Run: build/<dir>/tests/fuzz/gguf_model_fuzz -max_total_time=60
+add_executable(gguf_model_fuzz gguf_model_fuzz.cpp)
+target_link_libraries(gguf_model_fuzz PRIVATE ulie::models_cpu)
+target_include_directories(gguf_model_fuzz PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/loader"
+                                                   "${PROJECT_SOURCE_DIR}/tests/unit/models_cpu")
+target_link_options(gguf_model_fuzz PRIVATE -fsanitize=fuzzer)
+ulie_set_warnings(gguf_model_fuzz)

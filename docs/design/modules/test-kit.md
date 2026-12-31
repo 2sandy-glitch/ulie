@@ -1,6 +1,6 @@
 # Module: test kit
 
-**Owner:** Santhosh · **Status:** in progress (T28, T29 built) · **Last updated:** 2026-12-11 · **Applies to:** v0.1.0 (December 2026)
+**Owner:** Santhosh · **Status:** in progress (T28, T29 built) · **Last updated:** 2026-12-30 · **Applies to:** v0.1.0 (December 2026)
 
 Folder: `src/testkit/`. Part of [architecture v2](../README.md). Full spec and results JSON
 schema: [developer-guide/test-kit.md](../../developer-guide/test-kit.md).
@@ -18,7 +18,7 @@ results file per machine for the [compatibility matrix](../../testing/compatibil
 |---|---|---|
 | `ulie doctor` | Prints detected caps per device, driver and runtime versions, compiled targets, and the chosen implementation per op (with fallbacks) | No |
 | `ulie selftest` | Runs every kernel against its CPU twin on a shape grid, the KV and scheduler invariants, and a tiny built-in golden model; `--mutants` also checks that broken kernels fail | No (tiny model built in) |
-| `ulie selftest --model DIR` | Adds the golden test for a real model when reference outputs are present | Yes |
+| `ulie selftest --golden DIR` | Adds the golden test for a real model when reference outputs are present; `--model PATH` names its folder or GGUF file | Yes |
 | `ulie bench` | Measures memory bandwidth and GEMM peak (the roofline), each kernel as % of it, and end-to-end tokens per second at 1, 8 and 32 users | Optional |
 
 Each command writes one results JSON to the path given by `--output`, tagged with the machine
@@ -167,6 +167,20 @@ original on 40 GSM8K and 164 HumanEval problems (#58). `generate` saves the gree
 server, `score` judges them without a model: it reads the number, or runs the code in a container
 that a probe has checked, and gives the exact McNemar test. It is a Python development tool; `ulie`
 does not use it, and the results JSON has no section for its scores.
+
+## As built: goldens of GGUF files (RFC-0009, 2026-12-30)
+
+| Part | What |
+|---|---|
+| `load_golden` (`golden_check.h`) | Reads a golden folder or one manifest file. `file` and `sha256` in the manifest say that it is for a GGUF file |
+| `golden_model_files` (`golden_model.h`) | The model of a golden: `--model`, or the pinned files in the Hugging Face cache. The golden of one format is refused for a model of the other, because other weights give other tokens |
+| `load_golden_model` (`golden_model.h`) | Checks the SHA-256 of a GGUF file, then that the model fits in memory, then loads it. Used by `selftest`, and by `bench` for the CPU |
+| Results file | `weights` in both sections: format, file, SHA-256 and how many tensors of each type |
+
+The rule for the ids is the one of the CPU: exact. On a GPU the checks of a GGUF golden are `skipped`. Which
+ids of a real file may differ from llama.cpp is not decided yet (T44), and no such golden is locked, so
+the tests make their own: ids of the tiny model's safetensors twin (`SelftestGguf.*`, `BenchGguf.*`). One
+changed weight in the file must give exit code 7.
 
 ## Decisions
 
