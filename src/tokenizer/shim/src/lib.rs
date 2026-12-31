@@ -13,6 +13,7 @@ mod chat;
 mod clock;
 mod gguf_ffi;
 mod pyjson;
+mod template_source;
 mod tok;
 
 pub type Status = i32;

@@ -17,8 +17,8 @@ use minijinja::value::ValueKind;
 use minijinja::{AutoEscape, Environment, Error, ErrorKind, Output, State, Value};
 
 use crate::{
-    clock, give_string, guard, out_arg, pyjson, utf8_arg, ShimError, ShimResult, Status,
-    UlieTokString, ERR_INVALID_ARGUMENT, ERR_LIMIT_OUTPUT, ERR_LIMIT_STEPS, ERR_LIMIT_TIME,
+    clock, give_string, guard, out_arg, pyjson, template_source, utf8_arg, ShimError, ShimResult,
+    Status, UlieTokString, ERR_INVALID_ARGUMENT, ERR_LIMIT_OUTPUT, ERR_LIMIT_STEPS, ERR_LIMIT_TIME,
     ERR_PARSE, ERR_TEMPLATE,
 };
 
@@ -193,6 +193,11 @@ pub extern "C" fn ulie_chat_template_create(
         let out = out_arg(out, "out")?;
         *out = std::ptr::null_mut();
         let source = utf8_arg(source, len, "template source")?;
+        let syntax = Environment::new().syntax().clone();
+        if let Some(why) = template_source::check(source, &syntax) {
+            let why = format!("chat template does not compile: {why}");
+            return Err(ShimError::new(ERR_PARSE, why));
+        }
         // Compile once now so a broken template fails when the model loads, not on a request.
         environment(source, None, 0).map_err(|e| {
             ShimError::new(ERR_PARSE, format!("chat template does not compile: {}", describe(&e)))
