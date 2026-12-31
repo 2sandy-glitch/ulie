@@ -273,6 +273,17 @@ TEST(ChatTemplateContainerLimits, NormalTemplatesAreNotLimited) {
               "[1, 'b'][1, \"b\"]");
 }
 
+TEST(ChatTemplateContainerLimits, GrowingListStaysCheap) {
+    // Templates collect messages this way. The 2 s limit leaves room: this takes about 0.1 s.
+    for (const char* item : {"[i]", "[{'role': 'user', 'content': 'text', 'n': [i]}]"}) {
+        EXPECT_EQ(rendered("{% set ns = namespace(l=[]) %}{% for i in range(4000) %}{% set ns.l = "
+                           "ns.l + " +
+                           std::string(item) + " %}{% endfor %}{{ ns.l|length }}"),
+                  "4000")
+            << item;
+    }
+}
+
 // ---- `is iterable`
 // -------------------------------------------------------------------------------
 
