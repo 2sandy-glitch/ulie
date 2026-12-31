@@ -63,7 +63,9 @@ Result<std::unique_ptr<BatchEngine>> BatchEngine::create(
 }
 
 BatchEngine::~BatchEngine() {
-    shutdown(std::chrono::milliseconds(0));
+    if (engine_) {  // null when create() failed
+        shutdown(std::chrono::milliseconds(0));
+    }
 }
 
 void BatchEngine::start() {
