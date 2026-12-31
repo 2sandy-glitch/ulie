@@ -2,6 +2,7 @@
 //! Tokenizer functions of the C API: a thin layer over `tokenizers::Tokenizer`.
 
 use std::ffi::c_char;
+use std::io::Read;
 
 use tokenizers::Tokenizer;
 
@@ -9,6 +10,10 @@ use crate::{
     bytes_arg, give_ids, give_string, guard, out_arg, utf8_arg, ShimError, ShimResult, Status,
     UlieTokIds, UlieTokString, ERR_ENCODE, ERR_INVALID_ARGUMENT, ERR_IO, ERR_NOT_FOUND, ERR_PARSE,
 };
+
+/// A model folder is untrusted input, so the file is not read without a limit. The largest one we
+/// know has 33 MB (Gemma 3).
+const MAX_FILE_BYTES: u64 = 128 << 20;
 
 /// Opaque handle behind `UlieTok*`. Immutable after creation, so it is shared across threads.
 pub struct UlieTok {
@@ -52,11 +57,20 @@ pub extern "C" fn ulie_tok_create_from_file(
                 format!("cannot read tokenizer file '{path}': it is a directory"),
             ));
         }
-        let bytes = std::fs::read(path).map_err(|e| {
-            let code =
-                if e.kind() == std::io::ErrorKind::NotFound { ERR_NOT_FOUND } else { ERR_IO };
-            ShimError::new(code, format!("cannot read tokenizer file '{path}': {e}"))
-        })?;
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
+            .map_err(|e| {
+                let code =
+                    if e.kind() == std::io::ErrorKind::NotFound { ERR_NOT_FOUND } else { ERR_IO };
+                ShimError::new(code, format!("cannot read tokenizer file '{path}': {e}"))
+            })?;
+        if bytes.len() as u64 > MAX_FILE_BYTES {
+            return Err(ShimError::new(
+                ERR_PARSE,
+                format!("'{path}' is larger than {MAX_FILE_BYTES} bytes"),
+            ));
+        }
         let inner = Tokenizer::from_bytes(&bytes).map_err(|e| {
             ShimError::new(ERR_PARSE, format!("'{path}' is not a valid tokenizer.json: {e}"))
         })?;
