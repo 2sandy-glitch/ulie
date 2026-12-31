@@ -180,8 +180,7 @@ std::vector<std::pair<std::string, int64_t>> count_tensor_types(const loader::Gg
 Result<ModelConfig> gguf_model_config(const loader::GgufFile& file) {
     if (file.version() != 3) {
         return Status::unsupported("GGUF version " + std::to_string(file.version()) +
-                                   " is not supported for a model, only version 3 is; convert the "
-                                   "model again with a newer llama.cpp");
+                                   " is not supported for a model, only version 3 is");
     }
     Result<std::string> arch_name = file.get_string("general.architecture");
     if (!arch_name.ok()) {

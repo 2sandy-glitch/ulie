@@ -65,7 +65,7 @@ std::string footer() {
     std::string text =
         "Precedence: default < config file < ULIE_* env < flag. Unknown keys are errors.\n"
         "Exit codes: 0 ok, 1 runtime error, 2 usage error, 3 unsupported or not implemented, "
-        "4 model load failure.\n"
+        "4 model load failure, 5 out of memory at start, 7 a check failed.\n"
         "Built backends: cpu";
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
     text += ' ';
