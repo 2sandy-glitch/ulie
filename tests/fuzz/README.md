@@ -20,6 +20,7 @@ Strategy: [testing.md](../../docs/developer-guide/testing.md) · Layout: [reposi
 | `safetensors_fuzz` | a whole safetensors file | every tensor range lies inside the file | `corpus/safetensors/` | none |
 | `kv_ops_fuzz` | a stream of KV cache operations | the block pool and table invariants of `kv_property_test` | none | none |
 | `model_config_fuzz` | `config.json` / `generation_config.json` text | an accepted config has kv heads that divide the heads | `corpus/model_config/` | `model_config.dict` |
+| `gguf_model_fuzz` (RFC-0009) | changes to a small valid GGUF model file: each byte says how one key, token list or tensor differs | the whole load on the CPU, then one step: messages hold printable ASCII only, an accepted token list equals `tokenizer.json`, stop ids are in the vocabulary, the memory check counted all weights | none | none |
 | `request_json_fuzz` | a chat or completions request body | an accepted completion holds only token ids below the vocabulary | `corpus/request_json/` | `request_json.dict` |
 | `chat_template_fuzz` | first byte even: messages JSON with a fixed template; odd: a template source | output never passes the byte limit; loops stop at the step limit | `corpus/chat_template/` | `chat_template.dict` |
 | `gguf_fuzz` (T41) | a whole GGUF file | every tensor lies inside the file, after the header, on the alignment, in whole blocks of a known type | `corpus/gguf/` | `gguf.dict` |

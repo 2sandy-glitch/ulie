@@ -189,6 +189,8 @@ invariance: build
 FUZZ_SECONDS ?= 60
 FUZZ_TARGETS = safetensors_fuzz kv_ops_fuzz model_config_fuzz request_json_fuzz chat_template_fuzz gguf_fuzz
 
+FUZZ_TARGETS += gguf_model_fuzz  # what follows the GGUF parser (RFC-0009)
+
 fuzz:
 	CC=clang CXX=clang++ cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
 	  -DULIE_BUILD_FUZZERS=ON $(CMAKE_ARGS)
