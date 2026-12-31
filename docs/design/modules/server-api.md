@@ -103,6 +103,7 @@ Behaviour notes:
 | Detokenize | In the server (per request `TokenDecoder` + `StopMatcher`); engine events carry token ids only, so T15 does not need the tokenizer |
 | Disconnect | Stream: a failed write or `is_writable() == false` at each 250 ms poll cancels. Plain: `is_connection_closed()` at each poll |
 | Keep-alive | `: keep-alive` after 15 s without a write |
+| Media type | Both POST routes answer 415 unless the `Content-Type` is `application/json` (parameters ignored, any case); after the key check, before the body is parsed. A missing header is refused too: `fetch()` with an untyped `Blob` sends none, and like `text/plain` it needs no CORS preflight. The preflight (OPTIONS) gets an error without CORS headers, so browsers stop there. vLLM refuses the same requests with 400 |
 | Request id | `X-Request-Id` on every response; equals the response `id`; a valid client id is reused |
 | `Retry-After` | `max(1, waiting requests)` seconds |
 | Drain | SIGINT/SIGTERM: `/ready` 503, new requests 503 `draining`, admitted requests run up to `drain-timeout-s`, the rest are cancelled, the HTTP server stops, exit 0 |

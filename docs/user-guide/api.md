@@ -25,6 +25,11 @@ ULIE follows the OpenAI HTTP API so existing clients work unchanged
 
 Any other path gets 404, and a wrong method on a known path gets 405, both as JSON errors.
 
+Both `POST` endpoints need the header `Content-Type: application/json`; parameters such as
+`; charset=utf-8` are fine. Another type, or no header, gets 415: a web page can send such requests
+to a server on your machine without the browser asking first, so ULIE does not read them. The OpenAI
+SDKs send the header; with `curl -d` add it yourself.
+
 ## 2. Authentication
 
 - Keys come from `ULIE_API_KEY` and/or `--api-key-file FILE` (one key per line). Never a flag:
@@ -152,6 +157,7 @@ Every error is JSON: `{"error": {"message", "type", "param", "code"}}`. `param` 
 | 404 | `not_found_error` | `model_not_found`, `not_found` | Wrong `model`, unknown path | `NotFoundError` |
 | 405 | `invalid_request_error` | `method_not_allowed` | Wrong method on a known path | `APIStatusError` |
 | 413 | `invalid_request_error` | `request_too_large` | Body over `max-body-bytes` (8 MiB) | `APIStatusError` |
+| 415 | `invalid_request_error` | `unsupported_content_type` | `Content-Type` is missing or not `application/json` | `APIStatusError` |
 | 429 | `rate_limit_error` | - | Reserved for per-key limits (after v1.0); never used for overload | - |
 | 500 | `server_error` | `internal_error` | The engine failed; the message has the request id, never internals | `InternalServerError` |
 | 503 | `server_error` | `server_is_overloaded`, `draining` | Wait queue full (`max-queue`), KV cache budget full (`admission-kv-percent`), or shutting down. The message says which. Always with `Retry-After` (seconds, at least 1, grows with the queue) | `APIStatusError` |
@@ -189,6 +195,7 @@ curl http://127.0.0.1:8000/v1/chat/completions \
 #  ..."model":"Qwen/Qwen3-0.6B","object":"chat.completion",...,"usage":{"completion_tokens":2,"prompt_tokens":24,...}}
 
 curl -N http://127.0.0.1:8000/v1/completions -H "Authorization: Bearer $ULIE_API_KEY" \
+  -H "Content-Type: application/json" \
   -d '{"prompt": "The capital of France is", "max_tokens": 6, "stream": true}'
 # data: {...,"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" Paris"}],...}
 # ...
