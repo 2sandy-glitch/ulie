@@ -29,7 +29,7 @@ models (GPTQ, AWQ, GGUF Q4_K) arrive in v0.3. Larger MoE models can keep some ex
 | `config.json`, `generation_config.json` | v0.1 | Normalised into one internal config. Settings ULIE has not built yet (RoPE types other than `default` and `llama3`, activations other than SiLU, quantization) stop loading with a message naming the key. Sampling settings in `generation_config.json` are read but never applied by themselves |
 | `tokenizer.json`, chat template from `tokenizer_config.json` | v0.1 | Through the Hugging Face tokenizers library (Rust C shim) |
 | Pre-quantized INT4 checkpoints (GPTQ, AWQ) | v0.3 | Weight-only INT4. On the CPU they load now and run as FP32, so they need FP32 memory; the GPU kernels come later in v0.3. GPTQ v1 and v2 with any group size and activation order, AWQ version `gemm` |
-| GGUF | v0.3 | Tensor types F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K |
+| GGUF | v0.3 | Tensor types F32, F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K. Files from older and current llama.cpp versions (four dimensions for every tensor, since December 2026) |
 
 ## 3. Architectures
 

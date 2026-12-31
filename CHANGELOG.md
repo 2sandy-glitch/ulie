@@ -23,6 +23,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   safe-Rust parser alone (`make fuzz-rust`). A header over the 100 MB cap is now refused at the cap
   instead of being read into memory first, and tensor names that share one hash value no longer make
   opening a file slow.
+- GGUF files made with a current llama.cpp load, task T44: since December 2026 it writes four dimensions for
+  every tensor, and ULIE refused such models. Both parsers now leave out outer dimensions of 1.
 - `make rust-lint`: rustfmt and clippy on every Rust crate, also a step of the CI lint job (#151).
 - Sliding-window attention on the CPU, task T37: Qwen2 and Qwen3 models with `use_sliding_window`
   now load, and KV blocks that no layer can see any more are freed when every layer has the same
