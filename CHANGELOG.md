@@ -100,6 +100,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   `tokenizer.json` files are refused.
 - `x is iterable` in chat templates is false for `none` and namespaces, as in Jinja2. Templates that
   test a null `content` this way, such as Qwen3-Coder's, failed or gave a different prompt.
+- `ulie generate` refuses `--device cuda:N` and `hip:N` with exit 3; before, it ran on the CPU without
+  a message. Its summary line has a new field, `device` (#192).
 
 ## [0.1.0] - 2026-12-13
 

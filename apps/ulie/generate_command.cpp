@@ -102,6 +102,14 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
     if (!forced.ok()) {
         return fail(err, kExitUsage, std::string(forced.status().message()));
     }
+    // This command has the CPU path only, so a named GPU is an error, never a silent change of
+    // device (NFR-R14, #192). The setting's own check allows auto, cpu, cuda:N and hip:N.
+    if (!config.device.empty() && config.device != "auto" && config.device != "cpu") {
+        return fail(
+            err, kExitUnsupported,
+            "--device " + config.device +
+                ": this command runs on the CPU only; use --device cpu, or ulie serve for a GPU");
+    }
     Logger& log = global_logger();
     // An explicit dtype the CPU kernels cannot run fails here, before any file is read (ADR-0005).
     const cpu::CpuFeatures features = cpu::detect_cpu_features();
@@ -180,6 +188,7 @@ int run_generate(const Config& config, const GenerateArgs& args, std::ostream& o
         {"prefill_tokens_per_s", per_second(ids->size(), result->prefill_seconds)},
         {"decode_ms", result->decode_seconds * 1000.0},
         {"decode_tokens_per_s", per_second(result->decode_forwards, result->decode_seconds)},
+        {"device", "cpu"},
         {"dtype", std::string(dtype_name(*dtype))},
         {"gemm", std::string(kernels.variant(ops::OpKind::kGemm))},
         {"kv_cache", args.kv_cache},
