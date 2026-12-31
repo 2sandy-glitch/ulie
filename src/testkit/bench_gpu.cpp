@@ -186,7 +186,18 @@ Result<Q4GemmBench> Q4GemmBench::create(ops::Device& device, std::size_t max_row
     // The vendor GEMM when it loaded (kUnsupported otherwise), as the model picks it (T21).
     b.args_.m = 1;
     b.work_.vendor = gpu::gemm_q4_widen(device, b.args_, b.work_, *b.stream_).ok();
+    b.vendor16_ = true;
+    b.vendor16_ = b.widen_bf16().ok();
     return b;
+}
+
+Status Q4GemmBench::widen_bf16() {
+    return gpu::gemm_q4_widen_bf16(*device_, args_,
+                                   {.rows = reinterpret_cast<uint16_t*>(work_.rows),
+                                    .values = work_.floats * 2,
+                                    .a16 = tiles_.data(),
+                                    .vendor = vendor16_},
+                                   *stream_);
 }
 
 Result<double> Q4GemmBench::seconds(std::string_view kernel, std::size_t rows) {
@@ -197,6 +208,9 @@ Result<double> Q4GemmBench::seconds(std::string_view kernel, std::size_t rows) {
         }
         if (kernel == ops::kQ4TensorCore) {
             return gpu::gemm_q4_tensor_core(*device_, args_, tiles_, *stream_);
+        }
+        if (kernel == ops::kQ4WidenBf16) {
+            return widen_bf16();
         }
         return gpu::gemm_q4_widen(*device_, args_, work_, *stream_);
     });

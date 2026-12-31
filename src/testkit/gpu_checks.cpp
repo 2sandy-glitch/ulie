@@ -317,11 +317,13 @@ std::vector<Check> gpu_kernel_checks(ops::Device& device, bool full) {
                        std::to_string(sh.n) + "x" + std::to_string(sh.k) + " in groups of " +
                        std::to_string(sh.group);
     }
-    for (const std::string_view kernel : {ops::kQ4Direct, ops::kQ4Widen, ops::kQ4TensorCore}) {
+    for (const std::string_view kernel :
+         {ops::kQ4Direct, ops::kQ4Widen, ops::kQ4TensorCore, ops::kQ4WidenBf16}) {
         const std::string name = "kernel.gemm_q4." + std::string(kernel.substr(3));  // no "q4_"
         const bool tensor_core = kernel == ops::kQ4TensorCore;
+        const bool widen_bf16 = kernel == ops::kQ4WidenBf16;
         if (const std::string why = ops::missing_caps(ops::kQ4TensorCoreNeeds, device.caps());
-            tensor_core && !why.empty()) {
+            (tensor_core || widen_bf16) && !why.empty()) {
             checks.push_back({.name = name,
                               .device = id,
                               .status = "skipped",
@@ -357,6 +359,11 @@ std::vector<Check> gpu_kernel_checks(ops::Device& device, bool full) {
                 // The widened weights [k, n], for the bound and the FP32 reference.
                 std::vector<float> rows(sh.n * sh.k);
                 cpu::dequant_q4_ref(g.w, 0, sh.n, rows.data());
+                if (widen_bf16) {  // as the kernel does
+                    for (float& x : rows) {
+                        x = bf16_bits_to_f32(f32_to_bf16_bits(x));
+                    }
+                }
                 std::vector<float> b(rows.size());
                 for (std::size_t i = 0; i < b.size(); ++i) {
                     b[i] = rows[((i % sh.n) * sh.k) + (i / sh.n)];
@@ -390,6 +397,11 @@ std::vector<Check> gpu_kernel_checks(ops::Device& device, bool full) {
                     ULIE_ASSIGN_OR_RETURN(uint16_t* tiles, s.put(std::vector<uint16_t>(values)));
                     ULIE_RETURN_IF_ERROR(
                         gpu::gemm_q4_tensor_core(device, g, {tiles, values}, stream));
+                } else if (widen_bf16) {  // in two parts, with ULIE's own GEMM, like q4_widen
+                    const std::size_t values = (sh.n + 1) / 2 * sh.k;
+                    ULIE_ASSIGN_OR_RETURN(uint16_t* wide, s.put(std::vector<uint16_t>(values)));
+                    ULIE_RETURN_IF_ERROR(gpu::gemm_q4_widen_bf16(
+                        device, g, {.rows = wide, .values = values}, stream));
                 } else {  // in two parts, with ULIE's own GEMM: the vendor's is checked above
                     const std::size_t floats = (sh.n + 1) / 2 * sh.k;
                     ULIE_ASSIGN_OR_RETURN(float* wide, s.put(std::vector<float>(floats)));

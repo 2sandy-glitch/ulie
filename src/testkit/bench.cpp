@@ -89,38 +89,48 @@ bool kernel_gate(const std::vector<Check>& checks, const std::string& op, std::s
 
 #if defined(ULIE_WITH_CUDA) || defined(ULIE_WITH_HIP)
 // kernel.gemm_q4: the time of the INT4 kernels that the device can run for 1 to 512 rows, and the
-// number of rows from which its kernel for many rows is faster than q4_direct (0: never here). That
-// is the switch point of ops/q4_pick.cpp. Roofline: the packed weights of a one-row product over
-// the bandwidth.
+// two switch points of ops/q4_pick.h (0: never here). crossing_rows: from where its kernel for many
+// rows is faster than q4_direct. widen_bf16_crossing_rows: from where q4_widen_bf16 is faster than
+// q4_tensor_core. Roofline: the packed weights of a one-row product over the bandwidth.
 json q4_scenario(ops::Device& device, const std::vector<Check>& checks, double bandwidth,
                  int reps) {
     constexpr std::size_t kRows[] = {1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64, 128, 256, 512};
     constexpr std::size_t kCount = std::size(kRows);
-    // The first is for few rows, the last is the one that the device uses for many.
+    // The first is for few rows, kernels[many] is the one that the device uses for more.
     std::vector<std::string_view> kernels = {ops::kQ4Direct, ops::kQ4Widen};
     if (ops::missing_caps(ops::kQ4TensorCoreNeeds, device.caps()).empty()) {
         kernels.push_back(ops::kQ4TensorCore);
+        kernels.push_back(ops::kQ4WidenBf16);
     }
+    const bool three = kernels.size() == 4;
+    const std::size_t many = three ? 2 : 1;
     std::string why;
     std::vector<double> crossing;
+    std::vector<double> upper;
     // Microseconds by kernel and index of kRows.
     std::vector<std::vector<std::vector<double>>> us(kernels.size(),
                                                      std::vector<std::vector<double>>(kCount));
     const auto measure = [&]() -> Status {
         ULIE_ASSIGN_OR_RETURN(Q4GemmBench bench, Q4GemmBench::create(device, kRows[kCount - 1]));
+        // The smallest number of rows from which `fast` beat `slow` at every size of this round.
+        const auto from = [&](std::size_t fast, std::size_t slow) {
+            std::size_t rows = 0;
+            for (std::size_t i = kCount; i-- > 0 && us[fast][i].back() < us[slow][i].back();) {
+                rows = kRows[i];
+            }
+            return static_cast<double>(rows);
+        };
         for (int r = 0; r < reps; ++r) {
-            std::size_t from = 0;
             for (std::size_t i = kCount; i-- > 0;) {
                 for (std::size_t k = 0; k < kernels.size(); ++k) {
                     ULIE_ASSIGN_OR_RETURN(const double t, bench.seconds(kernels[k], kRows[i]));
                     us[k][i].push_back(t * 1e6);
                 }
-                if (us.back()[i].back() < us.front()[i].back() &&
-                    (i + 1 == kCount || from == kRows[i + 1])) {
-                    from = kRows[i];
-                }
             }
-            crossing.push_back(static_cast<double>(from));
+            crossing.push_back(from(many, 0));
+            if (three) {
+                upper.push_back(from(3, many));
+            }
         }
         return {};
     };
@@ -131,6 +141,9 @@ json q4_scenario(ops::Device& device, const std::vector<Check>& checks, double b
         why = ok ? "" : s.to_string();
     }
     json metrics = {{"crossing_rows", metric(crossing, "rows")}};
+    if (three) {
+        metrics["widen_bf16_crossing_rows"] = metric(upper, "rows");
+    }
     for (std::size_t k = 0; k < kernels.size(); ++k) {
         for (std::size_t i = 0; i < kCount; ++i) {  // "direct_rows_1", without "q4_"
             const std::string key =

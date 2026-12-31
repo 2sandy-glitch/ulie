@@ -48,17 +48,21 @@ public:
 
     // Seconds for one product of `rows` rows with one of the kernels of ops/q4_pick.h (the mean of
     // a few, after a warm-up). kUnsupported for ops::kQ4TensorCore on a device that cannot run it.
+    // ops::kQ4WidenBf16 uses the vendor's 16-bit GEMM where it works.
     Result<double> seconds(std::string_view kernel, std::size_t rows);
 
 private:
     explicit Q4GemmBench(ops::Device& device) : device_(&device) {}
+
+    Status widen_bf16();  // one product with ops::kQ4WidenBf16
 
     ops::Device* device_;
     std::unique_ptr<ops::Stream> stream_;
     std::vector<ops::Buffer> buffers_;
     gpu::GemmQ4Args args_;
     gpu::Q4WidenWork work_;
-    std::span<uint16_t> tiles_;  // scratch memory of ops::kQ4TensorCore
+    std::span<uint16_t> tiles_;  // A in BF16, for ops::kQ4TensorCore and ops::kQ4WidenBf16
+    bool vendor16_ = false;
 };
 
 // A GPU model sized for `config` and the engine factory that runs it. The factory holds a raw
