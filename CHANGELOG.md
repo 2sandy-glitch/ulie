@@ -81,6 +81,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   then failed with 500 (#177).
 - A sampled token id that the tokenizer does not have (models pad their output layer) adds no text;
   before, it failed the whole request with 500 (#178).
+- Prompt text that is sure to be over `max-prompt-tokens` is refused before it is tokenized, with the
+  same 400 error; before, 1 MiB of digits cost seconds and hundreds of MiB first.
 
 ## [0.1.0] - 2026-12-13
 
