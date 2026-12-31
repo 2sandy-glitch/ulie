@@ -72,6 +72,7 @@ ulie_add_gtest(ulie_models_tests
     unit/models/arch_registry_test.cpp
     unit/models/weight_validator_test.cpp
     unit/models/weight_dtype_test.cpp
+    unit/models/quantize_q8_test.cpp
   LINK ulie::models nlohmann_json::nlohmann_json
   LABELS unit)
 # Config samples live in tests/data/configs; the safetensors builders come from the loader tests.
@@ -209,7 +210,7 @@ if(ULIE_BACKEND_CUDA)
   ulie_add_gtest(ulie_backend_gpu_tests
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
-            unit/backend_gpu/gpu_gemm_w16_test.cpp
+            unit/backend_gpu/gpu_gemm_w16_test.cpp unit/backend_gpu/gpu_q8_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
             unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu
@@ -222,7 +223,7 @@ elseif(ULIE_BACKEND_HIP)
   ulie_add_gtest(ulie_backend_gpu_tests
     SOURCES unit/backend_gpu/gpu_probe_test.cpp unit/backend_gpu/gpu_device_test.cpp
             unit/backend_gpu/gpu_blas_loader_test.cpp unit/backend_gpu/gpu_gemm_test.cpp
-            unit/backend_gpu/gpu_gemm_w16_test.cpp
+            unit/backend_gpu/gpu_gemm_w16_test.cpp unit/backend_gpu/gpu_q8_test.cpp
             unit/backend_gpu/gpu_kernels_test.cpp unit/backend_gpu/gpu_paged_attention_test.cpp
             unit/backend_gpu/gpu_sampler_test.cpp unit/backend_gpu/gpu_graph_test.cpp
             unit/backend_gpu/gpu_errors_test.cu

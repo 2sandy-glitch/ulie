@@ -379,6 +379,25 @@ On the RTX A4000, graphs off -> on: Qwen3-0.6B BF16 decodes 88 -> 103 tok/s for 
 468 -> 564 tok/s for eight. Qwen2.5-3B BF16 gains a little (29.6 -> 31.8 tok/s), Qwen3-0.6B FP32
 nothing clear ([results](../../../results/models/2026-12-25-pc-1-decode-graphs/README.md)).
 
+## As built (T39, branch feat/T39-int8-weights)
+
+INT8 weights made at load time (#50, [RFC-0007](../../rfcs/0007-int8-weights-at-load-time.md), in review), the
+fallback D47 names for Mistral-7B on a 16 GB card.
+
+| Part | What |
+|---|---|
+| Format (`quantize_q8.h`) | Groups of 32 weights along a row: 32 int8 values and one FP16 scale, 34 bytes instead of 64 in BF16. GGUF's Q8_0 rounding rule. Values and scales in two arrays |
+| `upload_q8` | Widens, quantises and copies some rows at a time from the checkpoint, on the ST9 path: no full copy on the host |
+| Steps of up to 32 tokens | `gemm_q8` multiplies straight from the packed weights and sums in FP32 |
+| Larger steps | `dequant_q8` widens rows into a 32 MB buffer, then the FP32 GEMM runs |
+| Not quantised | Embedding and LM head (16 bits), norms, biases, activations |
+| Setting | `gpu-weight-dtype int8`; `auto` never picks it |
+
+On the RTX 3050 (sm_86, 2026-12-26), Qwen3-0.6B with INT8 weights gives the Hugging Face ids on 6 of 8
+golden prompts, 109 of 128 steps; the first differences are at gaps of 0.024 and 0.127 between the two
+best tokens. One rough speed run, BF16 -> INT8: decode 56 -> 60 tok/s, prefill 1,808 -> 1,383, eight
+users 261 -> 176. Mistral-7B itself still has to run on the RTX A4000 (#187).
+
 ## Decisions
 
 D14, D32, [ADR-0009](../../adr/0009-model-architecture-registry-and-scope.md).

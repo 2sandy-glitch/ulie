@@ -188,6 +188,13 @@ void register_gpu_ops(ops::OpsRegistry& registry) {
                           .needs = {}});
         }
     }
+    // INT8 weights (T39): ULIE's own kernel only.
+    registry.add({.op = ops::OpKind::kGemm,
+                  .device = kKind,
+                  .dtype = DType::kI8,
+                  .name = "generic",
+                  .rank = ops::kRankGeneric,
+                  .needs = {}});
     for (const ops::OpKind op : {ops::OpKind::kGemm, ops::OpKind::kEmbedding, ops::OpKind::kRmsNorm,
                                  ops::OpKind::kAdd, ops::OpKind::kSiluMul, ops::OpKind::kRope}) {
         registry.add({.op = op,
