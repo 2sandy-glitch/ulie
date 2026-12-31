@@ -34,4 +34,11 @@ struct Int4WeightBytes {
 
 Int4WeightBytes int4_weight_bytes(uint64_t rows, uint64_t cols, const Int4Layout& layout);
 
+// The 16-bit values that q4_tensor_core needs for m rows of activations with k columns: whole tiles
+// of 16 x 32. The same number as gpu::q4_tile_values, which gpu_llama_model.cpp checks when it is
+// compiled.
+constexpr uint64_t int4_tile_values(uint64_t m, uint64_t k) noexcept {
+    return ((m + 15) / 16 * 16) * ((k + 31) / 32 * 32);
+}
+
 }  // namespace ulie::models

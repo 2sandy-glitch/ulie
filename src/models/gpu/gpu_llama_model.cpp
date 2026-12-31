@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -269,8 +268,9 @@ Result<std::unique_ptr<GpuLlamaModel>> GpuLlamaModel::create_from(
     if (m->weight_dtype_ == DType::kI4) {
         ULIE_RETURN_IF_ERROR(m->select_q4(registry, select));
         needs.int4 = std::move(int4);
-        needs.widen_over = m->q4_.many == ops::kQ4Widen ? m->q4_.direct_rows
-                                                        : std::numeric_limits<std::size_t>::max();
+        needs.widen_over = std::min(m->q4_.over(ops::kQ4Widen), m->q4_.over(ops::kQ4WidenBf16));
+        needs.q4_tiles_over = m->q4_.over(ops::kQ4TensorCore);
+        needs.q4_bf16_over = m->q4_.over(ops::kQ4WidenBf16);
     }
     const GpuMemoryCheck memory(std::move(needs), device);
     ULIE_RETURN_IF_ERROR(memory.check(m->config_, logger));
@@ -661,6 +661,11 @@ bool GpuLlamaModel::has_half_projection() const noexcept {
                                    [](const Weight* w) { return w->half != nullptr; });
     });
 }
+
+// The memory plan has its own copy of this formula, because it builds without a GPU.
+static_assert(int4_tile_values(33, 9728) == ulie::gpu::q4_tile_values(33, 9728) &&
+              int4_tile_values(1, 1) == ulie::gpu::q4_tile_values(1, 1) &&
+              int4_tile_values(2048, 4865) == ulie::gpu::q4_tile_values(2048, 4865));
 
 Status GpuLlamaModel::allocate_step_buffers() {
     const cpu::LayerShape& s = shape_;

@@ -14,7 +14,8 @@
 namespace ulie::models::gpu {
 
 // What decides the memory of a GpuLlamaModel with these limits and options. For INT4 weights the
-// caller adds the layout of the checkpoint and the kernels that were chosen (int4, widen_over).
+// caller adds the layout of the checkpoint and the kernels that were chosen (int4, the *_over
+// limits).
 MemorySettings memory_settings(const GpuModelLimits& limits, const GpuKernelOptions& kernels);
 
 class GpuMemoryCheck {

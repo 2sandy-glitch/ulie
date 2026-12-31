@@ -539,7 +539,7 @@ every weight type, also GPTQ and AWQ checkpoints (T47).
 | `explain_out_of_memory` | Adds the same numbers and settings to an allocation that fails later |
 | `GpuMemoryCheck` (`gpu/gpu_memory_check.h`) | Connects the three to `GpuLlamaModel::load` and `create` |
 | `int4_weight_bytes` (`memory_plan_int4.h`) | The size of an INT4 weight after RFC-0008 (in review): codes, scales and zero points in one buffer |
-| `int4_layout` (`int4_checkpoint.h`) | What the plan needs from a GPTQ or AWQ checkpoint before its weights are read: the group size, symmetric or not, and the projections left as floats. The 32 MiB of scratch memory count only when the chosen INT4 kernels need them |
+| `int4_layout` (`int4_checkpoint.h`) | What the plan needs from a GPTQ or AWQ checkpoint before its weights are read: the group size, symmetric or not, and the projections left as floats. The scratch memory depends on the INT4 kernels that were chosen: 32 MiB for widened rows, or the activations in BF16 tiles for `q4_tensor_core`, and both for `q4_widen_bf16` |
 
 "memory plan" holds the bytes for weights, KV cache and workspace, the free bytes, the KV bytes per
 token, the KV block size, the blocks and tokens in the cache, and the largest `kv-cache-mib` that fits.

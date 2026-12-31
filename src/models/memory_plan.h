@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 #include "memory_plan_int4.h"
@@ -49,6 +50,10 @@ struct MemorySettings {
     std::optional<Int4Layout> int4{};    // set: the projections are INT4 and weight_dtype is unused
     // INT8 and INT4: steps of more tokens than this widen the weights to FP32 in scratch memory.
     std::size_t widen_over = 32;
+    // INT4: steps of more tokens than this round their activations to BF16, in the tiles of
+    // q4_tensor_core or row by row for q4_widen_bf16. The default is never.
+    std::size_t q4_tiles_over = std::numeric_limits<std::size_t>::max();
+    std::size_t q4_bf16_over = std::numeric_limits<std::size_t>::max();
 };
 
 // NOLINTEND(readability-redundant-member-init)

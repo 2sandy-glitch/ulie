@@ -149,9 +149,13 @@ void add_workspace(BufferSum& sum, const Sizes& m, const MemorySettings& s) {
         sum.add(floats * sizeof(float));
     }
     if (packed(s) || s.weight_dtype != DType::kF32) {
-        // GEMM inputs in 16 bits; packed projections do not need them, the LM head does.
-        const bool half_projection = !packed(s) || (s.int4 && !s.int4->floats.empty());
-        sum.add(std::max(half_projection ? t * widest : 0, seqs * m.hidden) * sizeof(uint16_t));
+        // GEMM inputs in 16 bits: always for the LM head, for projections in 16 bits, and for the
+        // INT4 kernels that round their activations.
+        const bool projections =
+            !packed(s) || (s.int4 && !s.int4->floats.empty()) || (s.int4 && t > s.q4_bf16_over);
+        const uint64_t tiles = s.int4 && t > s.q4_tiles_over ? int4_tile_values(t, widest) : 0;
+        sum.add(std::max({projections ? t * widest : 0, tiles, seqs * m.hidden}) *
+                sizeof(uint16_t));
     }
     if (packed(s) && t > s.widen_over) {
         // Steps this large widen the packed rows to FP32, 2^23 values at a time.

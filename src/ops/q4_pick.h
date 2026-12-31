@@ -58,6 +58,16 @@ struct Q4Choice {
         return max_rows > 0 && (kernel(1) == name || kernel(max_rows) == name ||
                                 (direct_rows < max_rows && kernel(direct_rows + 1) == name));
     }
+
+    // Steps of more rows than this can use the kernel `name`: uses(name, n) is n > over(name).
+    [[nodiscard]] std::size_t over(std::string_view name) const noexcept {
+        for (const std::size_t rows : {std::size_t{0}, direct_rows, many_rows}) {
+            if (rows != kQ4NoLimit && kernel(rows + 1) == name) {
+                return rows;
+            }
+        }
+        return kQ4NoLimit;
+    }
 };
 
 // Walks the kGemm + kI4 chain of `registry` for the kernel of many rows (OpsRegistry::select, which
