@@ -5,9 +5,10 @@
 #include "ulie/chat_template.h"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "shim_bridge.h"
+#include "ulie/log.h"
 #include "ulie_tok.h"
 
 namespace ulie::tokenizer {
@@ -26,14 +28,29 @@ using detail::shim_status;
 
 namespace {
 
-Result<std::string> read_file(const fs::path& path) {
-    const std::ifstream in(path, std::ios::binary);
+// Largest files read here. A model folder is untrusted input, so no file is read without a limit.
+// The shim refuses a template source over 64 KiB with a clearer message, so this limit is wider.
+// tokenizer_config.json also lists the added tokens: about 1 MB for models with many.
+constexpr std::uintmax_t kMaxTemplateFileBytes = std::uintmax_t{1} << 20U;  // 1 MiB
+constexpr std::uintmax_t kMaxConfigFileBytes = std::uintmax_t{16} << 20U;   // 16 MiB
+
+Result<std::string> read_file(const fs::path& path, std::uintmax_t max_bytes) {
+    std::ifstream in(path, std::ios::binary);
     if (!in) {
         return Status::io_error("cannot read " + path.string());
     }
-    std::ostringstream buf;
-    buf << in.rdbuf();
-    return buf.str();
+    // Counts what is read instead of asking for the size: that also holds for a pipe or a file that
+    // grows.
+    std::string text;
+    std::array<char, 65536> block{};
+    while (in.read(block.data(), block.size()) || in.gcount() > 0) {
+        text.append(block.data(), static_cast<std::size_t>(in.gcount()));
+        if (text.size() > max_bytes) {
+            return Status::parse_error(path.string() + " is larger than " +
+                                       std::to_string(max_bytes) + " bytes");
+        }
+    }
+    return text;
 }
 
 Result<Json> parse_json(std::string_view text, std::string_view what) {
@@ -140,11 +157,18 @@ Result<ChatTemplate> ChatTemplate::from_model_dir(const fs::path& model_dir) {
     const fs::path config_path = model_dir / "tokenizer_config.json";
     Json config = Json::object();
     if (fs::exists(config_path, ec)) {
-        ULIE_ASSIGN_OR_RETURN(const std::string text, read_file(config_path));
+        ULIE_ASSIGN_OR_RETURN(const std::string text, read_file(config_path, kMaxConfigFileBytes));
         ULIE_ASSIGN_OR_RETURN(config, parse_json(text, config_path.string()));
         if (!config.is_object()) {
             return Status::parse_error(config_path.string() + " is not a JSON object");
         }
+    }
+    if (config.contains("auto_map")) {
+        global_logger().warn("tokenizer",
+                             "the model names its own tokenizer class (auto_map); ULIE runs no "
+                             "code of a model and uses tokenizer.json as it is, so token ids may "
+                             "differ",
+                             {{"file", config_path.string()}});
     }
     ChatSpecialTokens tokens;
     tokens.bos_token = token_text(config, "bos_token");
@@ -158,7 +182,8 @@ Result<ChatTemplate> ChatTemplate::from_model_dir(const fs::path& model_dir) {
     // transformers: chat_template.jinja, when present, replaces the config field.
     const fs::path jinja_path = model_dir / "chat_template.jinja";
     if (fs::exists(jinja_path, ec)) {
-        ULIE_ASSIGN_OR_RETURN(const std::string source, read_file(jinja_path));
+        ULIE_ASSIGN_OR_RETURN(const std::string source,
+                              read_file(jinja_path, kMaxTemplateFileBytes));
         return from_source(source, std::move(tokens));
     }
     const auto field = config.find("chat_template");

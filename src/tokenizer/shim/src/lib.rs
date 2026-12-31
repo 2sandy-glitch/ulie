@@ -9,11 +9,14 @@ use std::cell::RefCell;
 use std::ffi::{c_char, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+mod budget;
 mod chat;
 mod clock;
 mod gguf_ffi;
+mod measure;
 mod min_tokens;
 mod pyjson;
+mod template_source;
 mod tok;
 
 pub type Status = i32;

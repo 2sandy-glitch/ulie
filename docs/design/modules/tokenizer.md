@@ -74,7 +74,9 @@ Branch `feat/T09-tokenizer`. The chat template engine is pending Santhosh's deci
 | `Tokenizer` | `include/ulie/tokenizer.h`, `src/tokenizer/tokenizer.cpp` | `open(path)` / `from_json`, `encode(text, add_special)`, `min_tokens(text)`, `decode(ids, skip_special)`, `token_to_id`, `id_to_token`, `vocab_size`, `special_ids`, `is_special`. Ids outside `[0, vocab_size)` are `InvalidArgument` (Hugging Face drops them silently) |
 | `StreamingDecoder` | same header, `src/tokenizer/streaming_decoder.cpp` | `push(id)` / `finish()`. Decodes the last released piece plus the held ids and releases text only when it does not end in U+FFFD, the method of Hugging Face's `DecodeStream`. After 16 held ids it releases anyway, so the window stays bounded. An id at or past `vocab_size` adds no text, because models pad their output layer and the sampler may pick such an id (#178); a negative id is `InvalidArgument`. Joined output equals `decode()` |
 | `ChatTemplate` | `include/ulie/chat_template.h`, `src/tokenizer/chat_template.cpp`, `shim/src/chat.rs` | `from_model_dir` (`chat_template.jinja` first, then `tokenizer_config.json`, list form uses "default"), `from_source`, `render(messages, options)`, `render_json(messages_json, options)`. Same context as transformers 5.24: messages (reasoning fields aliased), `tools`/`documents` = null, `add_generation_prompt`, the seven named special tokens, extra variables last |
-| Limits (ADR-0020) | `ChatTemplateLimits` | `max_steps` (minijinja fuel, default 2,000,000; also refuses big allocations up front), `max_output_bytes` (default 8 MiB; checked on every write), `max_time` (default 2 s; checked on every write and at the end). All give `ResourceExhausted` |
+| Limits (ADR-0020) | `ChatTemplateLimits` | `max_steps` (minijinja fuel, default 2,000,000; also refuses big allocations up front), `max_output_bytes` (default 8 MiB), `max_time` (default 2 s). `shim/src/budget.rs` checks time and output in everything that prints, serializes (`tojson`) or measures a value, and after every call; the exact output check is at the end. All give `ResourceExhausted` |
+| Hostile templates | `shim/src/template_source.rs`, `shim/src/measure.rs` | A model folder is not trusted. **Source:** at most 64 KiB, 500 operators and operands on one path of the syntax tree and 500 `elif` (minijinja recurses once per operator); more is `ParseError`. **Values:** checks added to the compiled template measure each list and dict where it is made: at most 200 levels (`ResourceExhausted`), at most 262,144 items or one per byte of the request (`ResourceExhausted`), no lazy views, and no namespace, macro, function or `loop` object inside a list, a dict or a namespace (`InvalidArgument`). So no value holds itself, and printing, comparing, hashing and dropping stay shallow: the worst cases fit in a 512 KiB stack. Uses minijinja's `unstable_machinery` feature, so an update of minijinja needs a look at `measure.rs` |
+| File sizes | `chat_template.cpp`, `shim/src/tok.rs` | `chat_template.jinja` 1 MiB, `tokenizer_config.json` 16 MiB, `tokenizer.json` 128 MiB (the largest we know, Gemma 3, has 33 MB); more is `ParseError` |
 
 Lower bound for the tokens of a text (`min_tokens`, `shim/src/min_tokens.rs`):
 
@@ -92,12 +94,14 @@ Differences from transformers that remain (none affect the golden corpus):
 | Item | transformers | ULIE |
 |---|---|---|
 | `strftime_now` | Local time | UTC, or a fixed clock from `ChatRenderOptions` |
-| `{{ x ~ true }}`, `x \| string` on booleans | `True` | `true` (only direct printing is Python-style) |
 | `clean_up_tokenization_spaces` | Applied for non-BPE (WordPiece) models only | Not applied; all registry models are BPE, where transformers 5 skips it too |
-| Wall-time limit | None | Checked on output writes; a silent loop is stopped by fuel |
+| Limits | None | See the rows "Limits" and "Hostile templates" |
+| Namespace, macro or function inside a list, a dict or a namespace | Allowed | Refused; none of 185 templates of popular models does it |
+| Custom tokenizer class (`auto_map` in `tokenizer_config.json`) | Runs the model's code when allowed | Ignored, with one warning in the log |
 
-Tests: `tests/unit/tokenizer/` (47 unit tests: byte-level tokenizer built in memory, streaming of
-Tamil and emoji, FFI error paths, template behaviour and limits, the lower bound against real counts on random texts) and
+Tests: `tests/unit/tokenizer/` (98 unit tests: byte-level tokenizer built in memory, streaming of
+Tamil and emoji, FFI error paths, template behaviour and limits, hostile templates, the lower bound
+against real counts on random texts), the shim's own `cargo test` (not part of ctest) and
 `tests/integration/tokenizer/golden_tokenizer_test.cpp` (17 golden tests: 4 models x encode,
 decode, chat template, streaming, plus the registry check; skipped with the download command when
 the Hugging Face cache is empty).

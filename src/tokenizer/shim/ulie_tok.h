@@ -59,7 +59,8 @@ typedef struct UlieTokString {
 typedef struct UlieChatRenderLimits {
     uint64_t max_steps;        /* minijinja fuel: instructions the render may run */
     uint64_t max_output_bytes; /* bytes of rendered text */
-    uint64_t max_millis;       /* wall time; checked on every output write and at the end */
+    uint64_t max_millis;       /* wall time; checked while values are printed, serialized or
+                                  measured, after every call and at the end */
 } UlieChatRenderLimits;
 
 /* Message for the last failed call on this thread; "" if none. Never NULL. */
@@ -101,7 +102,9 @@ ulie_tok_status ulie_tok_special_ids(const UlieTok* tok, UlieTokIds* out);
 
 /* ---- Chat template (minijinja; dependency pending RFC-0001) ---------------------------------- */
 
-/* Compiles a template source. The source must come from the model's files, never a request. */
+/* Compiles a template source. The source must come from the model's files, never a request. It is
+ * not trusted: over 64 KiB, or with an expression or elif chain of more than 500 parts, it is
+ * ULIE_TOK_ERR_PARSE. A handle may be used by many threads at once. */
 ulie_tok_status ulie_chat_template_create(const char* source, size_t len, UlieChatTemplate** out);
 void ulie_chat_template_free(UlieChatTemplate* tmpl);
 

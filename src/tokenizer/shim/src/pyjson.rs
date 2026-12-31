@@ -7,7 +7,9 @@
 //! `json.dumps` output byte for byte for the JSON types a request can carry.
 
 use minijinja::value::{Kwargs, ValueKind};
-use minijinja::{Error, ErrorKind, Value};
+use minijinja::{Error, ErrorKind, State, Value};
+
+use crate::budget::Text;
 
 struct Style {
     indent: Option<String>,
@@ -17,7 +19,7 @@ struct Style {
     ensure_ascii: bool,
 }
 
-pub fn tojson(value: &Value, kwargs: Kwargs) -> Result<Value, Error> {
+pub fn tojson(state: &State, value: &Value, kwargs: Kwargs) -> Result<Value, Error> {
     let indent: Option<Value> = kwargs.get("indent")?;
     let separators: Option<Value> = kwargs.get("separators")?;
     let sort_keys: Option<bool> = kwargs.get("sort_keys")?;
@@ -56,79 +58,80 @@ pub fn tojson(value: &Value, kwargs: Kwargs) -> Result<Value, Error> {
         sort_keys: sort_keys.unwrap_or(false),
         ensure_ascii: ensure_ascii.unwrap_or(false),
     };
-    let mut out = String::new();
+    let mut out = Text::new(state);
     write_value(&mut out, value, &style, 0)?;
-    Ok(Value::from_safe_string(out))
+    Ok(Value::from_safe_string(out.into_string()))
 }
 
-fn newline(out: &mut String, style: &Style, depth: usize) {
+fn newline(out: &mut Text, style: &Style, depth: usize) -> Result<(), Error> {
     if let Some(indent) = &style.indent {
-        out.push('\n');
+        out.push("\n")?;
         for _ in 0..depth {
-            out.push_str(indent);
+            out.push(indent)?;
         }
     }
+    Ok(())
 }
 
-fn write_value(out: &mut String, value: &Value, style: &Style, depth: usize) -> Result<(), Error> {
+fn write_value(out: &mut Text, value: &Value, style: &Style, depth: usize) -> Result<(), Error> {
     // Same nesting cap as minijinja's own recursion limit, so a deep value cannot blow the stack.
     if depth > 500 {
         return Err(Error::new(ErrorKind::InvalidOperation, "tojson: value nested too deeply"));
     }
     match value.kind() {
-        ValueKind::Undefined | ValueKind::None => out.push_str("null"),
-        ValueKind::Bool => out.push_str(if value.is_true() { "true" } else { "false" }),
+        ValueKind::Undefined | ValueKind::None => out.push("null")?,
+        ValueKind::Bool => out.push(if value.is_true() { "true" } else { "false" })?,
         ValueKind::Number => {
             if value.is_integer() {
-                out.push_str(&value.to_string());
+                out.push(&value.to_string())?;
             } else {
                 let f = f64::try_from(value.clone()).unwrap_or(f64::NAN);
-                out.push_str(&py_float_repr(f));
+                out.push(&py_float_repr(f))?;
             }
         }
-        ValueKind::String => write_str(out, value.as_str().unwrap_or(""), style.ensure_ascii),
+        ValueKind::String => write_str(out, value.as_str().unwrap_or(""), style.ensure_ascii)?,
         ValueKind::Map => {
             let mut keys: Vec<Value> = value.try_iter()?.collect();
             if style.sort_keys {
                 keys.sort_by_key(|k| k.to_string());
             }
             if keys.is_empty() {
-                out.push_str("{}");
+                out.push("{}")?;
                 return Ok(());
             }
-            out.push('{');
+            out.push("{")?;
             for (i, key) in keys.iter().enumerate() {
                 if i > 0 {
-                    out.push_str(&style.item_sep);
+                    out.push(&style.item_sep)?;
                 }
-                newline(out, style, depth + 1);
+                newline(out, style, depth + 1)?;
                 let key_text = match key.as_str() {
                     Some(s) => s.to_string(),
                     None => key.to_string(),
                 };
-                write_str(out, &key_text, style.ensure_ascii);
-                out.push_str(&style.key_sep);
+                write_str(out, &key_text, style.ensure_ascii)?;
+                out.push(&style.key_sep)?;
                 write_value(out, &value.get_item(key)?, style, depth + 1)?;
             }
-            newline(out, style, depth);
-            out.push('}');
+            newline(out, style, depth)?;
+            out.push("}")?;
         }
         ValueKind::Seq | ValueKind::Iterable => {
             let items: Vec<Value> = value.try_iter()?.collect();
             if items.is_empty() {
-                out.push_str("[]");
+                out.push("[]")?;
                 return Ok(());
             }
-            out.push('[');
+            out.push("[")?;
             for (i, item) in items.iter().enumerate() {
                 if i > 0 {
-                    out.push_str(&style.item_sep);
+                    out.push(&style.item_sep)?;
                 }
-                newline(out, style, depth + 1);
+                newline(out, style, depth + 1)?;
                 write_value(out, item, style, depth + 1)?;
             }
-            newline(out, style, depth);
-            out.push(']');
+            newline(out, style, depth)?;
+            out.push("]")?;
         }
         _ => {
             return Err(Error::new(
@@ -140,7 +143,13 @@ fn write_value(out: &mut String, value: &Value, style: &Style, depth: usize) -> 
     Ok(())
 }
 
-fn write_str(out: &mut String, s: &str, ensure_ascii: bool) {
+fn write_str(out: &mut Text, s: &str, ensure_ascii: bool) -> Result<(), Error> {
+    let mut quoted = String::with_capacity(s.len() + 2);
+    json_str(&mut quoted, s, ensure_ascii);
+    out.push(&quoted)
+}
+
+fn json_str(out: &mut String, s: &str, ensure_ascii: bool) {
     out.push('"');
     for c in s.chars() {
         match c {

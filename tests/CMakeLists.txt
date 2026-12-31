@@ -155,6 +155,7 @@ ulie_add_gtest(ulie_tokenizer_tests
   SOURCES
     unit/tokenizer/tokenizer_test.cpp
     unit/tokenizer/min_tokens_test.cpp
+    unit/tokenizer/chat_template_hostile_test.cpp
     unit/tokenizer/chat_template_test.cpp
   LINK ulie::tokenizer ulie::tok_shim nlohmann_json::nlohmann_json
   LABELS unit)

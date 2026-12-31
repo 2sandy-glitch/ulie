@@ -135,6 +135,22 @@ TEST(Tokenizer, OpenErrors) {
     EXPECT_EQ(empty.status().code(), ErrorCode::kParseError);
 }
 
+TEST(Tokenizer, HugeFileIsNotRead) {
+    const ulie::loader::testing::TempDir temp;
+    const std::filesystem::path path = temp.path() / "tokenizer.json";
+    std::ofstream(path) << "{}";
+    std::error_code ec;
+    std::filesystem::resize_file(path, (std::uintmax_t{128} << 20U) + 1, ec);  // sparse
+    if (ec) {
+        GTEST_SKIP() << "no sparse files here: " << ec.message();
+    }
+    auto r = Tokenizer::open(path);
+    ASSERT_FALSE(r.ok());
+    EXPECT_EQ(r.status().code(), ErrorCode::kParseError);
+    EXPECT_NE(r.status().message().find("larger than 134217728 bytes"), std::string_view::npos)
+        << r.status().to_string();
+}
+
 TEST(Tokenizer, OpenFromFile) {
     const ulie::loader::testing::TempDir dir;  // per test and per process
     const auto path = dir / "tokenizer.json";
