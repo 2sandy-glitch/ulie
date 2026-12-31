@@ -20,6 +20,7 @@
 
 #include "backends/cpu/cpu_features.h"
 #include "backends/cpu/cpu_kernels.h"
+#include "testkit/bench.h"
 #include "testkit/checks.h"
 #include "testkit/cpu_checks.h"
 #include "testkit/golden_check.h"
@@ -440,6 +441,23 @@ TEST(GoldenCheck, ReadsAManifestAndTheGpuTieGap) {
               "models--org--name");
     EXPECT_EQ(ulie::testkit::load_golden(dir.path() / "missing").status().code(),
               ulie::ErrorCode::kNotFound);
+}
+
+// `ulie bench` notes when another program uses the GPU, because it makes the numbers slower.
+TEST(BenchEnvironment, OtherLoadIsMoreThanHalfAGibibyteBesidesOurOwn) {
+    constexpr uint64_t kMiB = uint64_t{1} << 20U;
+    const auto other = [](uint64_t total, uint64_t free, uint64_t allocated) {
+        return ulie::testkit::other_gpu_load(
+            {.total = total * kMiB, .free = free * kMiB, .allocated = allocated * kMiB});
+    };
+    EXPECT_FALSE(other(6144, 6144, 0));
+    EXPECT_FALSE(other(6144, 5632, 0));
+    EXPECT_TRUE(other(6144, 5631, 0));
+    EXPECT_FALSE(other(6144, 1632, 4000));  // 4,000 of the 4,512 MiB in use are ours
+    EXPECT_TRUE(other(6144, 1631, 4000));
+    // Memory shared with the host: a driver may report more free memory than the total.
+    EXPECT_FALSE(other(6144, 6145, 0));
+    EXPECT_FALSE(other(0, 6144, 100));
 }
 
 }  // namespace

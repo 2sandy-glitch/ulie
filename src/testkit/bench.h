@@ -44,4 +44,8 @@ struct BenchOutcome {
 // through the engine. A scenario whose gate fails reports no speed.
 BenchOutcome run_bench(ops::Device& device, const BenchOptions& options);
 
+// Whether something else than ULIE uses the GPU: more than 512 MiB in use besides our own buffers.
+// Drivers can report more free memory than there is in total; that counts as nothing in use.
+bool other_gpu_load(const ops::MemoryStats& m) noexcept;
+
 }  // namespace ulie::testkit

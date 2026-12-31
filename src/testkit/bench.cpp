@@ -171,6 +171,11 @@ bool other_cpu_load() {
 
 }  // namespace
 
+bool other_gpu_load(const ops::MemoryStats& m) noexcept {
+    constexpr uint64_t kOtherBytes = uint64_t{512} << 20;
+    return m.total - m.free > m.allocated + kOtherBytes;
+}
+
 BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
     BenchOutcome out;
     out.section = nullptr;
@@ -194,9 +199,7 @@ BenchOutcome run_bench(ops::Device& device, const BenchOptions& options) {
                         {"power_limit_w", nullptr},
                         {"other_load", gpu ? false : other_cpu_load()}};
     if (gpu) {
-        const ops::MemoryStats m = device.memory_stats();
-        constexpr uint64_t kOtherBytes = uint64_t{512} << 20;
-        environment["other_load"] = m.total - m.free > m.allocated + kOtherBytes;
+        environment["other_load"] = other_gpu_load(device.memory_stats());
     }
 
     // ---- the model -------------------------------------------------------------------------
