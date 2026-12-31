@@ -6,8 +6,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <ostream>
@@ -85,14 +83,7 @@ std::string problem_with(const Hostile& h) {
 class ChatTemplateHostile : public ::testing::TestWithParam<Hostile> {};
 
 TEST_P(ChatTemplateHostile, EndsInAnError) {
-    // In a child process: before the fix many of these end with a stack overflow.
-    EXPECT_EXIT(
-        {
-            const std::string problem = problem_with(GetParam());
-            std::fputs(problem.c_str(), stderr);
-            std::_Exit(problem.empty() ? 0 : 1);
-        },
-        ::testing::ExitedWithCode(0), "");
+    EXPECT_EQ(problem_with(GetParam()), "");
 }
 
 std::string hostile_name(const ::testing::TestParamInfo<Hostile>& info) {

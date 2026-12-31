@@ -17,6 +17,8 @@ pub enum Hit {
     Steps,
     Output,
     Time,
+    Size,
+    Depth,
 }
 
 /// minijinja's price list: one step pays for 64 units, one byte of a printed list or dict costs 16.
@@ -31,20 +33,26 @@ thread_local! {
     static HIT: Cell<Option<Hit>> = const { Cell::new(None) };
     static MAX_TEXT: Cell<u64> = const { Cell::new(u64::MAX) };
     static WRITTEN: Cell<u64> = const { Cell::new(0) };
+    static MAX_ITEMS: Cell<u64> = const { Cell::new(u64::MAX) };
 }
 
 /// Starts the budget of a render on this thread.
-/// `deadline`: None when it is too far away for `Instant`.
-pub fn start(deadline: Option<Instant>, max_output_bytes: u64) {
+/// `deadline`: None when it is too far away for `Instant`. `max_items`: see `measure`.
+pub fn start(deadline: Option<Instant>, max_output_bytes: u64, max_items: u64) {
     DEADLINE.set(deadline);
     TICKS.set(0);
     HIT.set(None);
     MAX_TEXT.set(max_output_bytes);
     WRITTEN.set(0);
+    MAX_ITEMS.set(max_items);
 }
 
 pub fn hit() -> Option<Hit> {
     HIT.get()
+}
+
+pub fn max_items() -> u64 {
+    MAX_ITEMS.get()
 }
 
 /// Notes the limit and returns the error that ends the render.

@@ -1,0 +1,1 @@
+{% for m in messages %}{% if m.tool_calls is iterable %}{{ m.tool_calls }}{% endif %}{% endfor %}{{ none is iterable }}

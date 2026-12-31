@@ -1,0 +1,1 @@
+{% set ns = namespace(x=[1]) %}{% for i in range(999) %}{% set ns.x = (ns.x + [i])[1:] %}{% endfor %}{{ ns.x }}

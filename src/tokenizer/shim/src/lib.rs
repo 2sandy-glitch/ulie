@@ -13,6 +13,7 @@ mod budget;
 mod chat;
 mod clock;
 mod gguf_ffi;
+mod measure;
 mod pyjson;
 mod template_source;
 mod tok;

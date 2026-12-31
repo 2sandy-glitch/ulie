@@ -7,7 +7,7 @@
 //! `json.dumps`. Every render has three limits (ADR-0020): fuel (steps, which in minijinja 3 also
 //! bounds allocations), output bytes and wall time (`budget.rs`). The source comes from a model
 //! folder and is not trusted: `template_source.rs` refuses one that would overflow the stack of the
-//! compiler.
+//! compiler, `measure.rs` stops values that would overflow it later.
 
 use std::collections::BTreeMap;
 use std::ffi::c_char;
@@ -21,14 +21,14 @@ use minijinja::{AutoEscape, Environment, Error, ErrorKind, Output, State, Value}
 
 use crate::budget::{self, Hit};
 use crate::{
-    clock, give_string, guard, out_arg, pyjson, template_source, utf8_arg, ShimError, ShimResult,
-    Status, UlieTokString, ERR_INVALID_ARGUMENT, ERR_LIMIT_OUTPUT, ERR_LIMIT_STEPS, ERR_LIMIT_TIME,
-    ERR_PARSE, ERR_TEMPLATE,
+    clock, give_string, guard, measure, out_arg, pyjson, template_source, utf8_arg, ShimError,
+    ShimResult, Status, UlieTokString, ERR_INVALID_ARGUMENT, ERR_LIMIT_OUTPUT, ERR_LIMIT_STEPS,
+    ERR_LIMIT_TIME, ERR_PARSE, ERR_TEMPLATE,
 };
 
 const TEMPLATE_NAME: &str = "chat_template";
 
-/// Opaque handle behind `UlieChatTemplate*`: the compiled template
+/// Opaque handle behind `UlieChatTemplate*`: the compiled template with the checks of `measure`,
 /// and the environment it runs in. Immutable: each render works on a copy of the environment, so
 /// the limits of one render never reach another.
 pub struct UlieChatTemplate {
@@ -168,6 +168,15 @@ fn rewrite_generation_tags(source: &str) -> String {
     out
 }
 
+/// Jinja2's `iterable`: can Python's `iter()` walk it? minijinja also says yes to none.
+fn is_iterable(value: &Value) -> bool {
+    match value.kind() {
+        ValueKind::Undefined | ValueKind::String | ValueKind::Seq | ValueKind::Iterable => true,
+        ValueKind::Map => !value.as_object().is_some_and(measure::is_namespace),
+        _ => false,
+    }
+}
+
 fn environment() -> Result<Environment<'static>, Error> {
     let mut env = Environment::new();
     let syntax = env.syntax().to_builder().trim_blocks(true).lstrip_blocks(true).build()?;
@@ -176,11 +185,13 @@ fn environment() -> Result<Environment<'static>, Error> {
     env.set_formatter(python_formatter);
     env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);
     env.add_filter("tojson", pyjson::tojson);
+    env.add_test("iterable", is_iterable);
     env.add_function("raise_exception", |message: String| -> Result<Value, Error> {
         Err(Error::new(ErrorKind::InvalidOperation, format!("raise_exception: {message}")))
     });
     // Prints every variable, whatever its size; Jinja2 has it only as an extension.
     env.remove_global("debug");
+    measure::add_to(&mut env);
     Ok(env)
 }
 
@@ -202,7 +213,8 @@ fn compile(source: &str) -> ShimResult<UlieChatTemplate> {
     let text = unsafe { source.text() };
     let compiled =
         CompiledTemplate::new(TEMPLATE_NAME, text, &config).map_err(|e| refuse(describe(&e)))?;
-    let CompiledTemplate { instructions: code, blocks, .. } = compiled;
+    let code = measure::instrument(&compiled.instructions);
+    let blocks = compiled.blocks.iter().map(|(k, v)| (*k, measure::instrument(v))).collect();
     Ok(UlieChatTemplate { env, code, blocks, _source: source })
 }
 
@@ -259,7 +271,9 @@ fn render(
     }
     let started = Instant::now();
     let deadline = started.checked_add(Duration::from_millis(limits.max_millis));
-    budget::start(deadline, limits.max_output_bytes);
+    // Room for every list a normal template makes from the messages, and a bound for the rest.
+    let max_items = measure::MIN_MAX_ITEMS.max(context_json.len() as u64);
+    budget::start(deadline, limits.max_output_bytes, max_items);
     let mut env = tmpl.env.clone();
     env.set_fuel(Some(limits.max_steps));
     env.add_function("strftime_now", move |format: String| {
@@ -295,6 +309,13 @@ fn render(
             ERR_LIMIT_TIME,
             format!("render passed the time limit of {} ms", limits.max_millis),
         ),
+        Some(Hit::Size) => {
+            limit(ERR_LIMIT_STEPS, format!("made a list or dict with more than {max_items} items"))
+        }
+        Some(Hit::Depth) => limit(
+            ERR_LIMIT_STEPS,
+            format!("made a list or dict nested more than {} levels deep", measure::MAX_DEPTH),
+        ),
         None => match result {
             Ok(()) => Ok(text),
             Err(err) => Err(ShimError::new(
@@ -329,12 +350,20 @@ pub extern "C" fn ulie_chat_template_render(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{compile, rewrite_generation_tags, UlieChatRenderLimits};
-    use crate::ERR_LIMIT_OUTPUT;
+    use crate::{ShimResult, ERR_LIMIT_OUTPUT, ERR_LIMIT_TIME};
 
     const LIMITS: UlieChatRenderLimits =
         UlieChatRenderLimits { max_steps: 2_000_000, max_output_bytes: 8 << 20, max_millis: 5000 };
+
+    pub fn render_with(source: &str, context: &str) -> ShimResult<String> {
+        super::render(&compile(source)?, context, &LIMITS, 0)
+    }
+
+    pub fn render(source: &str) -> ShimResult<String> {
+        render_with(source, "{}")
+    }
 
     #[test]
     fn a_handle_serves_many_threads_with_their_own_limits() {
@@ -354,6 +383,33 @@ mod tests {
                 });
             }
         });
+    }
+
+    /// Text that is captured and never put out counts too, or it could fill the memory.
+    #[test]
+    fn captured_text_has_a_bound() {
+        let limits = UlieChatRenderLimits { max_output_bytes: 1000, max_steps: 1 << 50, ..LIMITS };
+        let source =
+            "{% set x %}{% for i in range(100000) %}0123456789012345{% endfor %}{% endset %}";
+        let err = super::render(&compile(source).ok().unwrap(), "{}", &limits, 0).unwrap_err();
+        assert_eq!(err.code, ERR_LIMIT_OUTPUT, "{}", err.message);
+    }
+
+    /// A loop that prints nothing, with steps to spare.
+    #[test]
+    fn the_deadline_holds_without_output() {
+        let limits = UlieChatRenderLimits { max_steps: 1 << 50, max_millis: 50, ..LIMITS };
+        let started = std::time::Instant::now();
+        for body in
+            ["{% set y = x|tojson %}", "{% if x == x %}{% endif %}", "{% if 0 in x %}{% endif %}"]
+        {
+            let source = format!(
+                "{{% set x = range(1, 50000)|list %}}{{% for i in range(100000) %}}{body}{{% endfor %}}"
+            );
+            let err = super::render(&compile(&source).ok().unwrap(), "{}", &limits, 0).unwrap_err();
+            assert_eq!(err.code, ERR_LIMIT_TIME, "{body}: {}", err.message);
+        }
+        assert!(started.elapsed().as_secs() < 5);
     }
 
     #[test]
