@@ -248,6 +248,7 @@ if(TARGET ulie_engine_gpu)
     "${CMAKE_CURRENT_SOURCE_DIR}/unit/loader" "${CMAKE_CURRENT_SOURCE_DIR}/unit/models_cpu")
   ulie_add_gtest(ulie_gpu_golden_tests
     SOURCES integration/models/gpu_golden_forward_test.cpp
+            integration/models/gpu_batch_golden_test.cpp
     LINK ulie::engine_gpu ulie::models_gpu nlohmann_json::nlohmann_json
     LABELS golden integration)
   target_compile_definitions(ulie_gpu_golden_tests PRIVATE
