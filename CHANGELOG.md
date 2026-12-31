@@ -57,6 +57,9 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
 
 ### Changed
 
+- A chat template is compiled once, when the model loads, and no longer in every render: a short
+  chat renders about 6 times faster.
+- A warning in the log when a model names its own tokenizer class (`auto_map`), which ULIE ignores.
 - `ulie serve` limits the context to what the KV cache holds and answers longer requests with 400;
   before, they were accepted and failed with 500 (T40).
 - `ulie serve` starts one HTTP thread per running and waiting request, so clients over the limits get
@@ -81,6 +84,12 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   then failed with 500 (#177).
 - A sampled token id that the tokenizer does not have (models pad their output layer) adds no text;
   before, it failed the whole request with 500 (#178).
+- A chat template in a model folder can no longer end the process with a stack overflow or run past
+  the step, output and time limits, for example inside `tojson`: such templates give an error.
+  Template sources over 64 KiB and oversized `chat_template.jinja`, `tokenizer_config.json` and
+  `tokenizer.json` files are refused.
+- `x is iterable` in chat templates is false for `none` and namespaces, as in Jinja2. Templates that
+  test a null `content` this way, such as Qwen3-Coder's, failed or gave a different prompt.
 
 ## [0.1.0] - 2026-12-13
 
