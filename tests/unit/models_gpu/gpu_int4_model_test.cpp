@@ -460,6 +460,8 @@ TEST_F(GpuInt4Model, TheMemoryPlanEqualsWhatIsAllocated) {
              Case{.checkpoint = {.family = "qwen3"}, .plain = "model.layers.1.mlp.down_proj"},
              Case{.checkpoint = {.family = "qwen3"}, .forced = ulie::ops::kQ4Direct},
              Case{.checkpoint = {.family = "qwen3"}, .forced = ulie::ops::kQ4Widen},
+             Case{.checkpoint = {.family = "qwen3"}, .forced = ulie::ops::kQ4TensorCore},
+             Case{.checkpoint = {.family = "qwen3"}, .forced = ulie::ops::kQ4WidenBf16},
              Case{.checkpoint = {.family = "qwen3"}, .max_tokens = 24},
          }) {
         SCOPED_TRACE(c.checkpoint.text() + ", float: " + std::string(c.plain) + ", forced: " +

@@ -26,6 +26,7 @@
 namespace {
 
 using ulie::DType;
+using ulie::models::int4_tile_values;
 using ulie::models::int4_weight_bytes;
 using ulie::models::Int4Layout;
 using ulie::models::Int4Weights;
@@ -218,6 +219,41 @@ TEST(MemoryPlanInt4, OnlyAStepThatWidensNeedsScratchMemory) {
         EXPECT_EQ(workspace(tokens, 32), direct + (tokens > 32 ? kScratch : 0)) << tokens;
         EXPECT_EQ(workspace(tokens, 0), direct + kScratch) << tokens;
     }
+}
+
+// On tensor cores a step does not widen the weights: it rounds its activations to BF16 in whole
+// tiles of 16 rows and 32 columns (q4_tile_values). q4_widen_bf16 needs both, its activations
+// without tiles.
+TEST(MemoryPlanInt4, TensorCoresNeedTheActivationsInTiles) {
+    const ModelConfig config = config_of(kCheckpoints[2]);  // Qwen3-4B, widest input 9728
+    constexpr std::size_t kNever = std::numeric_limits<std::size_t>::max();
+    constexpr uint64_t kSeqs = 8;
+    constexpr uint64_t kHidden = 2560;
+    constexpr uint64_t kWidest = 9728;
+    const auto workspace = [&config](std::size_t tokens, const MemorySettings& kernels) {
+        MemorySettings s = kernels;
+        s.max_tokens = tokens;
+        s.max_seqs = kSeqs;
+        s.int4 = Int4Layout{.group_size = 128};
+        const auto plan = plan_memory(config, s);
+        EXPECT_TRUE(plan.ok()) << plan.status().to_string();
+        return plan.ok() ? plan->workspace : 0;
+    };
+    const MemorySettings none{.widen_over = kNever};
+    const MemorySettings tiles{.widen_over = kNever, .q4_tiles_over = 32};
+    const MemorySettings all{.widen_over = 512, .q4_tiles_over = 32, .q4_bf16_over = 512};
+    constexpr uint64_t kHead = kSeqs * kHidden * 2;  // the rows of the LM head, in the same buffer
+    constexpr uint64_t kScratch = uint64_t{32} << 20U;
+    EXPECT_EQ(workspace(32, tiles), workspace(32, none));
+    EXPECT_EQ(workspace(33, tiles), workspace(33, none) - kHead + (48 * kWidest * 2));
+    EXPECT_EQ(workspace(2048, tiles), workspace(2048, none) - kHead + (2048 * kWidest * 2));
+    EXPECT_EQ(workspace(512, all), workspace(512, tiles));
+    EXPECT_EQ(workspace(513, all), workspace(513, tiles) + kScratch);
+    const MemorySettings forced{.widen_over = 0, .q4_bf16_over = 0};
+    EXPECT_EQ(workspace(33, forced), workspace(33, none) - kHead + (33 * kWidest * 2) + kScratch);
+    // Whole tiles also for few rows and columns.
+    EXPECT_EQ(int4_tile_values(1, 1), 16U * 32U);
+    EXPECT_EQ(int4_tile_values(16, 33), 16U * 64U);
 }
 
 // Quantisers may leave a projection as it was. It takes 16 bits per weight, and the vendor GEMM

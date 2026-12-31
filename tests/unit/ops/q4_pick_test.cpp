@@ -26,6 +26,11 @@ using ulie::DType;
 using ulie::ops::DeviceCaps;
 using ulie::ops::DeviceKind;
 using ulie::ops::ForcedImpl;
+using ulie::ops::kQ4Direct;
+using ulie::ops::kQ4NoLimit;
+using ulie::ops::kQ4TensorCore;
+using ulie::ops::kQ4Widen;
+using ulie::ops::kQ4WidenBf16;
 using ulie::ops::OpKind;
 using ulie::ops::OpsRegistry;
 using ulie::ops::Q4Choice;
@@ -106,6 +111,32 @@ TEST(Q4Pick, AnUpperSwitchPointGivesTheLongestBatchesToWidening) {
         ulie::ops::choose_q4(registry(), ampere, "cuda:0", {.forced_impls = forced}, at);
     ASSERT_TRUE(one.ok()) << one.status().to_string();
     EXPECT_EQ(one->kernel(512), ulie::ops::kQ4TensorCore);
+}
+
+// The memory plan asks from where on a kernel can run; uses() is the same question for one step.
+TEST(Q4Pick, OverIsTheLimitOfUses) {
+    const std::vector<Q4Choice> choices = {
+        {.direct_rows = 32, .many = kQ4Widen},
+        {.direct_rows = 32, .many = kQ4TensorCore},
+        {.direct_rows = 32, .many = kQ4TensorCore, .many_rows = 256},
+        {.direct_rows = 32, .many = kQ4TensorCore, .many_rows = 16},  // never reaches `many`
+        {.direct_rows = 0, .many = kQ4Direct},                        // the rest: forced kernels
+        {.direct_rows = 0, .many = kQ4Widen},
+        {.direct_rows = 0, .many = kQ4TensorCore},
+        {.direct_rows = 0, .many = kQ4WidenBf16},
+    };
+    for (const Q4Choice& c : choices) {
+        for (const std::string_view name : {kQ4Direct, kQ4Widen, kQ4TensorCore, kQ4WidenBf16}) {
+            for (const std::size_t rows : {1U, 16U, 17U, 32U, 33U, 256U, 257U, 4096U}) {
+                EXPECT_EQ(rows > c.over(name), c.uses(name, rows))
+                    << name << " in " << rows << " rows, direct up to " << c.direct_rows << ", "
+                    << c.many << " up to " << c.many_rows;
+            }
+        }
+    }
+    EXPECT_EQ(choices[1].over(kQ4TensorCore), 32U);
+    EXPECT_EQ(choices[1].over(kQ4Widen), kQ4NoLimit);
+    EXPECT_EQ(choices[2].over(kQ4WidenBf16), 256U);
 }
 
 // The fallback is never silent: one line names the kernel that is used and why the better one is
