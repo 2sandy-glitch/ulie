@@ -82,6 +82,10 @@ void ulie_tok_free(UlieTok* tok);
 /* Encodes UTF-8 text. add_special != 0 adds the post-processor tokens (BOS for Llama 3). */
 ulie_tok_status ulie_tok_encode(const UlieTok* tok, const char* text, size_t len, int add_special,
                                 UlieTokIds* out);
+/* A lower bound for the number of ids that encoding `text` gives, found without tokenizing it: *out
+ * is never above the real number. 0 for a tokenizer that has no such bound (see min_tokens.rs). */
+ulie_tok_status ulie_tok_min_tokens(const UlieTok* tok, const char* text, size_t len, size_t* out);
+
 /* Decodes ids to text. Every id must be < ulie_tok_vocab_size(tok). Incomplete UTF-8 at the end
  * becomes U+FFFD, exactly as Hugging Face decode does. */
 ulie_tok_status ulie_tok_decode(const UlieTok* tok, const uint32_t* ids, size_t n, int skip_special,

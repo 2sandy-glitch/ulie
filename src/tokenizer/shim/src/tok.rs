@@ -5,6 +5,7 @@ use std::ffi::c_char;
 
 use tokenizers::Tokenizer;
 
+use crate::min_tokens::MinTokens;
 use crate::{
     bytes_arg, give_ids, give_string, guard, out_arg, utf8_arg, ShimError, ShimResult, Status,
     UlieTokIds, UlieTokString, ERR_ENCODE, ERR_INVALID_ARGUMENT, ERR_IO, ERR_NOT_FOUND, ERR_PARSE,
@@ -15,6 +16,7 @@ pub struct UlieTok {
     inner: Tokenizer,
     vocab_size: usize,
     special_ids: Vec<u32>,
+    min_tokens: Option<MinTokens>,
 }
 
 fn build(inner: Tokenizer) -> Box<UlieTok> {
@@ -26,7 +28,8 @@ fn build(inner: Tokenizer) -> Box<UlieTok> {
         .map(|(id, _)| *id)
         .collect();
     special_ids.sort_unstable();
-    Box::new(UlieTok { inner, vocab_size, special_ids })
+    let min_tokens = MinTokens::new(&inner);
+    Box::new(UlieTok { inner, vocab_size, special_ids, min_tokens })
 }
 
 fn tok_arg<'a>(tok: *const UlieTok) -> ShimResult<&'a UlieTok> {
@@ -109,6 +112,25 @@ pub extern "C" fn ulie_tok_encode(
             .encode(text, add_special != 0)
             .map_err(|e| ShimError::new(ERR_ENCODE, format!("encode failed: {e}")))?;
         give_ids(out, encoding.get_ids().to_vec());
+        Ok(())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn ulie_tok_min_tokens(
+    tok: *const UlieTok,
+    text: *const c_char,
+    len: usize,
+    out: *mut usize,
+) -> Status {
+    guard(|| {
+        let out = out_arg(out, "out")?;
+        *out = 0;
+        let tok = tok_arg(tok)?;
+        let text = utf8_arg(text, len, "text")?;
+        if let Some(bound) = &tok.min_tokens {
+            *out = bound.count(&tok.inner, text);
+        }
         Ok(())
     })
 }
