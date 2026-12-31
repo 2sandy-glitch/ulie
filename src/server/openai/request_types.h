@@ -4,6 +4,7 @@
 // throw and never assert on input: every problem is an ApiError naming the field.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -64,6 +65,11 @@ struct CompletionRequest {
 [[nodiscard]] std::optional<ApiError> parse_completion_request(const nlohmann::json& body,
                                                                const RequestLimits& limits,
                                                                CompletionRequest& out);
+
+// Refuses a prompt known to have at least `min_tokens` tokens when that is over max-prompt-tokens:
+// the same error as check_token_limits(), before the text is tokenized.
+[[nodiscard]] std::optional<ApiError> check_min_tokens(std::size_t min_tokens,
+                                                       const RequestLimits& limits);
 
 // Checks the prompt length against max-prompt-tokens and the context, and picks max_tokens:
 // the request's value, else `default_max_tokens`, else what is left of the context (capped by

@@ -69,11 +69,15 @@ HttpResponse ApiServer::handle_chat(const HttpRequest& request, const std::strin
     if (auto e = check_model(chat.params.model)) {
         return error_response(*e);
     }
-    Result<std::vector<TokenId>> ids = codec_.encode_chat(chat.messages, chat.template_options);
-    if (!ids.ok()) {
-        return error_response(error_from_status(ids.status(), "messages"));
+    const Result<std::string> text = codec_.render_chat(chat.messages, chat.template_options);
+    if (!text.ok()) {
+        return error_response(error_from_status(text.status(), "messages"));
     }
-    return generate(Endpoint::kChat, chat.params, std::move(ids).value(), std::nullopt, request,
+    std::vector<TokenId> prompt;
+    if (auto e = encode_within_limit(*text, /*add_special=*/false, "messages", prompt)) {
+        return error_response(*e);
+    }
+    return generate(Endpoint::kChat, chat.params, std::move(prompt), std::nullopt, request,
                     request_id);
 }
 
@@ -92,15 +96,32 @@ HttpResponse ApiServer::handle_completion(const HttpRequest& request,
     }
     std::vector<TokenId> prompt = std::move(completion.prompt_ids);
     if (completion.prompt_text.has_value()) {
-        Result<std::vector<TokenId>> ids = codec_.encode_prompt(*completion.prompt_text);
-        if (!ids.ok()) {
-            return error_response(error_from_status(ids.status(), "prompt"));
+        if (auto e = encode_within_limit(*completion.prompt_text, /*add_special=*/true, "prompt",
+                                         prompt)) {
+            return error_response(*e);
         }
-        prompt = std::move(ids).value();
     }
     constexpr std::int64_t kLegacyDefaultMaxTokens = 16;  // OpenAI's default for completions
     return generate(Endpoint::kCompletion, completion.params, std::move(prompt),
                     kLegacyDefaultMaxTokens, request, request_id);
+}
+
+std::optional<ApiError> ApiServer::encode_within_limit(std::string_view text, bool add_special,
+                                                       const std::string& param,
+                                                       std::vector<TokenId>& ids) const {
+    // Tokenizing a long text costs seconds and hundreds of MiB, so one that cannot fit is refused
+    // first. A token spells at least one byte: a text of few bytes needs no check.
+    if (std::cmp_greater(text.size(), options_.limits.max_prompt_tokens)) {
+        if (auto e = check_min_tokens(codec_.min_tokens(text), options_.limits)) {
+            return e;
+        }
+    }
+    Result<std::vector<TokenId>> encoded = codec_.encode(text, add_special);
+    if (!encoded.ok()) {
+        return error_from_status(encoded.status(), param);
+    }
+    ids = std::move(encoded).value();
+    return std::nullopt;
 }
 
 HttpResponse ApiServer::generate(Endpoint endpoint, GenerationParams& params,

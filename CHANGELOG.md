@@ -85,6 +85,8 @@ break interfaces; see [docs/developer-guide/releasing.md](docs/developer-guide/r
   finish line and metrics; before, the engine ran it to its end and recorded nothing.
 - A model whose `eos_token_id` is outside its vocabulary is refused when it loads, with the file and
   the id; before, the id was cut to 32 bits and could stop at the wrong token.
+- Prompt text that is sure to be over `max-prompt-tokens` is refused before it is tokenized, with the
+  same 400 error; before, 1 MiB of digits cost seconds and hundreds of MiB first.
 
 ## [0.1.0] - 2026-12-13
 

@@ -166,7 +166,7 @@ more than once. The server never retries. Pass `max_retries=0` if that matters.
 |---|---|---|---|
 | Body size | `max-body-bytes` | 8 MiB | 413 |
 | Context (prompt + output) | `max-model-len` | the model's `max_position_embeddings`, or what the KV cache holds if that is less | 400 `context_length_exceeded` |
-| Prompt tokens | `max-prompt-tokens` | `max-model-len` | 400 |
+| Prompt tokens | `max-prompt-tokens` | `max-model-len` | 400 `context_length_exceeded`; the message has the limit and the number of tokens. A text that is far too long is refused before it is tokenized, then the message says "at least N tokens" |
 | `max_tokens` | `max-output-tokens` | `max-model-len` | 400 |
 | Stop strings, count and bytes | `max-stop-strings`, `max-stop-len` | 8, 256 | 400 |
 | Chat messages | `max-messages` | 1024 | 400 |

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// server/text/text_codec.h: what the API layer needs from a tokenizer: encode a prompt, render and
-// encode a chat, and decode generated ids into whole-character text pieces.
+// server/text/text_codec.h: what the API layer needs from a tokenizer: render a chat, encode text,
+// and decode generated ids into whole-character text pieces.
 // Implementations: HfTextCodec (the model's tokenizer and chat template) and ByteCodec (one id
 // per byte, for the fake engine).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -52,15 +53,19 @@ public:
     TextCodec& operator=(TextCodec&&) = delete;
     virtual ~TextCodec() = default;
 
-    // A completion prompt, with the tokenizer's special tokens (BOS for Llama 3).
-    [[nodiscard]] virtual Result<std::vector<TokenId>> encode_prompt(
-        std::string_view text) const = 0;
-
-    // A chat rendered by the chat template with the generation prompt, then encoded without
-    // special tokens (as transformers does). kNotFound: the model has no chat template;
-    // kInvalidArgument: the template rejected the messages; kResourceExhausted: template limits.
-    [[nodiscard]] virtual Result<std::vector<TokenId>> encode_chat(
+    // A chat rendered by the chat template with the generation prompt. kNotFound: the model has no
+    // chat template; kInvalidArgument: the template rejected the messages; kResourceExhausted:
+    // template limits.
+    [[nodiscard]] virtual Result<std::string> render_chat(
         const std::vector<ChatTurn>& messages, const ChatEncodeOptions& options) const = 0;
+
+    // Token ids of a text. add_special adds the tokenizer's special tokens (BOS for Llama 3): yes
+    // for a completion prompt, no for a rendered chat (as transformers does).
+    [[nodiscard]] virtual Result<std::vector<TokenId>> encode(std::string_view text,
+                                                              bool add_special) const = 0;
+
+    // A lower bound for encode(text).size() that costs far less than encoding; 0 = not known.
+    [[nodiscard]] virtual std::size_t min_tokens(std::string_view text) const noexcept = 0;
 
     [[nodiscard]] virtual std::unique_ptr<TokenDecoder> make_decoder() const = 0;
 

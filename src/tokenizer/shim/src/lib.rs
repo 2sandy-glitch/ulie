@@ -12,6 +12,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 mod chat;
 mod clock;
 mod gguf_ffi;
+mod min_tokens;
 mod pyjson;
 mod tok;
 

@@ -141,6 +141,11 @@ private:
     HttpResponse handle_chat(const HttpRequest& request, const std::string& request_id);
     HttpResponse handle_completion(const HttpRequest& request, const std::string& request_id);
 
+    // Tokenizes `text`, unless it is sure to be over the prompt limit. `param` names its field.
+    [[nodiscard]] std::optional<ApiError> encode_within_limit(std::string_view text,
+                                                              bool add_special,
+                                                              const std::string& param,
+                                                              std::vector<TokenId>& ids) const;
     // Limits, admission and the response for both generation endpoints.
     HttpResponse generate(Endpoint endpoint, GenerationParams& params, std::vector<TokenId> prompt,
                           std::optional<std::int64_t> default_max, const HttpRequest& request,

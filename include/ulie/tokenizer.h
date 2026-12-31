@@ -44,6 +44,10 @@ public:
     // add_special_tokens=True does (Llama 3 prepends BOS; Qwen adds nothing).
     [[nodiscard]] Result<std::vector<TokenId>> encode(std::string_view text,
                                                       bool add_special) const;
+    // A lower bound for encode(text).size(), much cheaper than encoding: a text whose bound is over
+    // a limit cannot fit in it. 0 = nothing known (also for text that encode() refuses). No bound
+    // for tokenizers that may drop text or put any length of it into one token.
+    [[nodiscard]] std::size_t min_tokens(std::string_view text) const noexcept;
     // Text for `ids`. Every id must be in [0, vocab_size()). An incomplete UTF-8 sequence becomes
     // U+FFFD, exactly as Hugging Face decode does.
     [[nodiscard]] Result<std::string> decode(std::span<const TokenId> ids, bool skip_special) const;
