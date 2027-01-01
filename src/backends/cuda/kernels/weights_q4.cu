@@ -111,14 +111,23 @@ __device__ __forceinline__ void add_word(const Q4View& w, int j, Tile<kRows, kOu
 // C[r][o] = sum over c of A[r][c] * W[o][c], + beta * C. A warp computes whole tiles on its own, so
 // no thread waits for another warp. Lane l takes the words l, l + warp size, ... of a weight row
 // and keeps one FP32 sum per row and output.
-template <int kRows, int kOutputs, bool kAligned>
+//
+// With 64-lane warps (AMD CDNA) the 8 x 4 and 4 x 4 tiles need more registers than a warp has and
+// spill (T47), so there a warp takes them in parts of 2 x 2. That does not change the bits of a
+// sum: each row and output has its own, in the same order. With 32 lanes a tile is one part.
+template <int kTileRows, int kTileOutputs, bool kAligned>
 __global__ void gemm_q4_kernel(Q4View w, int m, const float* a, size_t lda, float beta, float* c,
                                size_t ldc) {
+    constexpr int kRows = ULIE_WARP == 64 && kTileRows > 2 ? 2 : kTileRows;
+    constexpr int kOutputs = ULIE_WARP == 64 && kTileOutputs > 2 ? 2 : kTileOutputs;
+    constexpr int kDown = kTileRows / kRows;  // parts of a block: kDown x kAcross
+    constexpr int kAcross = kTiles * (kTileOutputs / kOutputs);
     const int lane = lane_id();
-    const int row0 = static_cast<int>(blockIdx.y) * kRows;
     const int words = w.k / kWord;
-    for (int i = static_cast<int>(threadIdx.x / ULIE_WARP); i < kTiles; i += kBlock / ULIE_WARP) {
-        const int out0 = (static_cast<int>(blockIdx.x) * kTiles + i) * kOutputs;
+    for (int i = static_cast<int>(threadIdx.x / ULIE_WARP); i < kDown * kAcross;
+         i += kBlock / ULIE_WARP) {
+        const int row0 = static_cast<int>(blockIdx.y) * kTileRows + i % kDown * kRows;
+        const int out0 = (static_cast<int>(blockIdx.x) * kAcross + i / kDown) * kOutputs;
         if (out0 >= w.n) {
             return;
         }
