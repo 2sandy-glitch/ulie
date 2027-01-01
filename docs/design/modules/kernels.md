@@ -275,8 +275,9 @@ Limits of the rule on neighbours:
 - `gemm_q4_widen` and `gemm_q4_widen_bf16` end in the vendor GEMM, and so do the LM head and weights in 16 bits. The
   rule does not cover them, so it does not cover a whole model.
 
-No kernel spills registers in the CUDA builds. With HIP, `gemm_q4_kernel` (`gemm_q4_direct`, T47) spills on gfx90a and
-gfx942, so the resource report fails there. The new kernels do not.
+No kernel spills registers, in the CUDA builds and in the HIP builds for the five CI architectures. On devices with
+64-lane warps (gfx90a, gfx942) a warp of `gemm_q4_direct` computes the 8 x 4 and 4 x 4 tiles in parts of 2 x 2, because
+a whole tile does not fit in its registers. The parts give the same bits, but read the weights once per two rows.
 
 Not measured yet: any run on a GPU, and which kernel is fastest for how many rows.
 
